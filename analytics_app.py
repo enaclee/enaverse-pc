@@ -12,17 +12,20 @@ class AnalyticsApp:
         self.home=Path(home);self.home.mkdir(parents=True,exist_ok=True)
         self.core=Core(self.home);self.review=Reviewer(ROOT)
     def snapshot(self):
-        state={"core":self.core.status(),"codex":self.review.status(),"markets":MARKETS,"rows":[],"errors":{},"status":None,"mt5_configured":(self.home/"mt5-config.json").exists()}
-        if not state["core"]["connected"]: return state
-        try:
-            state["status"]=self.core.rpc("status")
-            for market in MARKETS: state["rows"].extend(self.core.rpc("market_snapshot",[market]))
-        except Exception as e:
-            state["rows"]=[];state["errors"]["rpc"]=str(e)
-        return state
+        with self.core.lock:
+            state={"core":self.core.status(),"codex":self.review.status(),"markets":MARKETS,"rows":[],"errors":{},"status":None,"mt5_configured":(self.home/"mt5-config.json").exists()}
+            if not state["core"]["connected"]: return state
+            try:
+                state["status"]=self.core.rpc("status")
+                for market in MARKETS: state["rows"].extend(self.core.rpc("market_snapshot",[market]))
+            except Exception as e:
+                state["rows"]=[];state["errors"]["rpc"]=str(e)
+            return state
     def details(self,symbol):
-        for market,symbols in MARKETS.items():
-            if symbol in symbols: return self.core.rpc("snapshot",[market,symbol])
+        with self.core.lock:
+            if not self.core.status()["connected"]: raise ValueError("Ядро остановлено")
+            for market,symbols in MARKETS.items():
+                if symbol in symbols: return self.core.rpc("snapshot",[market,symbol])
         raise ValueError("Неизвестный инструмент")
     def action(self,d):
         a=d["action"]
@@ -43,6 +46,7 @@ class AnalyticsApp:
             if d["market"] not in MARKETS:raise ValueError("Неверный рынок")
             return self.core.rpc("research",[d["market"]])
         if a=="codex_review":
+            if d.get("consent") is not True: raise ValueError("Необходимо явное согласие на передачу контекста")
             with self.core.lock:
                 installed=self.core.active()
                 directory=self.core.directory(installed) if installed else None

@@ -15,13 +15,13 @@ function render(s){
  $("fresh").textContent=s.rows.filter(x=>x.status==="FRESH_OBSERVED").length+" / 7";
  $("installed").textContent=s.core.installed?"Версия "+s.core.installed.version:"Ядро не установлено";
  $("mt5-state").textContent=s.mt5_configured?"Параметры сохранены (связь не подтверждена)":"MT5 не настроен";
- $("codex-state").textContent=s.codex.installed?"CLI найден · вход не проверен"+(s.codex.busy?" · выполняется запрос":""):"Codex CLI не найден";
+ $("codex-state").textContent=s.codex.installed?(s.codex.last_success?"CLI найден · предыдущий ответ получен":"CLI найден · вход не проверен")+(s.codex.busy?" · выполняется запрос":""):"Codex CLI не найден";
  for(const [m,ids] of Object.entries(markets)){
   const target=$(m==="cfd"?"gold":"coins");
   // Preserve focused buttons during refresh.
   if(!target.children.length){for(const sym of ids){const b=el("button",null,"pair");b.dataset.symbol=sym;b.append(el("strong",sym),el("span","—","num"),el("small","Нет данных"));b.onclick=()=>{selected=sym;render(latest)};target.append(b)}}
   for(const b of target.children){let x=list.get(b.dataset.symbol);b.classList.toggle("active",b.dataset.symbol===selected);b.children[1].textContent=x?.quote_valid?fmt(x.quote?.bid):"—";b.children[2].textContent=x?(titles[x.status]||x.status):"Нет данных"}
-  $(m+"-status").textContent=s.status?.markets?.[m] ? JSON.stringify(s.status.markets[m]) : (m==="cfd"?(s.mt5_configured?"MT5 · ожидает запуска":"MT5 не настроен"):"Bybit · WS / REST");
+  $(m+"-status").textContent=s.status?.workers?.[m] ? s.status.workers[m] : (m==="cfd"?(s.mt5_configured?"MT5 · ожидает запуска":"MT5 не настроен"):"Bybit · WS / REST");
  }
  const x=list.get(selected), q=x?.quote_valid?x.quote:null, a=x?.analysis, metrics=a?.status==="DESCRIPTIVE_ONLY"?a.metrics:null;
  $("selected").textContent=selected;
@@ -29,7 +29,7 @@ function render(s){
  rows($("analysis"),[["Анализ",a?(titles[a.status]||a.status):"Нет данных"],["Режим",a?.regime?JSON.stringify(a.regime.axes||{}):"—"],["Движение 5 мин, bps",fmt(metrics?.return_5m_bps,3)],["Волатильность M1, bps",fmt(metrics?.volatility_1m_bps,3)],["Относительный объём",fmt(metrics?.relative_volume,3)],["Непрерывные свечи",fmt(a?.contiguous_bars,0)],["Прогноз","Не валидирован"]]);
  $("diagnostics").textContent=JSON.stringify({status:s.status,errors:s.errors},null,2);
 }
-async function refresh(){if(polling||mutating)return;polling=true;try{render(await api("/api/state"))}catch(e){$("connection").textContent="Нет связи";if(latest)render({...latest,core:{...latest.core,connected:false},rows:[],status:null,errors:{http:e.message}});notice(e.message)}finally{polling=false}}
+async function refresh(){if(polling||mutating)return;polling=true;try{render(await api("/api/state"))}catch(e){if(latest)render({...latest,core:{...latest.core,connected:false},rows:[],status:null,errors:{http:e.message}});$("connection").textContent="Нет связи";notice(e.message)}finally{polling=false}}
 async function mutate(fn){if(mutating)return;mutating=true;notice("Выполняется…");try{await fn();notice("Операция выполнена")}catch(e){notice(e.message)}finally{mutating=false;refresh()}}
 for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>{for(const x of document.querySelectorAll("[data-tab]"))x.classList.toggle("active",x===b);for(const x of document.querySelectorAll(".screen"))x.hidden=x.id!==b.dataset.tab;$("heading").textContent=b.textContent};
 try{document.documentElement.dataset.theme=localStorage.getItem("enaverse-theme")||"dark"}catch{}
@@ -41,5 +41,5 @@ for(const b of document.querySelectorAll("[data-market]"))b.onclick=()=>mutate((
 $("mt5").onsubmit=e=>{e.preventDefault();mutate(()=>act({action:"mt5_config",...Object.fromEntries(new FormData(e.target))}))};
 $("install").onsubmit=e=>{e.preventDefault();const f=e.target.elements.archive.files[0],digest=e.target.elements.digest.value;if(!f||f.size>128*1024*1024){notice("Архив отсутствует или превышает лимит");return}if(!confirm("Установка выполнит код доверенного архива. Продолжить?"))return;mutate(async()=>{const buffer=new Uint8Array(await f.arrayBuffer());let s="";for(let i=0;i<buffer.length;i+=32768)s+=String.fromCharCode(...buffer.subarray(i,i+32768));await act({action:"core_install",archive:btoa(s),digest})})};
 for(const b of document.querySelectorAll("[data-prompt]"))b.onclick=()=>$("ai-form").elements.prompt.value=b.dataset.prompt;
-$("ai-form").onsubmit=async e=>{e.preventDefault();let form=e.target,b=form.querySelector("button"),prompt=form.elements.prompt.value;b.disabled=true;$("chat").append(el("div",prompt,"chat-item"));let reply=el("pre","Codex изучает проект…","output");$("chat").append(reply);try{let r=await act({action:"codex_review",prompt});reply.textContent=r.answer}catch(err){reply.textContent=err.message}finally{b.disabled=false}};
+$("ai-form").onsubmit=async e=>{e.preventDefault();let form=e.target,b=form.querySelector("button"),prompt=form.elements.prompt.value;b.disabled=true;$("chat").append(el("div",prompt,"chat-item"));let reply=el("pre","Codex изучает проект…","output");$("chat").append(reply);try{let r=await act({action:"codex_review",prompt,consent:true});reply.textContent=r.answer}catch(err){reply.textContent=err.message}finally{b.disabled=false}};
 refresh();setInterval(refresh,2000);

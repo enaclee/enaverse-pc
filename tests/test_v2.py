@@ -13,6 +13,8 @@ class V2Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a=AnalyticsApp(d);s=a.snapshot();self.assertFalse(s["core"]["connected"]);self.assertEqual(s["rows"],[])
             with self.assertRaises(ValueError):a.action({"action":"order"})
+            with self.assertRaises(ValueError):a.action({"action":"codex_review","prompt":"test"})
+            with self.assertRaises(ValueError):a.details("BTCUSDT")
     def test_v1_reject(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);(p/"manifest.json").write_text('{"core_id":"ENACORE","protocol_version":1}',encoding="utf-8")

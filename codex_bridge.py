@@ -26,14 +26,15 @@ def parse_events(raw):
     return "\n\n".join(messages)[-24000:]
 class Reviewer:
     def __init__(self,root):
-        self.root=Path(root);self.lock=threading.Lock()
+        self.root=Path(root);self.lock=threading.Lock();self.last_success=False
     def status(self):
-        return {"installed":bool(executable()),"mode":"READ_ONLY","busy":self.lock.locked(),"auth_verified":False}
+        return {"installed":bool(executable()),"mode":"READ_ONLY","busy":self.lock.locked(),"last_success":self.last_success}
     def review(self,prompt,core_dir,snapshot):
         if not isinstance(prompt,str) or not 1<=len(prompt.strip())<=5000: raise ValueError("Введите запрос до 5000 символов")
         cmd=executable()
         if not cmd: raise RuntimeError("Установите официальный Codex CLI и выполните codex login")
         if not self.lock.acquire(False): raise RuntimeError("Предыдущий запрос ещё выполняется")
+        self.last_success=False
         try:
             with tempfile.TemporaryDirectory(prefix="enaverse-review-") as tmp:
                 work=Path(tmp)
@@ -58,5 +59,6 @@ class Reviewer:
                     p=subprocess.run([*cmd,"--ask-for-approval","never","exec","--json","--sandbox","read-only","--skip-git-repo-check","-"],input=request,cwd=work,env=env,capture_output=True,encoding="utf-8",errors="replace",timeout=240)
                 except subprocess.TimeoutExpired: raise RuntimeError("Codex превысил лимит времени")
                 if p.returncode: raise RuntimeError("Codex завершился с ошибкой "+str(p.returncode)+". Проверьте codex login status в терминале.")
-                return {"ok":True,"answer":parse_events(p.stdout),"mode":"READ_ONLY"}
+                answer=parse_events(p.stdout);self.last_success=True
+                return {"ok":True,"answer":answer,"mode":"READ_ONLY"}
         finally: self.lock.release()

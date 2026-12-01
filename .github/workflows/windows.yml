@@ -44,10 +44,17 @@ jobs:
           Copy-Item app.py,analytics_app.py,codex_bridge.py,paper.py,core_host.py,ai_provider.py,README.md,AGENTS.md,PROJECT_MEMORY.md,start.cmd "$out/"
           Copy-Item tests "$out/tests" -Recurse
           Copy-Item web "$out/web" -Recurse
-          & "$out/runtime/python.exe" -c "import numpy,websocket,psutil; print(numpy.__version__)"
+          & "$out/runtime/python.exe" -c "import numpy,websocket,psutil,MetaTrader5; print(numpy.__version__, MetaTrader5.__version__)"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location $out
           & "./runtime/python.exe" -c "import analytics_app,codex_bridge,app,paper,core_host,ai_provider; print('portable imports OK')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+      - name: Smoke test packaged app (HTTP, auth, static files, no-core state)
+        shell: pwsh
+        run: |
+          Push-Location dist/enaverse
+          & "./runtime/python.exe" -m unittest discover -s tests -p "test_packaged.py" -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
       - name: Upload portable distribution

@@ -1,12 +1,17 @@
 "use strict";
 const $=id=>document.getElementById(id),token=document.querySelector('meta[name=enaverse-token]').content;
 const markets={cfd:["XAUUSD"],crypto:["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","HYPEUSDT"]};
-let selected="XAUUSD",latest=null,polling=false,mutating=false;
+let selected="XAUUSD",latest=null,polling=false,mutating=false,lastSnapshot=0;
 const titles={FRESH_OBSERVED:"Свежие данные",QUOTE_ONLY:"Только котировка",HISTORY_ONLY:"Только история",UNAVAILABLE_OR_STALE:"Нет свежих данных",DESCRIPTIVE_ONLY:"Описательный анализ",INSUFFICIENT_HISTORY:"Недостаточно истории",STALE_OR_MISSING_HISTORY:"Нет свежих свечей"};
 const fmt=(n,d=6)=>typeof n==="number"&&Number.isFinite(n)?n.toLocaleString("ru-RU",{maximumFractionDigits:d}):"—";
 function el(tag,text,cls){let e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
 function rows(parent,data){parent.replaceChildren(...data.map(([k,v])=>{let r=el("div",null,"metric-row");r.append(el("span",k),el("strong",v??"—"));return r}))}
-async function api(path,data){let r=await fetch(path,{method:data?"POST":"GET",headers:{"X-Enaverse-Token":token,"Content-Type":"application/json"},body:data?JSON.stringify(data):undefined,cache:"no-store"});let x=await r.json();if(!r.ok)throw Error(x.error||"Ошибка HTTP");return x}
+async function api(path,data){
+ const ctl=path==="/api/state"?new AbortController():null;
+ const timeout=ctl?setTimeout(()=>ctl.abort(),6000):null;
+ try{let r=await fetch(path,{method:data?"POST":"GET",headers:{"X-Enaverse-Token":token,"Content-Type":"application/json"},body:data?JSON.stringify(data):undefined,cache:"no-store",signal:ctl?.signal});let x=await r.json();if(!r.ok)throw Error(x.error||"Ошибка HTTP");return x}
+ finally{if(timeout!==null)clearTimeout(timeout)}
+}
 const act=data=>api("/api/action",data);
 function notice(t){$("notice").textContent=t}
 function render(s){
@@ -29,8 +34,12 @@ function render(s){
  rows($("analysis"),[["Анализ",a?(titles[a.status]||a.status):"Нет данных"],["Режим",a?.regime?JSON.stringify(a.regime.axes||{}):"—"],["Движение 5 мин, bps",fmt(metrics?.return_5m_bps,3)],["Волатильность M1, bps",fmt(metrics?.volatility_1m_bps,3)],["Относительный объём",fmt(metrics?.relative_volume,3)],["Непрерывные свечи",fmt(a?.contiguous_bars,0)],["Прогноз","Не валидирован"]]);
  $("diagnostics").textContent=JSON.stringify({status:s.status,errors:s.errors},null,2);
 }
-async function refresh(){if(polling||mutating)return;polling=true;try{render(await api("/api/state"))}catch(e){if(latest)render({...latest,core:{...latest.core,connected:false},rows:[],status:null,errors:{http:e.message}});$("connection").textContent="Нет связи";notice(e.message)}finally{polling=false}}
-async function mutate(fn){if(mutating)return;mutating=true;notice("Выполняется…");try{await fn();notice("Операция выполнена")}catch(e){notice(e.message)}finally{mutating=false;refresh()}}
+function invalidate(reason){
+ if(latest)render({...latest,rows:[],status:null,errors:{ui:reason}});
+ $("connection").textContent=reason;$("fresh").textContent="— / 7";lastSnapshot=0;
+}
+async function refresh(){if(polling||mutating)return;polling=true;try{const s=await api("/api/state");if(!mutating){lastSnapshot=Date.now();render(s)}}catch(e){if(latest)render({...latest,core:{...latest.core,connected:false},rows:[],status:null,errors:{http:e.message}});$("connection").textContent="Нет связи";notice(e.message)}finally{polling=false}}
+async function mutate(fn){if(mutating)return;mutating=true;invalidate("Обновление данных");notice("Выполняется…");try{await fn();notice("Операция выполнена")}catch(e){notice(e.message)}finally{mutating=false;refresh()}}
 for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>{for(const x of document.querySelectorAll("[data-tab]"))x.classList.toggle("active",x===b);for(const x of document.querySelectorAll(".screen"))x.hidden=x.id!==b.dataset.tab;$("heading").textContent=b.textContent};
 try{document.documentElement.dataset.theme=localStorage.getItem("enaverse-theme")||"dark"}catch{}
 $("theme").onclick=()=>{let t=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=t;try{localStorage.setItem("enaverse-theme",t)}catch{}};
@@ -43,3 +52,5 @@ $("install").onsubmit=e=>{e.preventDefault();const f=e.target.elements.archive.f
 for(const b of document.querySelectorAll("[data-prompt]"))b.onclick=()=>$("ai-form").elements.prompt.value=b.dataset.prompt;
 $("ai-form").onsubmit=async e=>{e.preventDefault();let form=e.target,b=form.querySelector("button"),prompt=form.elements.prompt.value;b.disabled=true;$("chat").append(el("div",prompt,"chat-item"));let reply=el("pre","Codex изучает проект…","output");$("chat").append(reply);try{let r=await act({action:"codex_review",prompt,consent:true});reply.textContent=r.answer}catch(err){reply.textContent=err.message}finally{b.disabled=false}};
 refresh();setInterval(refresh,2000);
+setInterval(()=>{if(lastSnapshot&&Date.now()-lastSnapshot>5000)invalidate("Данные просрочены · обновление");},500);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(lastSnapshot&&Date.now()-lastSnapshot>5000)invalidate("Данные просрочены · обновление");refresh()}});

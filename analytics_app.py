@@ -1,5 +1,5 @@
 """ENAVERSE analytical demo: ENACORE v2 only, loopback, no automated orders."""
-import base64,json,threading,sys,webbrowser
+import base64,json,hashlib,threading,sys,webbrowser
 from http.server import ThreadingHTTPServer
 from app import ROOT,HOME,handler,acquire_instance
 from core_host import Core
@@ -10,7 +10,7 @@ MARKETS={"cfd":["XAUUSD"],"crypto":["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOG
 class AnalyticsApp:
     def __init__(self,home):
         self.home=Path(home);self.home.mkdir(parents=True,exist_ok=True)
-        self.core=Core(self.home);self.review=Reviewer(ROOT)
+        self.core=Core(self.home);self.review=Reviewer(ROOT,self.home/"codex-auth")
     def snapshot(self):
         with self.core.lock:
             state={"core":self.core.status(),"codex":self.review.status(),"markets":MARKETS,"rows":[],"errors":{},"status":None,"mt5_configured":(self.home/"mt5-config.json").exists()}
@@ -30,10 +30,14 @@ class AnalyticsApp:
     def action(self,d):
         a=d["action"]
         if a=="core_install":
-            return self.core.install(base64.b64decode(d["archive"],validate=True),d["digest"])
+            blob=base64.b64decode(d["archive"],validate=True)
+            return self.core.install(blob,d.get("digest") or hashlib.sha256(blob).hexdigest())
         if a=="core_rollback": return self.core.rollback()
         if a=="core_stop": self.core.stop();return {"ok":True}
         if a=="mt5_config": return self.core.configure_mt5(d)
+        if a=="mt5_auto": return self.core.auto_mt5()
+        if a=="codex_login": return self.review.login()
+        if a=="codex_status": return self.review.check_login()
         if a=="core_connect":
             cap=self.core.rpc("capabilities")
             if cap.get("protocol_version")!=2 or cap.get("order_execution") is not False or cap.get("markets")!=MARKETS:

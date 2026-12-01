@@ -3,7 +3,8 @@ from pathlib import Path
 from unittest.mock import patch
 from core_host import Core
 from analytics_app import AnalyticsApp
-from codex_bridge import parse_events
+from codex_bridge import parse_events, Reviewer
+from types import SimpleNamespace
 class V2Test(unittest.TestCase):
     def test_codex_events(self):
         raw='\n'.join(json.dumps(x) for x in [{"type":"item.completed","item":{"type":"agent_message","text":"ok"}},{"type":"turn.completed"}])
@@ -15,6 +16,20 @@ class V2Test(unittest.TestCase):
             with self.assertRaises(ValueError):a.action({"action":"order"})
             with self.assertRaises(ValueError):a.action({"action":"codex_review","prompt":"test"})
             with self.assertRaises(ValueError):a.details("BTCUSDT")
+    def test_login_status(self):
+        with tempfile.TemporaryDirectory() as d:
+            reviewer=Reviewer(d,Path(d)/"auth")
+            with patch("codex_bridge.executable",return_value=["fake"]),patch("codex_bridge.subprocess.run",return_value=SimpleNamespace(returncode=0,stdout="Logged in using ChatGPT",stderr="")):
+                self.assertEqual(reviewer.check_login()["auth_status"],"CHATGPT")
+            with patch("codex_bridge.executable",return_value=["fake"]),patch("codex_bridge.subprocess.run",return_value=SimpleNamespace(returncode=0,stdout="Logged in using API key",stderr="")):
+                self.assertEqual(reviewer.check_login()["auth_status"],"NOT_CONNECTED")
+    def test_auto_digest(self):
+        import base64
+        with tempfile.TemporaryDirectory() as d:
+            a=AnalyticsApp(d)
+            with patch.object(a.core,"install",return_value={"ok":True}) as install:
+                a.action({"action":"core_install","archive":base64.b64encode(b"sample").decode()})
+                install.assert_called_once_with(b"sample",hashlib.sha256(b"sample").hexdigest())
     def test_v1_reject(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);(p/"manifest.json").write_text('{"core_id":"ENACORE","protocol_version":1}',encoding="utf-8")

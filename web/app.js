@@ -20,7 +20,7 @@ function render(s){
  $("fresh").textContent=s.rows.filter(x=>x.status==="FRESH_OBSERVED").length+" / 7";
  $("installed").textContent=s.core.installed?"Версия "+s.core.installed.version:"Ядро не установлено";
  $("mt5-state").textContent=s.mt5_configured?"Параметры сохранены (связь не подтверждена)":"MT5 не настроен";
- $("codex-state").textContent=s.codex.installed?(s.codex.last_success?"CLI найден · предыдущий ответ получен":"CLI найден · вход не проверен")+(s.codex.busy?" · выполняется запрос":""):"Codex CLI не найден";
+ $("codex-state").textContent=s.codex.installed?(s.codex.auth_status==="CHATGPT"?"ChatGPT подключён":s.codex.auth_status==="NOT_CONNECTED"?"Вход не подтверждён":"CLI найден · вход не проверен")+(s.codex.busy?" · выполняется запрос":""):"Codex CLI не найден";
  for(const [m,ids] of Object.entries(markets)){
   const target=$(m==="cfd"?"gold":"coins");
   // Preserve focused buttons during refresh.
@@ -47,8 +47,17 @@ $("connect").onclick=()=>mutate(()=>act({action:"core_connect"}));
 $("stop-core").onclick=()=>mutate(()=>act({action:"core_stop"}));
 $("rollback").onclick=()=>{if(confirm("Переключить на предыдущую версию ядра v2?"))mutate(()=>act({action:"core_rollback"}))};
 for(const b of document.querySelectorAll("[data-market]"))b.onclick=()=>mutate(()=>act({action:"market",market:b.dataset.market,method:b.dataset.method}));
+async function setupAction(button,output,action,format){
+ const b=$(button);b.disabled=true;$(output).textContent="Проверка…";
+ try{const r=await act({action});$(output).textContent=format(r)}
+ catch(e){$(output).textContent=e.message}
+ finally{b.disabled=false;refresh()}
+}
+$("codex-login").onclick=()=>setupAction("codex-login","codex-feedback","codex_login",r=>r.message);
+$("codex-status").onclick=()=>setupAction("codex-status","codex-feedback","codex_status",r=>r.auth_status==="CHATGPT"?"Вход подтверждён. Можно задавать вопросы.":"Вход не подтверждён. Заверши авторизацию.");
+$("mt5-auto").onclick=()=>setupAction("mt5-auto","mt5-feedback","mt5_auto",r=>"Найден: "+r.company+" · "+r.server+" · "+r.symbol+". Подключи ядро и запусти CFD.");
 $("mt5").onsubmit=e=>{e.preventDefault();mutate(()=>act({action:"mt5_config",...Object.fromEntries(new FormData(e.target))}))};
-$("install").onsubmit=e=>{e.preventDefault();const f=e.target.elements.archive.files[0],digest=e.target.elements.digest.value;if(!f||f.size>128*1024*1024){notice("Архив отсутствует или превышает лимит");return}if(!confirm("Установка выполнит код доверенного архива. Продолжить?"))return;mutate(async()=>{const buffer=new Uint8Array(await f.arrayBuffer());let s="";for(let i=0;i<buffer.length;i+=32768)s+=String.fromCharCode(...buffer.subarray(i,i+32768));await act({action:"core_install",archive:btoa(s),digest})})};
+$("install").onsubmit=e=>{e.preventDefault();const f=e.target.elements.archive.files[0];if(!f||f.size>128*1024*1024){notice("Архив отсутствует или превышает лимит");return}if(!confirm("Установка выполнит код доверенного архива. Продолжить?"))return;mutate(async()=>{const buffer=new Uint8Array(await f.arrayBuffer());let s="";for(let i=0;i<buffer.length;i+=32768)s+=String.fromCharCode(...buffer.subarray(i,i+32768));await act({action:"core_install",archive:btoa(s)})})};
 for(const b of document.querySelectorAll("[data-prompt]"))b.onclick=()=>$("ai-form").elements.prompt.value=b.dataset.prompt;
 $("ai-form").onsubmit=async e=>{e.preventDefault();let form=e.target,b=form.querySelector("button"),prompt=form.elements.prompt.value;b.disabled=true;$("chat").append(el("div",prompt,"chat-item"));let reply=el("pre","Codex изучает проект…","output");$("chat").append(reply);try{let r=await act({action:"codex_review",prompt,consent:true});reply.textContent=r.answer}catch(err){reply.textContent=err.message}finally{b.disabled=false}};
 refresh();setInterval(refresh,2000);

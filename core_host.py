@@ -82,6 +82,35 @@ class Core:
             (self.home/"mt5-map.json").write_text(json.dumps({"XAUUSD":symbol}),encoding="utf-8")
             (self.home/"mt5-config.json").write_text(json.dumps({"path":str(path),"company":company,"server":server}),encoding="utf-8")
             return {"configured":True}
+    def auto_mt5(self):
+        """Discover the already running, authenticated Bybit terminal; never guess server."""
+        with self.lock:
+            if self.proc and self.proc.poll() is None: raise ValueError("Сначала остановите ядро в настройках")
+            if os.name!="nt": raise ValueError("Автоподключение MT5 доступно на Windows")
+            import psutil, MetaTrader5 as mt
+            paths=set()
+            for p in psutil.process_iter(["name","exe"]):
+                try:
+                    if (p.info.get("name") or "").lower()=="terminal64.exe" and p.info.get("exe"): paths.add(p.info["exe"])
+                except (psutil.NoSuchProcess,psutil.AccessDenied): pass
+            if len(paths)!=1: raise ValueError("Откройте один терминал Bybit MT5 и войдите в счёт; затем повторите поиск")
+            path=paths.pop()
+            if not mt.initialize(path,timeout=5000): raise ValueError("Не удалось подключиться к терминалу MT5")
+            try:
+                t=mt.terminal_info(); a=mt.account_info()
+                if not t or not t.connected or not a: raise ValueError("MT5 не авторизован или нет связи")
+                if "bybit" not in a.server.lower() or int(a.trade_mode)!=mt.ACCOUNT_TRADE_MODE_REAL:
+                    raise ValueError("Нужен реальный счёт Bybit MT5; демо и другие брокеры не используются")
+                symbols=mt.symbols_get()
+                if symbols is None: raise ValueError("Не удалось получить инструменты MT5")
+                names=[x.name for x in symbols if re.fullmatch(r"(?i)XAUUSD(?:[._#-][A-Za-z0-9]+)?",x.name)]
+                if len(names)!=1: raise ValueError("Не удалось однозначно определить XAUUSD; откройте расширенные настройки и укажите точный символ")
+                symbol=names[0]
+                if not mt.symbol_select(symbol,True): raise ValueError("Не удалось выбрать золото в Обзоре рынка")
+                cfg={"path":path,"company":t.company,"server":a.server,"symbol":symbol}
+            finally: mt.shutdown()
+            self.configure_mt5(cfg)
+            return {"configured":True,"company":cfg["company"],"server":cfg["server"],"symbol":symbol}
     def start(self):
         with self.lock:
             if self.proc and self.proc.poll() is None: return

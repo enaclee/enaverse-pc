@@ -44,6 +44,11 @@ jobs:
           Copy-Item app.py,analytics_app.py,codex_bridge.py,paper.py,core_host.py,ai_provider.py,README.md,AGENTS.md,PROJECT_MEMORY.md,start.cmd "$out/"
           Copy-Item tests "$out/tests" -Recurse
           Copy-Item web "$out/web" -Recurse
+          npm install --prefix "$out/codex" --save-exact --ignore-scripts @openai/codex
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item (Get-Command node.exe).Source "$out/codex/node.exe"
+          & "$out/codex/node.exe" "$out/codex/node_modules/@openai/codex/bin/codex.js" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$out/runtime/python.exe" -c "import numpy,websocket,psutil,MetaTrader5; print(numpy.__version__, MetaTrader5.__version__)"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location $out

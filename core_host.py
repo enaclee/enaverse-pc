@@ -1,9 +1,9 @@
-"""ENACORE v1 stdio adapter. Install only a trusted archive."""
+"""ENACORE v2 stdio adapter. Install only a trusted archive."""
 import hashlib,json,os,queue,re,shutil,stat,subprocess,sys,tempfile,threading,uuid,zipfile
 from pathlib import Path
 class Core:
     def __init__(self,home):
-        self.home=Path(home); self.root=self.home/"cores"; self.data=self.home/"core-data"
+        self.home=Path(home); self.root=self.home/"cores-v2"; self.data=self.home/"analytics_v6"
         self.root.mkdir(parents=True,exist_ok=True); self.data.mkdir(parents=True,exist_ok=True)
         self.pointer=self.root/"active.json"; self.lock=threading.RLock(); self.proc=None; self.replies=None
     def active(self):
@@ -12,13 +12,19 @@ class Core:
         p=self.root/(".pointer-"+uuid.uuid4().hex); p.write_text(json.dumps(obj),encoding="utf-8"); os.replace(p,self.pointer)
     def check(self,d):
         m=json.loads((d/"manifest.json").read_text("utf-8"))
-        if m.get("core_id")!="ENACORE" or m.get("target_platform")!="desktop" or m.get("protocol_version")!=1 or not re.fullmatch(r"\d+\.\d+\.\d+",m.get("version","")): raise ValueError("Несовместимое ядро")
-        scripts=d/"scripts"; files=m["files"]; actual={p.name for p in scripts.glob("*.py")}
-        if actual!=set(files) or not {"enacore_desktop.py","enacore.py","chain_bridge.py"}<=actual: raise ValueError("Неверный набор модулей")
+        if m.get("core_id")!="ENACORE" or m.get("protocol_version")!=2 or m.get("mode")!="MANUAL_ANALYTICS" or not re.fullmatch(r"6\.\d+\.\d+",m.get("version","")): raise ValueError("Требуется ENACORE 6.x, протокол v2")
+        if m.get("markets")!={"cfd":["XAUUSD"],"crypto":["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","HYPEUSDT"]} or m.get("capabilities",{}).get("order_execution") is not False: raise ValueError("Несовместимые инструменты или режим")
+        files=m["files"]
+        if not isinstance(files,dict) or not {"scripts/enacore_desktop.py","docs/API_CONTRACT.json","tests/test_analytics.py"}<=set(files): raise ValueError("Неверный manifest")
         for name,digest in files.items():
-            if hashlib.sha256((scripts/name).read_bytes()).hexdigest()!=digest: raise ValueError("SHA-256 модуля: "+name)
+            parts=name.split("/")
+            if any(not p or p in (".","..") or ":" in p or "\\" in p for p in parts): raise ValueError("Неверный путь manifest")
+            p=d.joinpath(*parts)
+            if not p.is_file() or p.is_symlink() or not p.resolve().is_relative_to(d.resolve()) or hashlib.sha256(p.read_bytes()).hexdigest()!=digest: raise ValueError("SHA-256 файла: "+name)
+        actual={p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+        if actual!=set(files)|{"manifest.json"}: raise ValueError("Неучтённые файлы ядра")
         return m
-    def env(self): return {**os.environ,"PYTHONUTF8":"1","ENACORE_DATA_DIR":str(self.data)}
+    def env(self): return {**os.environ,"PYTHONUTF8":"1","PYTHONDONTWRITEBYTECODE":"1","ENACORE_DATA_DIR":str(self.data)}
     def directory(self,a):
         name=a["directory"]
         if not re.fullmatch(r"ENACORE-\d+\.\d+\.\d+-[0-9a-f]{12}",name): raise ValueError("Неверный указатель ядра")
@@ -45,19 +51,37 @@ class Core:
                 if old and tuple(map(int,m["version"].split(".")))<tuple(map(int,old["version"].split("."))): raise ValueError("Для понижения используйте откат")
                 with tempfile.TemporaryDirectory() as probe:
                     env={**self.env(),"ENACORE_DATA_DIR":probe}
-                    for cmd,timeout in [(["enacore_desktop.py","--health","--data-dir",probe],90),(["enacore.py","--test"],180)]:
-                        p=subprocess.run([sys.executable,str(stage/"scripts"/cmd[0]),*cmd[1:]],env=env,capture_output=True,encoding="utf-8",errors="replace",timeout=timeout)
-                        if p.returncode: raise RuntimeError("Самотест ядра не пройден: "+(p.stderr or p.stdout)[-700:])
-                        if cmd[0]=="enacore_desktop.py" and not json.loads(p.stdout).get("ok"): raise RuntimeError("Health check failed")
+                    p=subprocess.run([sys.executable,"-B",str(stage/"scripts/enacore_desktop.py"),"--health","--data-dir",probe],env=env,capture_output=True,encoding="utf-8",errors="replace",timeout=90)
+                    if p.returncode or not json.loads(p.stdout).get("ok"): raise RuntimeError("Health check failed")
+                    p=subprocess.run([sys.executable,"-B","-m","unittest","discover","-s","tests","-q"],cwd=stage,env=env,capture_output=True,encoding="utf-8",errors="replace",timeout=180)
+                    if p.returncode: raise RuntimeError("Самотест ядра не пройден: "+(p.stderr or p.stdout)[-700:])
                 dest=self.root/("ENACORE-"+m["version"]+"-"+digest.lower()[:12])
                 if dest.exists(): raise ValueError("Версия уже установлена")
-                self.stop(); backup=self.root/("backup-"+uuid.uuid4().hex); shutil.copytree(self.data,backup,ignore=shutil.ignore_patterns("desktop.lock"))
+                self.stop(); backup=self.root/("backup-"+uuid.uuid4().hex); shutil.copytree(self.data,backup,ignore=shutil.ignore_patterns("desktop.lock","analytics.lock"))
                 os.replace(stage,dest); new={"version":m["version"],"directory":dest.name,"sha256":digest.lower(),"previous":old,"backup":backup.name}; self.write(new); return new
     def rollback(self):
         with self.lock:
             old=(self.active() or {}).get("previous")
             if not old: raise ValueError("Нет предыдущей версии")
             self.check(self.directory(old)); self.stop(); self.write(old); return old
+    def mt5_args(self):
+        p=self.home/"mt5-config.json"
+        if not p.exists(): return []
+        c=json.loads(p.read_text("utf-8"))
+        return ["--mt5-path",c["path"],"--mt5-company",c["company"],"--mt5-server",c["server"],"--mt5-map",str(self.home/"mt5-map.json")]
+    def configure_mt5(self,c):
+        with self.lock:
+            if self.proc and self.proc.poll() is None: raise ValueError("Сначала остановите ядро")
+            if not c.get("path"):
+                (self.home/"mt5-config.json").unlink(missing_ok=True)
+                return {"configured":False}
+            path=Path(c["path"])
+            if os.name!="nt" or path.name.lower()!="terminal64.exe" or not path.is_file(): raise ValueError("Укажите существующий terminal64.exe на Windows")
+            company=str(c.get("company","")).strip();server=str(c.get("server","")).strip();symbol=str(c.get("symbol","XAUUSD")).strip()
+            if not company or not server or len(company)>150 or len(server)>150 or not re.fullmatch(r"[A-Za-z0-9_.#-]{1,40}",symbol): raise ValueError("Укажите точные company, server, symbol из терминала")
+            (self.home/"mt5-map.json").write_text(json.dumps({"XAUUSD":symbol}),encoding="utf-8")
+            (self.home/"mt5-config.json").write_text(json.dumps({"path":str(path),"company":company,"server":server}),encoding="utf-8")
+            return {"configured":True}
     def start(self):
         with self.lock:
             if self.proc and self.proc.poll() is None: return
@@ -65,7 +89,7 @@ class Core:
             if not a: raise ValueError("Сначала установите ядро")
             d=self.directory(a); self.check(d); q=queue.Queue(); self.replies=q
             with (self.home/"core.log").open("a",encoding="utf-8") as log:
-                self.proc=subprocess.Popen([sys.executable,str(d/"scripts/enacore_desktop.py"),"--stdio","--data-dir",str(self.data)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,encoding="utf-8",bufsize=1,env=self.env())
+                self.proc=subprocess.Popen([sys.executable,str(d/"scripts/enacore_desktop.py"),"--stdio","--websocket","--quote-seconds","5","--data-dir",str(self.data),*self.mt5_args()],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,encoding="utf-8",bufsize=1,env=self.env())
             p=self.proc
             def read():
                 try:
@@ -74,7 +98,7 @@ class Core:
                 finally: q.put(EOFError("Ядро завершилось"))
             threading.Thread(target=read,daemon=True).start()
     def rpc(self,method,args=None,timeout=45):
-        allowed={"pc_capabilities","pc_contract","pc_config_get","pc_config_set","pc_runtime_start","pc_runtime_stop","pc_runtime_status","pc_forecast","pc_research_status","pc_events","enacore_health","enacore_system_monitor","enacore_explain_state","pc_shutdown"}
+        allowed={"capabilities","contract","status","instruments","start","stop","snapshot","market_snapshot","cross","sources","historical_snapshot","historical","validation","risk","research","note","notes","shutdown"}
         if method not in allowed: raise ValueError("Метод не разрешён")
         with self.lock:
             self.start(); id=uuid.uuid4().hex
@@ -82,8 +106,10 @@ class Core:
                 self.proc.stdin.write(json.dumps({"id":id,"method":method,"args":args or []})+"\n"); self.proc.stdin.flush(); r=self.replies.get(timeout=timeout)
                 if isinstance(r,Exception): raise r
                 if r.get("id")!=id: raise RuntimeError("Неверный ID ответа")
-                return r["result"]
+                if not isinstance(r.get("ok"),bool): raise RuntimeError("Неверный envelope")
             except Exception: self.stop(False); raise RuntimeError("Нет корректного ответа ENACORE; процесс остановлен")
+            if not r["ok"]: raise ValueError(str(r.get("error","Ошибка ENACORE"))[:500])
+            return r["result"]
     def stop(self,graceful=True):
         with self.lock:
             p=self.proc; self.proc=None

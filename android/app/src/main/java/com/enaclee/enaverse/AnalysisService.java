@@ -15,7 +15,7 @@ public final class AnalysisService extends Service {
     private volatile Engine engine;private volatile BybitFeed feed;
     private volatile boolean active=false, destroyed=false;
     private volatile String status="Остановлено";
-    private int generation=0;
+    private volatile int generation=0;
     public final class LocalBinder extends Binder { public AnalysisService service(){return AnalysisService.this;} }
     public Engine engine(){return engine;}
     public String status(){return status;}
@@ -40,7 +40,7 @@ public final class AnalysisService extends Service {
                 if(!active||destroyed||g!=generation){network.close();local.close();return;}
                 network.start();
                 synchronized(this){if(!active||destroyed||g!=generation){network.close();local.close();return;}engine=local;feed=network;status="Аналитическое ядро запущено";}
-            }catch(Exception e){if(network!=null)network.close();if(local!=null)local.close();if(g==generation){status="Ошибка запуска: "+e.getClass().getSimpleName()+": "+e.getMessage();new Handler(Looper.getMainLooper()).post(()->{if(g==generation)halt();});}}
+            }catch(Exception e){if(network!=null)network.close();if(local!=null)local.close();if(g==generation){String error="Ошибка запуска: "+e.getClass().getSimpleName()+": "+e.getMessage();new Handler(Looper.getMainLooper()).post(()->{if(g==generation){halt();status=error;}});}}
         });
         return START_NOT_STICKY;
     }

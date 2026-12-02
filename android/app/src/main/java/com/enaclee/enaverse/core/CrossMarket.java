@@ -27,11 +27,24 @@ public final class CrossMarket {
         return new Edge(zero,best,lag);
     }
     public static double breadth(Map<String,Market> markets,Map<String,NavigableMap<Long,Bar>> history,String exclude,long t){
-        int n=0,sign=0;for(Market m:markets.values())if(m.target&&!m.id.equals(exclude)){double r=ret(history.get(m.id),t,3);if(Double.isFinite(r)){n++;sign+=Double.compare(r,0);}}
+        int n=0,sign=0;
+        for(Market m:markets.values())if(m.target&&!m.id.equals(exclude)){
+            double r=ret(history.get(m.id),t,3),peer=reference(markets,history,m,t);
+            if(Double.isFinite(r)&&Double.isFinite(peer)){n++;sign+=Double.compare((r+peer)/2,0);}
+        }
         return n>=4?sign/(double)n:Double.NaN;
     }
+    /** Equal source weights inside gold; each asset contributes one vote to the global breadth. */
+    public static double reference(Map<String,Market> markets,Map<String,NavigableMap<Long,Bar>> h,Market m,long t){
+        if(!m.asset.equals("GOLD"))return ret(h.get(m.peer()),t,3);
+        double sum=0;int n=0;boolean spot=false;
+        for(Market other:markets.values())if(other.asset.equals("GOLD")&&!other.id.equals(m.id)){
+            double r=ret(h.get(other.id),t,3);if(Double.isFinite(r)){sum+=r;n++;spot|=other.category.equals("spot");}
+        }
+        return n>=2&&spot?sum/n:Double.NaN;
+    }
     public static int bucket(Map<String,Market> markets,Map<String,NavigableMap<Long,Bar>> h,Market m,long t){
-        double own=ret(h.get(m.id),t,3),peer=ret(h.get(m.peer()),t,3),breadth=breadth(markets,h,m.id,t);
+        double own=ret(h.get(m.id),t,3),peer=reference(markets,h,m,t),breadth=breadth(markets,h,m.id,t);
         if(!Double.isFinite(own)||!Double.isFinite(peer)||!Double.isFinite(breadth))return -1;
         return (own>=0?4:0)|(own-peer>=0?2:0)|(breadth>=0?1:0);
     }

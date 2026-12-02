@@ -26,7 +26,7 @@ public final class Engine implements AutoCloseable {
     private final Map<String,LevelStudy> studies=new HashMap<>();private final Map<String,PriceActivity.Result> activities=new HashMap<>();
     private final Map<String,String> scores=new HashMap<>();
     private final Map<String,Long> published=new HashMap<>();
-    private long computeMs=0,computeCount=0;
+    private long computeMs=0,computeCount=0,lastComputedAt=0;
     private long revision=0,computed=-1;private boolean closed=false;private String computeError="",discovery="Ожидание списка срочных контрактов";
     private Runnable listener=()->{};
     public Engine(Context c){
@@ -34,7 +34,7 @@ public final class Engine implements AutoCloseable {
         for(Market m:Market.defaults())add(m);
         compute.scheduleWithFixedDelay(()->{try{calculate();}catch(Exception e){synchronized(this){computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},0,5,TimeUnit.SECONDS);
     }
-    public synchronized void listen(Runnable r){listener=r==null?()->{}:r;}
+    public synchronized void listen(Runnable r){if(!closed)listener=r==null?()->{}:r;}
     private void changed(){Runnable r;synchronized(this){r=listener;}r.run();}
     public synchronized boolean add(Market m){if(closed||feeds.containsKey(m.id)||feeds.size()>=32)return false;feeds.put(m.id,new Feed(m,store.load(m.id)));revision++;return true;}
     public synchronized List<Market> markets(){List<Market> list=new ArrayList<>();for(Feed f:feeds.values())list.add(f.market);return list;}
@@ -64,7 +64,7 @@ public final class Engine implements AutoCloseable {
     public synchronized void candle(String id,Bar b,boolean confirmed,long now){
         Feed f=feeds.get(id);if(closed||f==null)return;
         if(!confirmed){if(b.t<=now&&b.t+MIN>now&&(f.bars.isEmpty()||b.t>f.bars.lastKey()))f.forming=b;}
-        else if(b.t+MIN<=now+2000){insert(f,Collections.singletonList(b));if(f.forming!=null&&f.forming.t<=b.t)f.forming=null;}
+        else if(b.t+MIN<=now){insert(f,Collections.singletonList(b));if(f.forming!=null&&f.forming.t<=b.t)f.forming=null;}
         changed();
     }
     public synchronized void backfill(String id,List<Bar> bars){Feed f=feeds.get(id);if(!closed&&f!=null){insert(f,bars);f.rest="REST: "+bars.size()+" закрытых свечей";changed();}}
@@ -75,7 +75,7 @@ public final class Engine implements AutoCloseable {
         for(Bar b:added)f.bars.put(b.t,b);while(f.bars.size()>CAP)f.bars.pollFirstEntry();revision++;
     }
     public synchronized View view(String id,long now){
-        Feed f=feeds.get(id);if(f==null)return null;Forecast.Result fc=forecasts.get(id);
+        Feed f=feeds.get(id);if(closed||f==null)return null;Forecast.Result fc=forecasts.get(id);
         if(fc!=null&&fc.available()&&(!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||f.quote==null||!f.quote.fresh(now)||f.bars.isEmpty()||now-f.bars.lastKey()-MIN>120000))fc=fc.withheld("NOT_CURRENT_OR_NOT_JOURNALED");
         return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id));
     }
@@ -89,7 +89,7 @@ public final class Engine implements AutoCloseable {
     }
     private void calculate(){
         final Map<String,Market> ms=new LinkedHashMap<>();final Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();final long rev;
-        synchronized(this){if(closed||computed==revision)return;rev=revision;for(Feed f:feeds.values()){ms.put(f.market.id,f.market);hist.put(f.market.id,new TreeMap<>(f.bars));}}
+        synchronized(this){if(closed||(computed==revision&&System.currentTimeMillis()-lastComputedAt<60000))return;rev=revision;for(Feed f:feeds.values()){ms.put(f.market.id,f.market);hist.put(f.market.id,new TreeMap<>(f.bars));}}
         long started=System.nanoTime();long now=System.currentTimeMillis();Map<String,PriceActivity.Result> aa=new HashMap<>();Map<String,Structure.Result> ss=new HashMap<>();Map<String,Forecast.Result> ff=new HashMap<>();Map<String,Map<String,CrossMarket.Edge>> cc=new HashMap<>();Map<String,LevelStudy> ls=new HashMap<>();
         List<Market> list=new ArrayList<>(ms.values());
         for(Market m:list){
@@ -104,7 +104,7 @@ public final class Engine implements AutoCloseable {
             CrossMarket.Edge edge=CrossMarket.edge(a,b,end);if(edge!=null){cc.get(m.id).put(n.id,edge);cc.get(n.id).put(m.id,edge.reverse());}
         }
         synchronized(this){
-            if(closed)return;structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);activities.clear();activities.putAll(aa);computed=rev;computeError="";computeMs=(System.nanoTime()-started)/1000000;computeCount++;
+            if(closed)return;structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);activities.clear();activities.putAll(aa);computed=rev;computeError="";computeMs=(System.nanoTime()-started)/1000000;computeCount++;lastComputedAt=System.currentTimeMillis();
             for(Map.Entry<String,Forecast.Result> x:ff.entrySet()){
                 String id=x.getKey();Feed f=feeds.get(id);Forecast.Result r=x.getValue();long at=System.currentTimeMillis();
                 Forecast.Result old=forecasts.get(id);

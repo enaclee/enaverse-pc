@@ -41,11 +41,13 @@ public final class MarketChart extends View{
         for(int i=0;i<=4;i++){float yy=top+i*(bottom-top)/4;line(c,left,yy,right,yy,grid,1,false);text(c,fmt(hi-i*range/4),right+3*density,yy+4*density,10*density,soft());}
         c.save();c.clipRect(left,top,right,bottom);
         // Profile horizontal widths correspond to actual matched base volume within the retained rolling window.
-        if(s.profile!=null){double max=0;for(double v:s.profile.volumes)max=Math.max(max,v);if(max>0){for(int i=0;i<s.profile.prices.length;i++){double price=s.profile.prices[i];float yy=y.apply(price);p.setColor(dark?0x3659a6a6:0x30508080);float width=(float)(s.profile.volumes[i]/max*(right-left)*.25);c.drawRect(right-width,yy-2*density,right,yy+2*density,p);}line(c,left,y.apply(s.profile.poc),right,y.apply(s.profile.poc),0xffb5a16b,1.4f,true);}}
+        if(s.profile!=null){double max=0;for(double v:s.profile.volumes)max=Math.max(max,v);if(max>0){for(int i=0;i<s.profile.prices.length;i++){double price=s.profile.prices[i];float yy=y.apply(price);p.setColor(dark?0x3659a6a6:0x30508080);float width=(float)(s.profile.volumes[i]/max*(right-left)*.25);c.drawRect(right-width,yy-2*density,right,yy+2*density,p);}line(c,left,y.apply(s.profile.poc),right,y.apply(s.profile.poc),0xffb5a16b,1.4f,true);line(c,left,y.apply(s.profile.val),right,y.apply(s.profile.val),0xff82968c,1,true);line(c,left,y.apply(s.profile.vah),right,y.apply(s.profile.vah),0xff82968c,1,true);}}
         if(s.priceActivity!=null&&s.barsFresh(now)&&Double.isFinite(s.priceActivity.vwapTypical))line(c,left,y.apply(s.priceActivity.vwapTypical),right,y.apply(s.priceActivity.vwapTypical),0xff8e99a5,1.3f,true);
         if(s.structure!=null&&s.barsFresh(now)){
             if(Double.isFinite(s.structure.support))line(c,left,y.apply(s.structure.support),right,y.apply(s.structure.support),green,1.4f,true);
             if(Double.isFinite(s.structure.resistance))line(c,left,y.apply(s.structure.resistance),right,y.apply(s.structure.resistance),red,1.4f,true);
+            line(c,left,y.apply(s.structure.previousHigh),right,y.apply(s.structure.previousHigh),red,1,true);line(c,left,y.apply(s.structure.previousLow),right,y.apply(s.structure.previousLow),green,1,true);
+            if(s.bars.size()>=30){List<Bar> trend=s.bars.subList(s.bars.size()-30,s.bars.size());double mean=0;for(Bar b:trend)mean+=b.c;mean/=30;line(c,x.apply(trend.get(0).t+MIN),y.apply(mean-14.5*s.structure.trendSlope),x.apply(trend.get(29).t+MIN),y.apply(mean+14.5*s.structure.trendSlope),0xffa3a3a3,1.3f,false);}
         }
         float cw=Math.max(1,Math.min(12*density,(right-left)*MIN/span*.65f));
         for(Bar b:all){float xx=x.apply(b.t+MIN),yo=y.apply(b.o),yc=y.apply(b.c);int col=b.c>=b.o?green:red;line(c,xx,y.apply(b.h),xx,y.apply(b.l),col,Math.max(1,density*.7f),false);p.setColor(col);c.drawRect(xx-cw/2,Math.min(yo,yc),xx+cw/2,Math.max(Math.min(yo,yc)+1,Math.max(yo,yc)),p);}

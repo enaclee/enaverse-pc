@@ -33,11 +33,12 @@ public final class Forecast {
         for(Sample s:all){if(s.t+H*MIN<cut)train.add(s);else if(s.t>=cut+H*MIN)test.add(s);}
         if(train.size()<70||test.size()<30)return none("INSUFFICIENT_HOLDOUT",train.size(),test.size(),0,0,0,0);
         Map<Integer,Double> med=new HashMap<>();for(int k=0;k<8;k++){List<Sample> g=group(train,k);if(g.size()>=12)med.put(k,terminal(g));}
-        double base=terminal(train),err=0,zero=0,be=0;int n=0;
-        for(Sample s:test){Double pred=med.get(s.key);if(pred==null)continue;double y=s.path[H-1];n++;err+=Math.abs(y-pred);zero+=Math.abs(y);be+=Math.abs(y-base);}
+        double base=terminal(train),err=0,zero=0,be=0,ke=0,kz=0,kb=0;int n=0,kn=0;
+        for(Sample s:test){Double pred=med.get(s.key);if(pred==null)continue;double y=s.path[H-1];n++;err+=Math.abs(y-pred);zero+=Math.abs(y);be+=Math.abs(y-base);if(s.key==key){kn++;ke+=Math.abs(y-pred);kz+=Math.abs(y);kb+=Math.abs(y-base);}}
         List<Sample> g=group(train,key);if(n<25||n<.6*test.size()||g.size()<12)return none("INSUFFICIENT_MATCHES",train.size(),test.size(),n,0,0,0);
         err/=n;zero/=n;be/=n;
         if(zero<=0||be<=0||err>=.95*Math.min(zero,be))return none("BASELINE_NOT_BEATEN",train.size(),test.size(),n,err,zero,be);
+        if(kn<12||kz<=0||kb<=0||ke>=.95*Math.min(kz,kb))return none("CURRENT_REGIME_NOT_VALIDATED",train.size(),test.size(),n,err,zero,be);
         double[] mid=new double[H],lo=new double[H],hi=new double[H];double origin=h.lastEntry().getValue().c;int up=0,down=0,ts=0,tr=0;
         for(Sample s:g){if(s.path[H-1]>0)up++;if(s.path[H-1]<0)down++;boolean a=false,b=false;for(double v:s.path){double price=origin*Math.exp(v/10000);if(levels!=null){a|=Double.isFinite(levels.support)&&price<=levels.support;b|=Double.isFinite(levels.resistance)&&price>=levels.resistance;}}if(a)ts++;if(b)tr++;}
         for(int j=0;j<H;j++){double[] v=new double[g.size()];for(int i=0;i<v.length;i++)v[i]=g.get(i).path[j];mid[j]=origin*Math.exp(quantile(v.clone(),.5)/10000);lo[j]=origin*Math.exp(quantile(v.clone(),.1)/10000);hi[j]=origin*Math.exp(quantile(v,.9)/10000);}

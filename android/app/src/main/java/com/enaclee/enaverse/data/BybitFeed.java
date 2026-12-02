@@ -28,7 +28,7 @@ public final class BybitFeed implements AutoCloseable {
                         }catch(JSONException e){core.ack(m.id,"Ошибка подписки");}
                     }
                 }
-                @Override public void onMessage(WebSocket s,String raw){if(!current(g))return;last=System.currentTimeMillis();try{message(category,new JSONObject(raw),last);}catch(Exception e){core.discovery("Ошибка сообщения "+category+": "+e.getClass().getSimpleName());}}
+                @Override public void onMessage(WebSocket s,String raw){synchronized(Channel.this){if(!current(g))return;last=System.currentTimeMillis();try{message(category,new JSONObject(raw),last);}catch(Exception e){core.discovery("Ошибка сообщения "+category+": "+e.getClass().getSimpleName());}}}
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()));}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
                 @Override public void onClosing(WebSocket s,int code,String reason){s.close(code,reason);}
@@ -69,7 +69,7 @@ public final class BybitFeed implements AutoCloseable {
         HttpUrl.Builder u=Objects.requireNonNull(HttpUrl.parse("https://api.bybit.com"+path)).newBuilder();for(Map.Entry<String,String> p:params.entrySet())u.addQueryParameter(p.getKey(),p.getValue());
         try(Response r=client.newCall(new Request.Builder().url(u.build()).build()).execute()){
             if(!r.isSuccessful())throw new HttpError(r.code());if(r.body()==null)throw new IllegalStateException("empty body");
-            JSONObject j=new JSONObject(r.body().string());if(j.getInt("retCode")!=0)throw new IllegalStateException("retCode "+j.getInt("retCode")+" "+j.optString("retMsg"));return j;
+            JSONObject j=new JSONObject(r.body().string());if(j.getInt("retCode")==10006)throw new HttpError(429);if(j.getInt("retCode")!=0)throw new IllegalStateException("retCode "+j.getInt("retCode")+" "+j.optString("retMsg"));return j;
         }
     }
     private void discover()throws Exception{

@@ -73,11 +73,11 @@ public final class MainActivity extends Activity {
         Engine e=engine();long now=System.currentTimeMillis();
         if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
         run.setText(service!=null&&service.active()?"Остановить анализ":"Запустить анализ");run.setEnabled(service!=null);
-        if(e==null){status.setText(service==null?"Соединение с локальной службой…":service.status());price.setText("—");details.setText("Нет активного анализа");cross.setText("—");chart.update(null,dark);diag.setText("");return;}
+        if(e==null){sourceKey="";sourceRow.removeAllViews();status.setText(service==null?"Соединение с локальной службой…":service.status());price.setText("—");details.setText("Нет активного анализа");cross.setText("—");chart.update(null,dark);diag.setText("");return;}
         try{
             Engine.View v=e.view(selected,now);if(v==null)return;
             status.setText(e.overview(now));
-            List<Market> markets=e.markets();String key=v.market.asset+":"+markets.size();
+            List<Market> markets=e.markets();StringBuilder sourceIds=new StringBuilder(v.market.asset);for(Market item:markets)if(item.asset.equals(v.market.asset))sourceIds.append("|").append(item.id);String key=sourceIds.toString();
             if(!key.equals(sourceKey)){sourceKey=key;sourceRow.removeAllViews();for(Market m:markets)if(m.asset.equals(v.market.asset)){Button b=btn(m.symbol+" / "+m.category);b.setOnClickListener(x->{selected=m.id;render();});sourceRow.addView(b);}}
             String q=v.quote==null?"— · нет свежей котировки":f(v.quote.mid())+" · "+Math.max(0,now-v.quote.event)+" мс";
             price.setText(v.market.symbol+" / "+v.market.category+"\n"+q);
@@ -86,18 +86,18 @@ public final class MainActivity extends Activity {
             d.append("\nСтакан L50, дисбаланс ").append(v.quote==null?"—":pc(v.quote.imbalance));
             if(v.quote!=null)d.append(" · спред ").append(f((v.quote.ask-v.quote.bid)/v.quote.mid()*10000)).append(" bps");
             if(v.market.target){Engine.View peer=e.view(v.market.peer(),now);if(peer!=null&&peer.quote!=null&&v.quote!=null&&Math.abs(peer.quote.event-v.quote.event)<=1500)d.append("\nБазис к ").append(peer.market.id).append(": ").append(f(bps(v.quote.mid(),peer.quote.mid()))).append(" bps (лог.)");}
-            if(v.market.category.equals("linear")&&v.derivTime>0&&now-v.derivTime<=60000)d.append("\nMark ").append(f(v.mark)).append(" · Index ").append(f(v.index)).append("\nFunding ").append(pc(v.funding)).append(" · OI ").append(f(v.oi));
+            if(v.market.category.equals("linear")&&v.derivTime>0&&now>=v.derivTime&&now-v.derivTime<=60000)d.append("\nMark ").append(f(v.mark)).append(" · Index ").append(f(v.index)).append("\nFunding ").append(pc(v.funding)).append(" · OI ").append(f(v.oi));
             d.append("\nСвечи: ").append(v.barsFresh(now)?"актуальны":"нет свежей истории").append(" · непрерывно ").append(v.bars.size());
             if(v.structure!=null&&v.barsFresh(now)){Structure.Result x=v.structure;d.append("\nПоддержка ").append(f(x.support)).append(" · сопротивление ").append(f(x.resistance)).append("\n30m high/low ").append(f(x.previousHigh)).append(" / ").append(f(x.previousLow)).append("\nСтруктура: ").append(x.state).append("\nВолатильность M1 ").append(f(x.volatility)).append(" bps · Δ5m ").append(f(x.move5)).append(" bps\nATR30 ").append(f(x.atr)).append(" · объём ×").append(f(x.relativeVolume)).append(" · наклон ").append(f(x.trendSlope));}
             if(v.profile!=null){VolumeProfile.Result x=v.profile;d.append("\nVolume Profile ").append(x.partial?"частичный":"60 мин").append(" · ").append(x.count).append(" сделок\nPOC ").append(f(x.poc)).append(" · VAL ").append(f(x.val)).append(" · VAH ").append(f(x.vah)).append("\nOrder Flow ").append(pc(x.flow));}
             if(v.liquidations!=null)d.append("\nЛиквидации 5m (по bankruptcy price, USDT): Long ").append(f(v.liquidations.longs)).append(" / Short ").append(f(v.liquidations.shorts)).append(" · ").append(v.liquidations.count).append(" событий").append(v.liquidations.partial?" · неполное окно":"");
             if(v.priceActivity!=null&&v.barsFresh(now)){PriceActivity.Result pa=v.priceActivity;d.append("\nVWAP типичной цены (M1): ").append(f(pa.vwapTypical)).append(" · ").append(pa.observations).append(" наблюдений");if(v.quote!=null){int best=0;for(int i=1;i<pa.prices.length;i++)if(Math.abs(pa.prices[i]-v.quote.mid())<Math.abs(pa.prices[best]-v.quote.mid()))best=i;d.append("\nБлижайшая ценовая зона ").append(f(pa.prices[best])).append(" · RMS ").append(f(pa.rms[best])).append(" bps · n=").append(pa.count[best]);}}
             Forecast.Result fc=v.forecast;
-            if(v.levelStudy!=null)d.append("\nРеакции исторических уровней (M1): ").append(v.levelStudy.summary());
+            if(v.levelStudy!=null&&v.barsFresh(now))d.append("\nРеакции исторических уровней (M1): ").append(v.levelStudy.summary());
             d.append("\n\nПРОГНОЗ · 5 минут (исследование)");
             if(fc==null)d.append("\nНет модели для выбранного источника");
             else{d.append("\n").append(fc.state).append(" · train ").append(fc.train).append(" / test ").append(fc.test).append(" / matched ").append(fc.matched);
-                if(fc.test>0)d.append("\nMAE ").append(f(fc.mae)).append(" vs zero ").append(f(fc.zeroMae)).append(" / base ").append(f(fc.baseMae)).append(" bps");
+                if(fc.matched>=25&&Double.isFinite(fc.mae)&&fc.zeroMae>0)d.append("\nMAE ").append(f(fc.mae)).append(" vs zero ").append(f(fc.zeroMae)).append(" / base ").append(f(fc.baseMae)).append(" bps");
                 if(fc.available()&&v.quote!=null&&v.barsFresh(now)&&now<fc.origin+Forecast.H*Market.MIN){d.append("\nЧастоты аналогов: рост ").append(pc(fc.up)).append(" / падение ").append(pc(fc.down)).append("\nКасание на минутных закрытиях: поддержка ").append(pc(fc.touchSupport)).append(" / сопротивление ").append(pc(fc.touchResistance)).append("\nP50 +5m ").append(f(fc.median[4])).append(" · P10–P90 ").append(f(fc.low[4])).append("–").append(f(fc.high[4]));}
                 else d.append("\nПрогноз не публикуется без свежих и прошедших screen данных.");
             }

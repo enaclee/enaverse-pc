@@ -42,6 +42,7 @@ public final class MarketChart extends View{
         c.save();c.clipRect(left,top,right,bottom);
         // Profile horizontal widths correspond to actual matched base volume within the retained rolling window.
         if(s.profile!=null){double max=0;for(double v:s.profile.volumes)max=Math.max(max,v);if(max>0){for(int i=0;i<s.profile.prices.length;i++){double price=s.profile.prices[i];float yy=y.apply(price);p.setColor(dark?0x3659a6a6:0x30508080);float width=(float)(s.profile.volumes[i]/max*(right-left)*.25);c.drawRect(right-width,yy-2*density,right,yy+2*density,p);}line(c,left,y.apply(s.profile.poc),right,y.apply(s.profile.poc),0xffb5a16b,1.4f,true);}}
+        if(s.priceActivity!=null&&s.barsFresh(now)&&Double.isFinite(s.priceActivity.vwapTypical))line(c,left,y.apply(s.priceActivity.vwapTypical),right,y.apply(s.priceActivity.vwapTypical),0xff8e99a5,1.3f,true);
         if(s.structure!=null&&s.barsFresh(now)){
             if(Double.isFinite(s.structure.support))line(c,left,y.apply(s.structure.support),right,y.apply(s.structure.support),green,1.4f,true);
             if(Double.isFinite(s.structure.resistance))line(c,left,y.apply(s.structure.resistance),right,y.apply(s.structure.resistance),red,1.4f,true);

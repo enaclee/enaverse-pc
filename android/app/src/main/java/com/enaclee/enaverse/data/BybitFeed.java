@@ -24,6 +24,7 @@ public final class BybitFeed implements AutoCloseable {
                             if(category.equals("linear"))a.put("tickers."+m.symbol);
                             JSONObject q=new JSONObject().put("op","subscribe").put("req_id",m.id).put("args",a);
                             if(!s.send(q.toString()))core.ack(m.id,"Ошибка отправки подписки");
+                            if(category.equals("linear"))s.send(new JSONObject().put("op","subscribe").put("req_id","liq:"+m.id).put("args",new JSONArray().put("allLiquidation."+m.symbol)).toString());
                         }catch(JSONException e){core.ack(m.id,"Ошибка подписки");}
                     }
                 }
@@ -47,7 +48,7 @@ public final class BybitFeed implements AutoCloseable {
     private static double[][] levels(JSONArray a)throws JSONException{double[][] out=new double[a.length()][2];for(int i=0;i<a.length();i++){JSONArray r=a.getJSONArray(i);out[i][0]=Double.parseDouble(r.getString(0));out[i][1]=Double.parseDouble(r.getString(1));}return out;}
     private void message(String category,JSONObject j,long now)throws JSONException{
         String topic=j.optString("topic","");
-        if(topic.isEmpty()){if("subscribe".equals(j.optString("op"))){String id=j.optString("req_id");core.ack(id,j.optBoolean("success")?"Подписка подтверждена":"Отказ WS: "+j.optString("ret_msg"));}return;}
+        if(topic.isEmpty()){if("subscribe".equals(j.optString("op"))){String id=j.optString("req_id");if(id.startsWith("liq:")){if(j.optBoolean("success"))core.liquidationReady(id.substring(4),now);else core.error(id.substring(4),"Отказ liquidation: "+j.optString("ret_msg"));}else core.ack(id,j.optBoolean("success")?"Подписка подтверждена":"Отказ WS: "+j.optString("ret_msg"));}return;}
         String symbol=topic.substring(topic.lastIndexOf('.')+1),id=category+":"+symbol;
         try{
             if(topic.startsWith("orderbook.50.")){
@@ -56,6 +57,8 @@ public final class BybitFeed implements AutoCloseable {
                 JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);core.candle(id,new Bar(x.getLong("start"),d(x,"open"),d(x,"high"),d(x,"low"),d(x,"close"),d(x,"volume")),x.getBoolean("confirm"),now);}
             }else if(topic.startsWith("publicTrade.")){
                 JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);core.trades(id,x.getLong("T"),d(x,"p"),d(x,"v"),"Buy".equals(x.getString("S")),x.getString("i"),now);}
+            }else if(topic.startsWith("allLiquidation.")){
+                JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);if(symbol.equals(x.getString("s")))core.liquidation(id,x.getLong("T"),x.getString("S"),d(x,"v"),d(x,"p"),now);}
             }else if(topic.startsWith("tickers.")){
                 JSONObject x=j.getJSONObject("data");core.ticker(id,j.getLong("ts"),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest"));
             }
@@ -89,10 +92,12 @@ public final class BybitFeed implements AutoCloseable {
         for(Market m:core.markets()){
             if(closed||Thread.currentThread().isInterrupted())return;
             try{
-                Map<String,String> params=new HashMap<>();params.put("category",m.category);params.put("symbol",m.symbol);params.put("interval","1");params.put("limit","1000");JSONObject j=get("/v5/market/kline",params);
+                Map<String,String> params=new HashMap<>();params.put("category",m.category);params.put("symbol",m.symbol);params.put("interval","1");params.put("limit","1000");long end=System.currentTimeMillis();int pages=core.contiguousCount(m.id)>=4000?1:5;int total=0;
+                for(int page=0;page<pages&&!closed;page++){params.put("end",Long.toString(end));JSONObject j=get("/v5/market/kline",params);
                 long now=Math.min(System.currentTimeMillis(),j.optLong("time",System.currentTimeMillis()));JSONArray a=j.getJSONObject("result").getJSONArray("list");List<Bar> bars=new ArrayList<>();
                 for(int i=0;i<a.length();i++){JSONArray row=a.getJSONArray(i);long t=Long.parseLong(row.getString(0));if(t+MIN>now)continue;bars.add(new Bar(t,Double.parseDouble(row.getString(1)),Double.parseDouble(row.getString(2)),Double.parseDouble(row.getString(3)),Double.parseDouble(row.getString(4)),Double.parseDouble(row.getString(5))));}
-                core.backfill(m.id,bars);Thread.sleep(150);
+                if(bars.isEmpty())break;core.backfill(m.id,bars);total+=bars.size();long oldest=Long.MAX_VALUE;for(Bar b:bars)oldest=Math.min(oldest,b.t);if(oldest>=end)break;end=oldest-1;Thread.sleep(250);if(a.length()<1000)break;}
+                core.rest(m.id,"REST: "+total+" получено · непрерывно "+core.contiguousCount(m.id));
             }catch(HttpError e){core.rest(m.id,e.getMessage());if(e.code==403||e.code==429){for(Market x:core.markets())core.rest(x.id,e.getMessage()+" · пауза REST 15 мин");return;}}
             catch(InterruptedException e){Thread.currentThread().interrupt();return;}
             catch(Exception e){core.rest(m.id,e.getClass().getSimpleName()+": "+e.getMessage());}

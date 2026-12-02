@@ -5,7 +5,7 @@ import android.os.Build;
 import okhttp3.*;
 import org.json.*;
 import java.io.*;
-import java.security.*;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 /** User-initiated official GitHub release downloads, checked against installed signer and SHA-256. */
@@ -60,7 +60,7 @@ public final class AppUpdater {
     }
     public static File download(Context c,Release release)throws Exception{
         File dir=new File(c.getCacheDir(),"updates");if(!dir.exists()&&!dir.mkdirs())throw new IOException("No update directory");
-        File tmp=new File(dir,"download.part"),apk=new File(dir,"ENAVERSE-android.apk");if(tmp.exists()&&!tmp.delete())throw new IOException("Old temporary file");
+        File tmp=new File(dir,"download.part.apk"),apk=new File(dir,"ENAVERSE-android.apk");if(tmp.exists()&&!tmp.delete())throw new IOException("Old temporary file");
         MessageDigest sha=MessageDigest.getInstance("SHA-256");
         try{
             try(Response r=HTTP.newCall(new Request.Builder().url(release.url).build()).execute()){

@@ -23,7 +23,7 @@ public final class ResearchBackup {
         byte[] bytes=(line+"\n").getBytes(StandardCharsets.UTF_8);out.write(bytes);sha.update(bytes);
     }
     public static long exportTo(SQLiteDatabase db,OutputStream out)throws Exception{
-        MessageDigest sha=MessageDigest.getInstance("SHA-256");long rows=0;
+        MessageDigest sha=MessageDigest.getInstance("SHA-256");long rows=0;final OutputStream target=out;out=new FilterOutputStream(target){long written=0;@Override public void write(byte[] b,int off,int len)throws IOException{if(written+len>LIMIT)throw new IOException("Backup size limit");out.write(b,off,len);written+=len;}@Override public void write(int b)throws IOException{if(++written>LIMIT)throw new IOException("Backup size limit");out.write(b);}};
         db.beginTransactionNonExclusive();
         try{
             writeLine(out,sha,new JSONObject().put("format",MAGIC).put("schema",3).toString());

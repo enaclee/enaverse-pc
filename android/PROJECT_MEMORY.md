@@ -11,3 +11,5 @@ Alpha03: public executed trade footprint per market/minute/price bin, signed quo
 Alpha03 additions: deterministic StageMonitor task supervision; separate observed BBO OFI; shared all-pair settled-flow graph; SQLite v3 archive of reconciled minute summaries with actual availability timestamp; interactive candle footprint. No fabricated historical footprint; detailed markers/price bins remain RAM-only. 
 
 Alpha04: user-tested alpha03 UI is too dense; redesign into Russian cards, hide technical diagnostics by default, remove punctuation from enaverse header and irrelevant CFD status. Interactive chart pinch/pan, explicit zoom and LIVE, full landscape without stopping service, 1/5/15/30s live trade aggregation and 1/3/5/15/30m, 1/4h from local M1. Timeframe display only; forecast remains M1, no synthetic seconds. 
+
+Alpha05: in-app user-initiated release check/download, digest/package/version/signature verification, Android confirmation; protected owner-provisioned permanent signing only, no release without it. Portable research backup and transactional empty-DB restore before start; no silent overwriting. No ZIP for the normal signed update channel. 

@@ -36,9 +36,12 @@ public final class Store extends SQLiteOpenHelper {
             if(d.insertWithOnConflict("flow_minutes",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1)inserted++;
         }d.setTransactionSuccessful();return inserted;}finally{d.endTransaction();}
     }
-    public synchronized NavigableMap<Long,Market.Bar> load(String id){
+    public synchronized NavigableMap<Long,Market.Bar> load(String id){return loadResearch(id,4500);}
+    public synchronized long oldest(String id){try(Cursor c=getReadableDatabase().rawQuery("SELECT min(t) FROM bars WHERE m=?",new String[]{id})){return c.moveToFirst()&&!c.isNull(0)?c.getLong(0):0;}}
+    public synchronized NavigableMap<Long,Market.Bar> loadResearch(String id,int cap){
+        cap=Math.max(1,Math.min(20160,cap));
         TreeMap<Long,Market.Bar> out=new TreeMap<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT t,o,h,l,c,v FROM bars WHERE m=? ORDER BY t DESC LIMIT 4500",new String[]{id})){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT t,o,h,l,c,v FROM bars WHERE m=? ORDER BY t DESC LIMIT ?",new String[]{id,Integer.toString(cap)})){
             while(c.moveToNext()){try{Market.Bar b=new Market.Bar(c.getLong(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4),c.getDouble(5));out.put(b.t,b);}catch(IllegalArgumentException ignored){}}
         }return out;
     }

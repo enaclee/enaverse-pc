@@ -37,6 +37,12 @@ public final class Store extends SQLiteOpenHelper {
         }d.setTransactionSuccessful();return inserted;}finally{d.endTransaction();}
     }
     public synchronized NavigableMap<Long,Market.Bar> load(String id){return loadResearch(id,4500);}
+    public synchronized List<com.enaclee.enaverse.core.FlowResearch.Observation> flowResearch(String id){
+        List<com.enaclee.enaverse.core.FlowResearch.Observation> out=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT t,available_at,buy,sell FROM flow_minutes WHERE m=? AND method=1 ORDER BY t DESC LIMIT 5000",new String[]{id})){
+            while(c.moveToNext())out.add(new com.enaclee.enaverse.core.FlowResearch.Observation(c.getLong(0),c.getLong(1),c.getDouble(2),c.getDouble(3)));
+        }return out;
+    }
     public synchronized long oldest(String id){try(Cursor c=getReadableDatabase().rawQuery("SELECT min(t) FROM bars WHERE m=?",new String[]{id})){return c.moveToFirst()&&!c.isNull(0)?c.getLong(0):0;}}
     public synchronized NavigableMap<Long,Market.Bar> loadResearch(String id,int cap){
         cap=Math.max(1,Math.min(20160,cap));

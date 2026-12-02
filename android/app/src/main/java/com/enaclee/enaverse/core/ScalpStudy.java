@@ -46,7 +46,7 @@ public final class ScalpStudy {
     private static double quantile(double[] a,double q){Arrays.sort(a);double pos=q*(a.length-1);int i=(int)pos;return a[i]+(a[Math.min(i+1,a.length-1)]-a[i])*(pos-i);}
     private static double[] column(List<Sample> a,int h){double[] v=new double[a.size()];for(int i=0;i<a.size();i++)v[i]=a.get(i).path[h];return v;}
     public static Result compute(NavigableMap<Long,Bar> own,NavigableMap<Long,Bar> peer,long now){
-        ScalpStructure.Result structure=ScalpStructure.compute(own);
+        ScalpStructure.Result structure=ScalpStructure.compute(own.headMap(now-MIN,true));
         if(own.isEmpty())return none("NO_HISTORY",0,0,0,false,structure);
         long end=own.lastKey(),origin=end+MIN;
         if(origin>now||now-origin>120000)return none("STALE_HISTORY",origin,0,0,false,structure);
@@ -68,7 +68,7 @@ public final class ScalpStudy {
         int count=test.size();err/=count;zero/=count;base/=count;double cover=hit/(double)count;
         boolean passed=count>=60&&zero>0&&base>0&&err<.95*Math.min(zero,base)&&cover>=.65&&cover<=.95;
         List<Sample> n=nearest(train,query);double anchor=own.get(end).c;double[][] paths=new double[n.size()][H];double[] low=new double[H],mid=new double[H],high=new double[H];int up=0,down=0;
-        for(int i=0;i<n.size();i++){Sample s=n.get(i);for(int j=0;j<H;j++)paths[i][j]=anchor*Math.exp(s.path[j]*query.scale/10000);if(paths[i][H-1]>anchor)up++;else if(paths[i][H-1]<anchor)down++;}
+        for(int i=0;i<n.size();i++){Sample s=n.get(i);for(int j=0;j<H;j++){paths[i][j]=anchor*Math.exp(s.path[j]*query.scale/10000);if(!positive(paths[i][j]))return none("NUMERIC_RANGE",origin,train.size(),count,usePeer,structure);}if(paths[i][H-1]>anchor)up++;else if(paths[i][H-1]<anchor)down++;}
         for(int j=0;j<H;j++){double[] col=column(n,j);low[j]=anchor*Math.exp(quantile(col,.1)*query.scale/10000);mid[j]=anchor*Math.exp(quantile(col,.5)*query.scale/10000);high[j]=anchor*Math.exp(quantile(col,.9)*query.scale/10000);}
         return new Result(passed?"HISTORICAL_SCREEN_PASSED":"HISTORICAL_REFERENCE_ONLY",origin,anchor,train.size(),count,n.size(),usePeer,passed,err,zero,base,cover,up/(double)n.size(),down/(double)n.size(),paths,low,mid,high,structure);
     }

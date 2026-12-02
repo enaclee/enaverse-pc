@@ -207,6 +207,7 @@ public final class MainActivity extends Activity {
         case "INSUFFICIENT_HOLDOUT":return "Недостаточно отдельных проверочных окон";
         case "INSUFFICIENT_MATCHES":return "Недостаточное покрытие проверочной выборки";
         case "INSUFFICIENT_REGIME_TRAIN":return "Мало примеров текущего режима в обучении";
+        case "NUMERIC_RANGE":return "Траектория за пределами допустимых чисел";
         case "MISSING_CONTEXT":return "Неполная последовательность последних свечей";
         case "HISTORICAL_REFERENCE_ONLY":return "Исторические аналоги — не прогноз";
         case "HISTORICAL_SCREEN_PASSED":return "Историческая проверка пройдена; не оценённый live-прогноз";
@@ -267,6 +268,10 @@ public final class MainActivity extends Activity {
         if(!v.barsFresh(now)||v.quote==null)return "Ожидание свежих свечей и котировки. Сценарий не публикуется.";
         if(r==null)return "Ядро ищет исторические аналоги текущего рынка…";
         StringBuilder s=new StringBuilder(state(r.state));
+        if(Double.isFinite(v.breadth))s.append("\nШирина рынка (3м): ").append(pc(v.breadth)).append(" · баланс направлений активов");
+        if(v.bookFlow!=null)s.append("\nOFI стакана: ").append(f(v.bookFlow.normalizedMean)).append(v.bookFlow.partial?" · неполное окно":"");
+        if(!v.flow.isEmpty()){OrderFlow.Candle row=v.flow.get(v.flow.size()-1);s.append("\nДельта исполнений M1: ").append(f(row.delta())).append(" USDT").append(row.partial?" · неполное окно":"");}
+        if(v.micro!=null){FlowResearch.Result micro=v.micro;s.append("\nИсследование архивной дельты: ").append(micro.train).append(" / ").append(micro.test).append(" окон");if(Double.isFinite(micro.mae))s.append("\nMAE ").append(f(micro.mae)).append(" / базовая ").append(f(micro.zeroMae)).append(" б.п. · ").append(micro.passed?"исторический фильтр пройден":"преимущество не подтверждено");else s.append(" · недостаточно данных");}
         if(r.structure.balance())s.append("\nБаланс: ").append(price(r.structure.low)).append(" – ").append(price(r.structure.high));
         if(!r.structure.events.isEmpty()){ScalpStructure.Event ev=r.structure.events.get(r.structure.events.size()-1);s.append("\n").append(ev.label).append(" · ").append(price(ev.price)).append(" · ").append(time(ev.at));}
         if(!r.available())return s.append("\nИстория: ").append(r.train).append(" окон").toString();

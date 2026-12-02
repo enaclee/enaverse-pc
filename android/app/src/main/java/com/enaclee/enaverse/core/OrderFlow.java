@@ -38,10 +38,10 @@ public final class OrderFlow {
         if(t<=0||t>now+2000||now-t>2*MIN||!positive(price)||!positive(size)||!positive(v)||id==null||id.isEmpty()||ids.containsKey(id))return false;
         long bucket=t-t%MIN;
         if(start==0)start=t;
-        if(t<last){partialUntil=Math.max(partialUntil,bucket+2*MIN);}
+        if(t<last){Minute old=minutes.get(bucket);if(old!=null)old.partial=true;}
         last=Math.max(last,t);ids.put(id,t);
-        while(ids.size()>IDS){Iterator<Map.Entry<String,Long>> it=ids.entrySet().iterator();long removed=it.next().getValue();it.remove();if(now-removed<=2*MIN)partialUntil=Math.max(partialUntil,now+2*MIN);}
-        Minute m=minutes.computeIfAbsent(bucket,k->new Minute());
+        while(ids.size()>IDS){Iterator<Map.Entry<String,Long>> it=ids.entrySet().iterator();long removed=it.next().getValue();it.remove();if(now-removed<=2*MIN){partialUntil=Math.max(partialUntil,now+2*MIN);for(Minute affected:minutes.tailMap(now-3*MIN,true).values())affected.partial=true;}}
+        Minute m=minutes.computeIfAbsent(bucket,k->new Minute());if(t<last||bucket<partialUntil)m.partial=true;
         if(block)m.block+=v;
         else{
             m.n++;if(buy)m.buy+=v;else m.sell+=v;
@@ -64,10 +64,15 @@ public final class OrderFlow {
     public List<Candle> snapshot(long now){
         List<Candle> out=new ArrayList<>();
         for(Map.Entry<Long,Minute> e:minutes.tailMap(now-CANDLES*MIN,true).entrySet()){
-            long t=e.getKey();out.add(new Candle(t,e.getValue(),e.getValue().partial||t<start||t<partialUntil&&t+2*MIN>partialUntil-2*MIN||t+MIN>now));
+            long t=e.getKey();out.add(new Candle(t,e.getValue(),e.getValue().partial||t<start||t+MIN>now));
         }return Collections.unmodifiableList(out);
     }
     public double threshold(){return threshold;}
+    public static double nextReturnCorrelation(List<Candle> flow,NavigableMap<Long,Bar> bars,long now){
+        double sx=0,sy=0,sxx=0,syy=0,sxy=0;int n=0;
+        for(Candle c:flow){if(c.partial||c.t+2*MIN>now)continue;Bar a=bars.get(c.t),b=bars.get(c.t+MIN);if(a==null||b==null)continue;double x=c.imbalance(),y=bps(b.c,a.c);if(!Double.isFinite(x)||!Double.isFinite(y))continue;n++;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;}
+        double den=Math.sqrt(Math.max(0,(n*sxx-sx*sx)*(n*syy-sy*sy)));return n>=30&&den>0?Math.max(-1,Math.min(1,(n*sxy-sx*sy)/den)):Double.NaN;
+    }
     /** Descriptive same-minute normalized executed-flow correlation, never a causal or trading signal. */
     public static double correlation(List<Candle> a,List<Candle> b,long now){
         Map<Long,Candle> peer=new HashMap<>();for(Candle c:b)if(!c.partial&&c.t+MIN<=now)peer.put(c.t,c);

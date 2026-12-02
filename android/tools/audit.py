@@ -3,7 +3,7 @@ import hashlib,re
 root=Path(__file__).resolve().parents[1]
 src=root/"app/src/main/java/com/enaclee/enaverse"
 files=list(src.rglob("*.java"))
-expected={"AnalysisService","MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","LevelStudy","Forecast","Engine","Liquidations","PriceActivity","MarketContext","OrderFlow","Store","BybitFeed"}
+expected={"AnalysisService","MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","LevelStudy","Forecast","Engine","Liquidations","PriceActivity","MarketContext","OrderFlow","StageMonitor","Store","BybitFeed"}
 assert expected=={p.stem for p in files}, "inventory mismatch"
 for p in sorted(files):
     s=p.read_text()

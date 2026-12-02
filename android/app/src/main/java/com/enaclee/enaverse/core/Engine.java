@@ -13,12 +13,12 @@ public final class Engine implements AutoCloseable {
         Feed(Market m,NavigableMap<Long,Bar> b){market=m;bars=b;}
     }
     public static final class View {
-        public final List<OrderFlow.Candle> flow;public final double largeThreshold;public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;public final Liquidations.Result liquidations;public final PriceActivity.Result priceActivity;public final List<MarketContext.Frame> frames;public final MarketContext.Retest retest;
-        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest){market=f.market;flow=f.flow.snapshot(now);largeThreshold=f.flow.threshold();quote=f.quote!=null&&f.quote.fresh(now)?f.quote:null;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;}
+        public final List<OrderFlow.Candle> flow;public final double largeThreshold,flowNextReturn;public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;public final Liquidations.Result liquidations;public final PriceActivity.Result priceActivity;public final List<MarketContext.Frame> frames;public final MarketContext.Retest retest;
+        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest){market=f.market;flow=f.flow.snapshot(now);largeThreshold=f.flow.threshold();flowNextReturn=OrderFlow.nextReturnCorrelation(flow,f.bars,now);quote=f.quote!=null&&f.quote.fresh(now)?f.quote:null;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;}
         public boolean barsFresh(long now){return !bars.isEmpty()&&now-bars.get(bars.size()-1).t-MIN<=120000&&now>=bars.get(bars.size()-1).t+MIN;}
     }
     private final Map<String,Feed> feeds=new LinkedHashMap<>();
-    private final Store store;
+    private final Store store;private final StageMonitor supervisor=new StageMonitor();
     private final ScheduledExecutorService compute=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Structure.Result> structures=new HashMap<>();
     private final Map<String,Forecast.Result> forecasts=new HashMap<>();
@@ -86,7 +86,7 @@ public final class Engine implements AutoCloseable {
     }
     public synchronized String diagnostics(long now){
         StringBuilder s=new StringBuilder(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(f.quote==null?"—":now-f.quote.event);}
-        return s.toString();
+        return s.append("\nВычислительные задачи:").append(supervisor.report()).toString();
     }
     private void calculate(){
         final Map<String,Market> ms=new LinkedHashMap<>();final Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();final long rev;
@@ -94,18 +94,19 @@ public final class Engine implements AutoCloseable {
         long started=System.nanoTime();long now=System.currentTimeMillis();Map<String,PriceActivity.Result> aa=new HashMap<>();Map<String,List<MarketContext.Frame>> tf=new HashMap<>();Map<String,MarketContext.Retest> rt=new HashMap<>();Map<String,Structure.Result> ss=new HashMap<>();Map<String,Forecast.Result> ff=new HashMap<>();Map<String,Map<String,CrossMarket.Edge>> cc=new HashMap<>();Map<String,LevelStudy> ls=new HashMap<>();
         List<Market> list=new ArrayList<>(ms.values());
         for(Market m:list){
-            NavigableMap<Long,Bar> h=hist.get(m.id);List<Bar> tail=Structure.tail(h,600);Structure.Result s=Structure.analyze(tail);if(s!=null)ss.put(m.id,s);
-            List<Bar> longTail=Structure.tail(h,4500);ls.put(m.id,LevelStudy.compute(longTail));tf.put(m.id,MarketContext.frames(longTail));MarketContext.Retest rr=MarketContext.retest(tail);if(rr!=null)rt.put(m.id,rr);PriceActivity.Result activity=PriceActivity.compute(Structure.tail(h,1440));if(activity!=null)aa.put(m.id,activity);cc.put(m.id,new LinkedHashMap<>());
-            if(m.target&&!h.isEmpty())ff.put(m.id,Forecast.compute(ms,hist,m,now,s));
+            NavigableMap<Long,Bar> h=hist.get(m.id);List<Bar> tail=Structure.tail(h,600);Structure.Result s=supervisor.run("structure",()->Structure.analyze(tail));if(s!=null)ss.put(m.id,s);
+            List<Bar> longTail=Structure.tail(h,4500);LevelStudy lsResult=supervisor.run("level-study",()->LevelStudy.compute(longTail));if(lsResult!=null)ls.put(m.id,lsResult);List<MarketContext.Frame> frameResult=supervisor.run("timeframes",()->MarketContext.frames(longTail));if(frameResult!=null)tf.put(m.id,frameResult);MarketContext.Retest rr=supervisor.run("retest",()->MarketContext.retest(tail));if(rr!=null)rt.put(m.id,rr);PriceActivity.Result activity=supervisor.run("price-activity",()->PriceActivity.compute(Structure.tail(h,1440)));if(activity!=null)aa.put(m.id,activity);cc.put(m.id,new LinkedHashMap<>());
+            if(m.target&&!h.isEmpty()){Forecast.Result result=supervisor.run("forecast",()->Forecast.compute(ms,hist,m,now,s));if(result!=null)ff.put(m.id,result);}
         }
         // Each unordered edge computed once; both views receive the same estimate with opposite lag orientation.
         for(int i=0;i<list.size();i++)for(int j=i+1;j<list.size();j++){
             Market m=list.get(i),n=list.get(j);NavigableMap<Long,Bar> a=hist.get(m.id),b=hist.get(n.id);if(a.isEmpty()||b.isEmpty())continue;
             long end=Math.min(a.lastKey(),b.lastKey());if(now-end-MIN>120000)continue;
-            CrossMarket.Edge edge=CrossMarket.edge(a,b,end);if(edge!=null){cc.get(m.id).put(n.id,edge);cc.get(n.id).put(m.id,edge.reverse());}
+            CrossMarket.Edge edge=supervisor.run("cross-market",()->CrossMarket.edge(a,b,end));if(edge!=null){cc.get(m.id).put(n.id,edge);cc.get(n.id).put(m.id,edge.reverse());}
         }
         synchronized(this){
             if(closed)return;structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);activities.clear();activities.putAll(aa);frames.clear();frames.putAll(tf);retests.clear();retests.putAll(rt);computed=rev;computeError="";computeMs=(System.nanoTime()-started)/1000000;computeCount++;lastComputedAt=System.currentTimeMillis();
+            forecasts.keySet().retainAll(ff.keySet());
             for(Map.Entry<String,Forecast.Result> x:ff.entrySet()){
                 String id=x.getKey();Feed f=feeds.get(id);Forecast.Result r=x.getValue();long at=System.currentTimeMillis();
                 Forecast.Result old=forecasts.get(id);

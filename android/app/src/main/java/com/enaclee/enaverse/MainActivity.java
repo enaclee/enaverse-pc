@@ -8,7 +8,6 @@ import android.widget.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import com.enaclee.enaverse.core.*;
-import com.enaclee.enaverse.data.BybitFeed;
 import com.enaclee.enaverse.ui.MarketChart;
 import static com.enaclee.enaverse.core.Market.*;
 
@@ -92,6 +91,8 @@ public final class MainActivity extends Activity {
             if(v.profile!=null){VolumeProfile.Result x=v.profile;d.append("\nVolume Profile ").append(x.partial?"частичный":"60 мин").append(" · ").append(x.count).append(" сделок\nPOC ").append(f(x.poc)).append(" · VAL ").append(f(x.val)).append(" · VAH ").append(f(x.vah)).append("\nOrder Flow ").append(pc(x.flow));}
             if(v.liquidations!=null)d.append("\nЛиквидации 5m (по bankruptcy price, USDT): Long ").append(f(v.liquidations.longs)).append(" / Short ").append(f(v.liquidations.shorts)).append(" · ").append(v.liquidations.count).append(" событий").append(v.liquidations.partial?" · неполное окно":"");
             if(v.priceActivity!=null&&v.barsFresh(now)){PriceActivity.Result pa=v.priceActivity;d.append("\nVWAP типичной цены (M1): ").append(f(pa.vwapTypical)).append(" · ").append(pa.observations).append(" наблюдений");if(v.quote!=null){int best=0;for(int i=1;i<pa.prices.length;i++)if(Math.abs(pa.prices[i]-v.quote.mid())<Math.abs(pa.prices[best]-v.quote.mid()))best=i;d.append("\nБлижайшая ценовая зона ").append(f(pa.prices[best])).append(" · RMS ").append(f(pa.rms[best])).append(" bps · n=").append(pa.count[best]);}}
+            if(v.barsFresh(now)&&!v.frames.isEmpty()){d.append("\n\nСТАРШИЕ ТАЙМФРЕЙМЫ (до 30 полных свечей)");for(MarketContext.Frame frame:v.frames)d.append("\n").append(frame.minutes).append("m · n=").append(frame.count).append(" · high/low ").append(f(frame.high)).append(" / ").append(f(frame.low)).append(" · RMS ").append(f(frame.rms)).append(" bps · Δ ").append(f(frame.change)).append(" bps");}
+            if(v.barsFresh(now)&&v.retest!=null)d.append("\nРетест: ").append(v.retest.state).append(" · ").append(v.retest.direction>0?"↑":"↓").append(" · уровень ").append(f(v.retest.level)).append(" ± ").append(f(v.retest.tolerance));
             Forecast.Result fc=v.forecast;
             if(v.levelStudy!=null&&v.barsFresh(now))d.append("\nРеакции исторических уровней (M1): ").append(v.levelStudy.summary());
             d.append("\n\nПРОГНОЗ · 5 минут (исследование)");

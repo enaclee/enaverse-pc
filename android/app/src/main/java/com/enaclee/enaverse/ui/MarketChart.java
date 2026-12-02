@@ -49,6 +49,7 @@ public final class MarketChart extends View{
             line(c,left,y.apply(s.structure.previousHigh),right,y.apply(s.structure.previousHigh),red,1,true);line(c,left,y.apply(s.structure.previousLow),right,y.apply(s.structure.previousLow),green,1,true);
             if(s.bars.size()>=30){List<Bar> trend=s.bars.subList(s.bars.size()-30,s.bars.size());double mean=0;for(Bar b:trend)mean+=b.c;mean/=30;line(c,x.apply(trend.get(0).t+MIN),y.apply(mean-14.5*s.structure.trendSlope),x.apply(trend.get(29).t+MIN),y.apply(mean+14.5*s.structure.trendSlope),0xffa3a3a3,1.3f,false);}
         }
+        if(s.barsFresh(now)&&s.retest!=null){float yy=y.apply(s.retest.level);line(c,left,yy,right,yy,0xff6589ce,1.4f,true);}
         float cw=Math.max(1,Math.min(12*density,(right-left)*MIN/span*.65f));
         for(Bar b:all){float xx=x.apply(b.t+MIN),yo=y.apply(b.o),yc=y.apply(b.c);int col=b.c>=b.o?green:red;line(c,xx,y.apply(b.h),xx,y.apply(b.l),col,Math.max(1,density*.7f),false);p.setColor(col);c.drawRect(xx-cw/2,Math.min(yo,yc),xx+cw/2,Math.max(Math.min(yo,yc)+1,Math.max(yo,yc)),p);}
         if(s.quote!=null){float yy=y.apply(s.quote.mid());line(c,left,yy,right,yy,soft(),1,true);}

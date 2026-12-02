@@ -38,7 +38,7 @@ public final class ChartSeries {
     public static List<Candle> minutes(NavigableMap<Long,Bar> bars,Bar forming,int sec,long now){
         if(!valid(sec)||sec<60)throw new IllegalArgumentException("interval");
         long width=sec*1000L;int expected=sec/60;TreeMap<Long,Bucket> out=new TreeMap<>();
-        for(Bar b:bars.values()){if(b.t+MIN>now)continue;put(out,b,width,false);}
+        long cutoff=bars.isEmpty()?0:Math.max(0,bars.lastKey()-1201L*width);for(Bar b:bars.tailMap(cutoff,true).values()){if(b.t+MIN>now)continue;put(out,b,width,false);}
         if(forming!=null&&forming.t<=now&&forming.t+MIN>now&&!bars.containsKey(forming.t))put(out,forming,width,true);
         List<Candle> result=new ArrayList<>();
         for(Map.Entry<Long,Bucket> e:out.entrySet()){long t=e.getKey();Bucket b=e.getValue();boolean complete=b.n==expected&&b.first==t&&b.last==t+width-MIN&&!b.partial;

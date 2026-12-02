@@ -38,6 +38,8 @@ class AnalyticsApp:
         if a=="mt5_auto": return self.core.auto_mt5()
         if a=="codex_login": return self.review.login()
         if a=="codex_status": return self.review.check_login()
+        if a=="codex_history": return self.review.history()
+        if a=="codex_clear_history": return self.review.clear_history()
         if a=="core_connect":
             cap=self.core.rpc("capabilities")
             if cap.get("protocol_version")!=2 or cap.get("order_execution") is not False or cap.get("markets")!=MARKETS:
@@ -57,7 +59,8 @@ class AnalyticsApp:
                 if directory:self.core.check(directory)
                 snapshot=self.snapshot()
             # Only source files and selected diagnostic snapshot; no credential file/database.
-            safe={k:snapshot[k] for k in ("markets","rows","errors","status")}
+            safe={k:snapshot[k] for k in ("markets","rows","errors","status","mt5_configured")}
+            safe["core"]={"connected":snapshot["core"]["connected"],"version":(snapshot["core"].get("installed") or {}).get("version")}
             return self.review.review(d["prompt"],directory,safe)
         raise ValueError("Неизвестная операция")
 def main():

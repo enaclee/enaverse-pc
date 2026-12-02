@@ -2,7 +2,12 @@ package com.enaclee.enaverse;
 import android.app.Activity;
 import android.os.*;
 import android.content.*;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -15,127 +20,167 @@ public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final AtomicBoolean pending=new AtomicBoolean();
     private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
-    private boolean dark=true;private String selected="linear:BTCUSDT",sourceKey="";
-    private LinearLayout root,assetRow,sourceRow;private TextView status,price,details,cross,diag,footprint;private Button run,theme;private MarketChart chart;
+    private boolean dark=true,full=false,showDiag=false,showCross=false,showFoot=false,showResearch=false;
+    private String selected="linear:BTCUSDT",sourceKey="";
+    private int interval=60;private long savedAnchor=Long.MAX_VALUE,savedSelection=-1;private int savedBars=55;
+    private LinearLayout root,assetRow,sourceRow,intervalRow;private TextView status,price,quoteNote,forecast,structure,profile,flow,deriv,frames,footprint,cross,diag,research,fullInfo;private Button run,theme,diagToggle,crossToggle,footToggle,researchToggle;private MarketChart chart;
+    private final Map<String,Button> assets=new LinkedHashMap<>(),sources=new LinkedHashMap<>();private final Map<Integer,Button> intervals=new LinkedHashMap<>();
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder binder){service=((AnalysisService.LocalBinder)binder).service();render();}
         @Override public void onServiceDisconnected(ComponentName n){detach();service=null;render();}
     };
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
-    @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);build();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);selected=getPreferences(MODE_PRIVATE).getString("market","linear:BTCUSDT");interval=getPreferences(MODE_PRIVATE).getInt("interval",60);if(!ChartSeries.valid(interval))interval=60;
+        if(b!=null){selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedSelection=b.getLong("selection",-1);}
+        build();if(full)setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+    @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putInt("interval",interval);b.putBoolean("full",full);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
     @Override protected void onStop(){visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);windowMode();}
+    @Override public void onBackPressed(){if(full){toggleFull();return;}super.onBackPressed();}
     private void detach(){if(listening!=null){listening.listen(null);listening=null;}}
     private Engine engine(){return service==null?null:service.engine();}
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private int fg(){return dark?0xfffafafa:0xff09090b;}private int bg(){return dark?Color.BLACK:0xfffafafa;}
-    private int muted(){return dark?0xffa3a3a3:0xff52525b;}
-    private TextView text(String s,int size,boolean secondary){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(secondary?muted():fg());v.setPadding(dp(4),dp(6),dp(4),dp(6));return v;}
-    private Button btn(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(13);b.setTextColor(fg());return b;}
+    private int surface(){return dark?0xff101010:Color.WHITE;}private int muted(){return dark?0xffa3a3a3:0xff52525b;}
+    private int border(){return dark?0xff303030:0xffe4e4e7;}
+    private GradientDrawable shape(int color,int edge,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));d.setStroke(dp(1),edge);return d;}
+    private TextView text(String s,int size,boolean secondary){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(secondary?muted():fg());v.setLineSpacing(dp(3),1f);v.setPadding(0,dp(3),0,dp(3));return v;}
+    private void set(TextView v,String s){if(v!=null&&!s.contentEquals(v.getText()))v.setText(s);}
+    private Button btn(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(13);b.setMinHeight(dp(38));b.setMinimumHeight(dp(38));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(10),dp(5),dp(10),dp(5));b.setElevation(0);style(b,false);return b;}
+    private void style(Button b,boolean active){b.setTextColor(active?bg():fg());b.setBackground(shape(active?fg():surface(),active?fg():border(),6));b.setBackgroundTintList(null);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
-    private LinearLayout horizontal(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);return v;}
-    private void horizontalScroll(LinearLayout parent,LinearLayout row){HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);scroll.addView(row);parent.addView(scroll);}
-    private void build(){
+    private LinearLayout horizontal(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
+    private void addButton(LinearLayout row,Button b){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,0,dp(6),0);row.addView(b,lp);}
+    private void horizontalScroll(LinearLayout parent,LinearLayout row){HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);scroll.addView(row);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);parent.addView(scroll,lp);}
+    private LinearLayout card(String title){LinearLayout box=column();box.setPadding(dp(13),dp(10),dp(13),dp(10));box.setBackground(shape(surface(),border(),10));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(10);root.addView(box,lp);TextView header=text(title,15,false);header.setTypeface(null,Typeface.BOLD);box.addView(header);return box;}
+    private TextView cardBody(String title){LinearLayout box=card(title);TextView body=text("—",14,false);box.addView(body);return body;}
+    private TextView collapsible(String title,String hint,boolean opened,Runnable action){LinearLayout box=card(title);Button toggle=btn(opened?"Свернуть":"Подробнее");box.addView(toggle);TextView body=text(hint,13,false);body.setVisibility(opened?View.VISIBLE:View.GONE);box.addView(body);toggle.setOnClickListener(v->{action.run();boolean open=body.getVisibility()!=View.VISIBLE;body.setVisibility(open?View.VISIBLE:View.GONE);toggle.setText(open?"Свернуть":"Подробнее");render();});return body;}
+    private void windowMode(){
         getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);root=column();root.setBackgroundColor(bg());scroll.setBackgroundColor(bg());scroll.addView(root);
-        root.setPadding(dp(14),dp(14),dp(14),dp(14));
-        root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(14)+i.getSystemWindowInsetLeft(),dp(14)+i.getSystemWindowInsetTop(),dp(14)+i.getSystemWindowInsetRight(),dp(14)+i.getSystemWindowInsetBottom());return i;});
-        setContentView(scroll);
-        LinearLayout title=horizontal();TextView name=text("enaverse.",25,false);name.setTypeface(null,android.graphics.Typeface.BOLD);title.addView(name,new LinearLayout.LayoutParams(0,-2,1));theme=btn(dark?"Светлая":"Тёмная");theme.setOnClickListener(v->{dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();sourceKey="";build();render();});title.addView(theme);root.addView(title);
-        root.addView(text("ENACORE 7 · CROSS-MARKET / ALPHA",11,true));
-        run=btn("Запустить анализ");run.setOnClickListener(v->{if(service!=null&&service.active())stopSession();else startSession();});root.addView(run);
-        status=text("Инициализация…",12,true);root.addView(status);
-        assetRow=horizontal();horizontalScroll(root,assetRow);
-        for(String a:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE","GOLD")){Button b=btn(a);b.setOnClickListener(v->{selected="linear:"+(a.equals("GOLD")?"XAUUSDT":a+"USDT");sourceKey="";render();});assetRow.addView(b);}
+        int light=dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(full?View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:light);
+    }
+    private void saveViewport(){if(chart!=null){savedAnchor=chart.anchor();savedBars=chart.visibleBars();savedSelection=chart.selectedMinute();}}
+    private void toggleFull(){saveViewport();full=!full;if(full&&savedAnchor==Long.MAX_VALUE)savedBars=Math.max(savedBars,100);setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);build();render();}
+    private void choose(String id){if(!selected.equals(id)){selected=id;getPreferences(MODE_PRIVATE).edit().putString("market",id).apply();chart.resetViewport();sourceKey="";render();}}
+    private void toolbar(LinearLayout parent){
+        intervalRow=horizontal();intervals.clear();for(int sec:ChartSeries.INTERVALS){Button b=btn(MarketChart.label(sec));intervals.put(sec,b);style(b,sec==interval);b.setOnClickListener(v->{interval=sec;getPreferences(MODE_PRIVATE).edit().putInt("interval",sec).apply();chart.interval(sec);for(Map.Entry<Integer,Button> item:intervals.entrySet())style(item.getValue(),item.getKey()==sec);render();});addButton(intervalRow,b);}horizontalScroll(parent,intervalRow);
+        LinearLayout row=horizontal();Button minus=btn("−"),plus=btn("+"),live=btn("LIVE"),screen=btn(full?"Выйти из экрана":"На весь экран");
+        minus.setOnClickListener(v->chart.zoom(.75f));plus.setOnClickListener(v->chart.zoom(1.33f));live.setOnClickListener(v->chart.live());screen.setOnClickListener(v->toggleFull());
+        addButton(row,minus);addButton(row,plus);addButton(row,live);addButton(row,screen);horizontalScroll(parent,row);
+    }
+    private void build(){
+        windowMode();sourceKey="";assets.clear();sources.clear();
+        root=column();root.setBackgroundColor(bg());root.setPadding(dp(12),dp(10),dp(12),dp(10));
+        if(full){setContentView(root);root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(8)+i.getSystemWindowInsetLeft(),dp(3),dp(8)+i.getSystemWindowInsetRight(),dp(3));return i;});
+            price=text(selected,18,false);root.addView(price);toolbar(root);
+            chart=new MarketChart(this);chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.onSelection(this::render);root.addView(chart,new LinearLayout.LayoutParams(-1,0,1));
+            fullInfo=text("",12,true);fullInfo.setMaxLines(2);root.addView(fullInfo);return;}
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg());scroll.addView(root);setContentView(scroll);
+        root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(12)+i.getSystemWindowInsetLeft(),dp(10)+i.getSystemWindowInsetTop(),dp(12)+i.getSystemWindowInsetRight(),dp(10)+i.getSystemWindowInsetBottom());return i;});
+        LinearLayout title=horizontal();TextView name=text("enaverse",26,false);name.setTypeface(null,Typeface.BOLD);title.addView(name,new LinearLayout.LayoutParams(0,-2,1));theme=btn(dark?"Светлая":"Тёмная");theme.setOnClickListener(v->{saveViewport();dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();build();render();});title.addView(theme);root.addView(title);
+        root.addView(text("ENACORE 7 · рыночная аналитика",12,true));
+        LinearLayout state=card("Состояние ядра");status=text("Подключение…",13,true);state.addView(status);
+        run=btn("Запустить анализ");run.setOnClickListener(v->{if(service!=null&&service.active())stopSession();else startSession();});state.addView(run);
+        assetRow=horizontal();for(String a:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE","GOLD")){Button b=btn(a);assets.put(a,b);b.setOnClickListener(v->choose("linear:"+(a.equals("GOLD")?"XAUUSDT":a+"USDT")));addButton(assetRow,b);}horizontalScroll(root,assetRow);
         sourceRow=horizontal();horizontalScroll(root,sourceRow);
-        price=text("—",24,false);root.addView(price);
-        chart=new MarketChart(this);chart.onSelection(this::render);root.addView(chart,new LinearLayout.LayoutParams(-1,dp(300)));root.addView(text("КРУПНЫЕ СДЕЛКИ · зелёный Buy / красный Sell · нажми свечу",11,true));footprint=text("Выбери свечу для просмотра объёма по ценовым зонам",12,false);root.addView(footprint);
-        details=text("Нет данных",13,false);root.addView(details);
-        root.addView(text("МЕЖРЫНОЧНЫЕ СВЯЗИ · 120 МИН",12,true));
-        cross=text("Ожидание совпадающих закрытых свечей",13,false);root.addView(cross);
-        root.addView(text("ДИАГНОСТИКА ИСТОЧНИКОВ",12,true));
-        Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?status.getText().toString():e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});root.addView(copy);
-        diag=text("",12,true);root.addView(diag);
-        root.addView(text("Фоновый анализ с уведомлением, возможна остановка системой. CFD и Codex CLI не включены. Только публичные данные, без ключей и сделок.",11,true));
+        LinearLayout quote=card("Рынок");price=text("—",26,false);price.setTypeface(null,Typeface.BOLD);quote.addView(price);quoteNote=text("Нет свежей котировки",13,true);quote.addView(quoteNote);
+        toolbar(root);
+        chart=new MarketChart(this);chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.onSelection(this::render);root.addView(chart,new LinearLayout.LayoutParams(-1,dp(350)));
+        root.addView(text("Два пальца — масштаб · сдвиг — история · касание — свеча. Круги: агрессивные покупки и продажи.",12,true));
+        footprint=collapsible("Выбранная свеча / крупные сделки","Коснись свечи",showFoot,()->showFoot=!showFoot);
+        forecast=cardBody("Прогноз на 5 минут");
+        structure=cardBody("Структура рынка");
+        flow=cardBody("Поток сделок / Order Flow");
+        profile=cardBody("Объём по ценам / Volume Profile");
+        deriv=cardBody("Деривативы и ликвидации");
+        frames=cardBody("Контекст таймфреймов");
+        cross=collapsible("Связи рынков","Ожидание синхронных данных",showCross,()->showCross=!showCross);
+        research=collapsible("Проверка расчётов","Нет данных",showResearch,()->showResearch=!showResearch);
+        LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);
+        Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?"Анализ остановлен":e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});diagnostics.addView(copy);
+        diag=text("",12,true);diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagnostics.addView(diag);diagToggle.setOnClickListener(v->{showDiag=!showDiag;diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagToggle.setText(showDiag?"Свернуть":"Показать технические данные");render();});
     }
-    private void startSession(){
-        if(!visible)return;
-        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);
-        launchAnalysis();
-    }
-    private void launchAnalysis(){try{startForegroundService(new Intent(this,AnalysisService.class));status.setText("Запуск анализа…");}catch(RuntimeException e){status.setText("Не удалось запустить: "+e.getMessage());}}
+    private void startSession(){if(!visible)return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{startForegroundService(new Intent(this,AnalysisService.class));set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
     private void stopSession(){startService(new Intent(this,AnalysisService.class).setAction(AnalysisService.STOP));}
     private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},350);}
     private static String f(double d){return Double.isFinite(d)?String.format(Locale.US,"%.6g",d):"—";}
     private static String pc(double d){return Double.isFinite(d)?String.format(Locale.US,"%.1f%%",100*d):"—";}
-    private void renderFootprint(Engine.View v){
-        long t=chart.selectedMinute();OrderFlow.Candle a=null;
-        if(t<0&&!v.flow.isEmpty())a=v.flow.get(v.flow.size()-1);
-        else for(OrderFlow.Candle row:v.flow)if(row.t==t){a=row;break;}
-        if(a==null){footprint.setText("Нет наблюдавшихся сделок для этой свечи. История OHLC не содержит footprint.");return;}
-        StringBuilder s=new StringBuilder(new java.text.SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date(a.t)));
-        s.append(" · ").append(a.partial?"неполное окно":"наблюдавшееся окно").append("\nЦена зоны | Buy USDT | Sell USDT\n");
-        final OrderFlow.Candle row=a;List<Integer> ids=new ArrayList<>();for(int i=0;i<row.prices.length;i++)ids.add(i);
-        ids.sort((i,j)->Double.compare(row.buys[j]+row.sells[j],row.buys[i]+row.sells[i]));
-        ids=new ArrayList<>(ids.subList(0,Math.min(12,ids.size())));ids.sort((i,j)->Double.compare(row.prices[j],row.prices[i]));
-        for(int i:ids)s.append(f(row.prices[i])).append(" | ").append(f(row.buys[i])).append(" | ").append(f(row.sells[i])).append("\n");
-        s.append("Топ 12 зон · Δ ").append(f(row.delta())).append(" USDT\nКрупные исполнения:\n");
-        for(OrderFlow.Marker q:row.markers)s.append(q.buy?"Buy ":"Sell ").append(f(q.notional)).append(" @ ").append(f(q.price)).append(" · ").append(new java.text.SimpleDateFormat("HH:mm:ss.SSS",Locale.US).format(new Date(q.time))).append("\n");
-        footprint.setText(s.toString());
+    private static String price(double d){return !Double.isFinite(d)?"—":String.format(Locale.US,d>=100?"%,.2f":d>=1?"%.4f":"%.6f",d);}
+    private static String time(long t){return new java.text.SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date(t));}
+    private static String state(String s){switch(s){
+        case "BASELINE_NOT_BEATEN":return "Нет преимущества над базовым прогнозом";
+        case "CURRENT_REGIME_NOT_VALIDATED":return "Текущий режим не прошёл проверку";
+        case "MISSING_ALIGNED_CONTEXT":return "Не хватает синхронных данных рынков";
+        case "INSUFFICIENT_HISTORY":case "INSUFFICIENT_HOLDOUT":case "INSUFFICIENT_MATCHES":return "Недостаточно исторических примеров";
+        case "NO_HISTORY":return "Нет истории";
+        case "STALE_HISTORY":case "NOT_CURRENT_OR_NOT_JOURNALED":return "Данные или прогноз устарели";
+        case "WAITING_FOR_PROSPECTIVE_JOURNAL":return "Ожидание записи прогноза";
+        case "SHADOW_HISTORICAL_SCREEN":return "Историческая проверка пройдена";
+        case "CLOSE_ABOVE_30M_HIGH":return "Закрытие выше максимума 30 мин";
+        case "CLOSE_BELOW_30M_LOW":return "Закрытие ниже минимума 30 мин";
+        case "UPPER_WICK_REJECTION":return "Отбой от верхней границы";
+        case "LOWER_WICK_REJECTION":return "Отбой от нижней границы";
+        case "INSIDE_RANGE":return "Внутри диапазона";
+        case "BREAKOUT_CANDIDATE":return "Возможный пробой";
+        case "ACCEPTED_BREAKOUT":return "Пробой подтверждён";
+        case "RETEST_TOUCHED":return "Касание на ретесте";
+        case "RETEST_HELD":return "Ретест удержан";
+        case "FAILED_BREAKOUT":return "Пробой не удержан";
+        case "BREAKOUT_NOT_CONFIRMED":return "Пробой не подтверждён";
+        default:return s;
+    }}
+    private String candleDetail(Engine.View v,boolean shortOnly){
+        long t=chart.selectedMinute();if(t<0)return "Коснись свечи, чтобы увидеть её цену и сделки.";
+        ChartSeries.Candle chosen=null;for(ChartSeries.Candle b:v.chartCandles)if(b.t==t){chosen=b;break;}if(chosen==null)return "Свеча вне доступной истории";
+        String head=time(t)+" · O "+price(chosen.o)+" / H "+price(chosen.h)+"\nL "+price(chosen.l)+" / C "+price(chosen.c)+(chosen.partial?" · неполная":"");
+        if(shortOnly)return head;
+        if(interval!=60)return head+"\nFootprint по ценовым зонам доступен на 1м. Метки сделок на графике сохраняют исходное время.";
+        OrderFlow.Candle row=null;for(OrderFlow.Candle a:v.flow)if(a.t==t){row=a;break;}
+        if(row==null)return head+"\nНет наблюдавшихся сделок в этой минуте.";
+        final OrderFlow.Candle a=row;StringBuilder s=new StringBuilder(head).append("\nПокупки ").append(f(a.buy)).append(" / продажи ").append(f(a.sell)).append(" USDT\nРазница ").append(f(a.delta())).append(a.partial?" · неполные данные":" · сверенный объём").append("\nЦена | Покупки | Продажи\n");
+        List<Integer> ids=new ArrayList<>();for(int i=0;i<a.prices.length;i++)ids.add(i);ids.sort((i,j)->Double.compare(a.buys[j]+a.sells[j],a.buys[i]+a.sells[i]));ids=new ArrayList<>(ids.subList(0,Math.min(12,ids.size())));ids.sort((i,j)->Double.compare(a.prices[j],a.prices[i]));
+        for(int i:ids)s.append(price(a.prices[i])).append(" | ").append(f(a.buys[i])).append(" | ").append(f(a.sells[i])).append("\n");
+        for(OrderFlow.Marker q:a.markers)s.append(q.buy?"Покупка ":"Продажа ").append(f(q.notional)).append(" @ ").append(price(q.price)).append(" · ").append(time(q.time)).append("\n");return s.toString();
     }
     private void render(){
-        Engine e=engine();long now=System.currentTimeMillis();
-        if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
-        run.setText(service!=null&&service.active()?"Остановить анализ":"Запустить анализ");run.setEnabled(service!=null);
-        if(e==null){sourceKey="";sourceRow.removeAllViews();status.setText(service==null?"Соединение с локальной службой…":service.status());price.setText("—");details.setText("Нет активного анализа");cross.setText("—");chart.update(null,dark);footprint.setText("Нет активного потока");diag.setText("");return;}
+        Engine e=engine();long now=System.currentTimeMillis();if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
+        if(!full){run.setText(service!=null&&service.active()?"Остановить анализ":"Запустить анализ");run.setEnabled(service!=null);}
+        if(e==null){set(status,service==null?"Подключение к ядру…":service.status());set(price,"—");set(quoteNote,"Анализ остановлен");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag))set(v,"Нет активных данных");return;}
         try{
-            Engine.View v=e.view(selected,now);if(v==null)return;
-            status.setText(e.overview(now));
-            List<Market> markets=e.markets();StringBuilder sourceIds=new StringBuilder(v.market.asset);for(Market item:markets)if(item.asset.equals(v.market.asset))sourceIds.append("|").append(item.id);String key=sourceIds.toString();
-            if(!key.equals(sourceKey)){sourceKey=key;sourceRow.removeAllViews();for(Market m:markets)if(m.asset.equals(v.market.asset)){Button b=btn(m.symbol+" / "+m.category);b.setOnClickListener(x->{selected=m.id;render();});sourceRow.addView(b);}}
-            String q=v.quote==null?"— · нет свежей котировки":f(v.quote.mid())+" · "+Math.max(0,now-v.quote.event)+" мс";
-            price.setText(v.market.symbol+" / "+v.market.category+"\n"+q);
-            chart.update(v,dark);renderFootprint(v);
-            StringBuilder d=new StringBuilder();d.append("Bid ").append(v.quote==null?"—":f(v.quote.bid)).append("  ·  Ask ").append(v.quote==null?"—":f(v.quote.ask));
-            d.append("\nСтакан L50, дисбаланс ").append(v.quote==null?"—":pc(v.quote.imbalance));
-            if(v.quote!=null)d.append(" · спред ").append(f((v.quote.ask-v.quote.bid)/v.quote.mid()*10000)).append(" bps");
-            if(v.market.target){Engine.View peer=e.view(v.market.peer(),now);if(peer!=null&&peer.quote!=null&&v.quote!=null&&Math.abs(peer.quote.event-v.quote.event)<=1500)d.append("\nБазис к ").append(peer.market.id).append(": ").append(f(bps(v.quote.mid(),peer.quote.mid()))).append(" bps (лог.)");}
-            if(v.market.category.equals("linear")&&v.derivTime>0&&now>=v.derivTime&&now-v.derivTime<=60000)d.append("\nMark ").append(f(v.mark)).append(" · Index ").append(f(v.index)).append("\nFunding ").append(pc(v.funding)).append(" · OI ").append(f(v.oi));
-            d.append("\nСвечи: ").append(v.barsFresh(now)?"актуальны":"нет свежей истории").append(" · непрерывно ").append(v.bars.size());
-            if(v.structure!=null&&v.barsFresh(now)){Structure.Result x=v.structure;d.append("\nПоддержка ").append(f(x.support)).append(" · сопротивление ").append(f(x.resistance)).append("\n30m high/low ").append(f(x.previousHigh)).append(" / ").append(f(x.previousLow)).append("\nСтруктура: ").append(x.state).append("\nВолатильность M1 ").append(f(x.volatility)).append(" bps · Δ5m ").append(f(x.move5)).append(" bps\nATR30 ").append(f(x.atr)).append(" · объём ×").append(f(x.relativeVolume)).append(" · наклон ").append(f(x.trendSlope));}
-            if(v.profile!=null){VolumeProfile.Result x=v.profile;d.append("\nVolume Profile ").append(x.partial?"частичный":"60 мин").append(" · ").append(x.count).append(" сделок\nPOC ").append(f(x.poc)).append(" · VAL ").append(f(x.val)).append(" · VAH ").append(f(x.vah)).append("\nOrder Flow ").append(pc(x.flow));}
-            if(v.liquidations!=null)d.append("\nЛиквидации 5m (по bankruptcy price, USDT): Long ").append(f(v.liquidations.longs)).append(" / Short ").append(f(v.liquidations.shorts)).append(" · ").append(v.liquidations.count).append(" событий").append(v.liquidations.partial?" · неполное окно":"");
-            if(v.priceActivity!=null&&v.barsFresh(now)){PriceActivity.Result pa=v.priceActivity;d.append("\nVWAP типичной цены (M1): ").append(f(pa.vwapTypical)).append(" · ").append(pa.observations).append(" наблюдений");if(v.quote!=null){int best=0;for(int i=1;i<pa.prices.length;i++)if(Math.abs(pa.prices[i]-v.quote.mid())<Math.abs(pa.prices[best]-v.quote.mid()))best=i;d.append("\nБлижайшая ценовая зона ").append(f(pa.prices[best])).append(" · RMS ").append(f(pa.rms[best])).append(" bps · n=").append(pa.count[best]);}}
-            if(v.barsFresh(now)&&!v.frames.isEmpty()){d.append("\n\nСТАРШИЕ ТАЙМФРЕЙМЫ (до 30 полных свечей)");for(MarketContext.Frame frame:v.frames)d.append("\n").append(frame.minutes).append("m · n=").append(frame.count).append(" · high/low ").append(f(frame.high)).append(" / ").append(f(frame.low)).append(" · RMS ").append(f(frame.rms)).append(" bps · Δ ").append(f(frame.change)).append(" bps");}
-            if(v.barsFresh(now)&&v.retest!=null)d.append("\nРетест: ").append(v.retest.state).append(" · ").append(v.retest.direction>0?"↑":"↓").append(" · уровень ").append(f(v.retest.level)).append(" ± ").append(f(v.retest.tolerance));
-            d.append("\n\nORDER FLOW · исполненные сделки (USDT)");
-            d.append("\nПорог крупных сделок P99: ").append(f(v.largeThreshold)).append(" (предыдущие наблюдения)");
-            if(!v.flow.isEmpty()){OrderFlow.Candle flow=v.flow.get(v.flow.size()-1);
-                d.append("\nПоследняя наблюдаемая M1: Buy ").append(f(flow.buy)).append(" / Sell ").append(f(flow.sell)).append(" · Δ ").append(f(flow.delta())).append(" · n=").append(flow.count).append(flow.partial?" · неполная":"");
-                d.append("\nBlock trades отдельно: ").append(f(flow.block));
-                double cvd=0;int valid=0;for(OrderFlow.Candle a:v.flow)if(!a.partial){cvd+=a.delta();valid++;}
-                d.append("\nСумма delta доступных полных M1: ").append(valid>0?f(cvd):"—").append(" · n=").append(valid);
-                for(OrderFlow.Marker a:flow.markers)d.append("\n").append(a.buy?"Buy ":"Sell ").append(f(a.notional)).append(" @ ").append(f(a.price)).append(" · ").append(new java.text.SimpleDateFormat("HH:mm:ss.SSS",Locale.US).format(new Date(a.time)));
-            }
-            if(v.market.target){Engine.View pv=e.view(v.market.peer(),now);if(pv!=null)d.append("\nSpot/perp flow r: ").append(f(OrderFlow.correlation(v.flow,pv.flow,now))).append(" (совпадающие полные M1, минимум 20)");}
-            if(v.bookFlow!=null)d.append("\nOFI best bid/ask 60s: ").append(f(v.bookFlow.ofi)).append(" base · mean/depth ").append(f(v.bookFlow.normalizedMean)).append(" · n=").append(v.bookFlow.count).append(v.bookFlow.partial?" · неполное окно":"");
-            d.append("\nСвязь delta M1 с доходностью M1 после минутной задержки: ").append(f(v.flowNextReturn)).append(" (описательно, n≥30)");
-            Forecast.Result fc=v.forecast;
-            if(v.levelStudy!=null&&v.barsFresh(now))d.append("\nРеакции исторических уровней (M1): ").append(v.levelStudy.summary());
-            d.append("\n\nПРОГНОЗ · 5 минут (исследование)");
-            if(fc==null)d.append("\nНет модели для выбранного источника");
-            else{d.append("\n").append(fc.state).append(" · train ").append(fc.train).append(" / test ").append(fc.test).append(" / matched ").append(fc.matched);
-                if(fc.matched>=25&&Double.isFinite(fc.mae)&&fc.zeroMae>0)d.append("\nMAE ").append(f(fc.mae)).append(" vs zero ").append(f(fc.zeroMae)).append(" / base ").append(f(fc.baseMae)).append(" bps");
-                if(fc.available()&&v.quote!=null&&v.barsFresh(now)&&now<fc.origin+Forecast.H*Market.MIN){d.append("\nЧастоты аналогов: рост ").append(pc(fc.up)).append(" / падение ").append(pc(fc.down)).append("\nКасание на минутных закрытиях: поддержка ").append(pc(fc.touchSupport)).append(" / сопротивление ").append(pc(fc.touchResistance)).append("\nP50 +5m ").append(f(fc.median[4])).append(" · P10–P90 ").append(f(fc.low[4])).append("–").append(f(fc.high[4]));}
-                else d.append("\nПрогноз не публикуется без свежих и прошедших screen данных.");
-            }
-            d.append("\nЖурнал: ").append(v.score).append("\nЧастоты не откалиброваны. Не торговый сигнал.");
-            details.setText(d);
-            List<Map.Entry<String,CrossMarket.Edge>> pairs=new ArrayList<>(v.cross.entrySet());pairs.sort((a,b)->Double.compare(Math.abs(b.getValue().zero),Math.abs(a.getValue().zero)));
-            StringBuilder edges=new StringBuilder();for(Map.Entry<String,CrossMarket.Edge> x:pairs){CrossMarket.Edge z=x.getValue();edges.append(x.getKey()).append("   r=").append(String.format(Locale.US,"%+.3f",z.zero)).append(" · lag ").append(z.lag).append("m / r=").append(f(z.best)).append("\n");}
-                        StringBuilder flowEdges=new StringBuilder();if(v.flowAt>0&&now>=v.flowAt&&now-v.flowAt<120000){List<Map.Entry<String,Double>> fs=new ArrayList<>(v.flowLinks.entrySet());fs.sort((a,b)->Double.compare(Math.abs(b.getValue()),Math.abs(a.getValue())));for(Map.Entry<String,Double> item:fs)flowEdges.append("\n").append(item.getKey()).append(" · delta r=").append(f(item.getValue()));}
-            cross.setText((edges.length()==0?"Недостаточно синхронных доходностей":edges.toString()+"Lag > 0: выбранный источник раньше; lag < 0: другой раньше. Максимум по 7 лагам — описательный поиск, не доказательство прогноза.")+"\n\nМежрыночный поток исполнений (n≥20 сверенных M1)"+(flowEdges.length()==0?"\nНедостаточно данных":flowEdges.toString()));
-            diag.setText(e.diagnostics(now));
-        }catch(Exception ex){status.setText("Ошибка чтения состояния: "+ex.getClass().getSimpleName()+": "+ex.getMessage());chart.update(null,dark);}
+            Engine.View v=e.view(selected,now,interval);
+            if(v==null&&!selected.equals("linear:BTCUSDT")){selected="linear:BTCUSDT";v=e.view(selected,now,interval);}if(v==null)return;
+            String name=v.market.symbol+(v.market.category.equals("spot")?" · спот":" · фьючерс");
+            String q=v.quote==null?"—":price(v.quote.mid());
+            chart.update(v,dark);
+            if(full){set(price,name+"   "+q);set(fullInfo,candleDetail(v,true));return;}
+            set(status,e.overview(now));set(price,q);set(quoteNote,name+(v.quote==null?" · нет свежих данных":" · задержка "+Math.max(0,now-v.quote.event)+" мс"));
+            for(Map.Entry<String,Button> a:assets.entrySet())style(a.getValue(),a.getKey().equals(v.market.asset));
+            List<Market> markets=e.markets();StringBuilder key=new StringBuilder(v.market.asset);for(Market m:markets)if(m.asset.equals(v.market.asset))key.append("|").append(m.id);
+            if(!key.toString().equals(sourceKey)){sourceKey=key.toString();sourceRow.removeAllViews();sources.clear();for(Market m:markets)if(m.asset.equals(v.market.asset)){Button b=btn(m.symbol+" · "+(m.category.equals("spot")?"спот":"фьючерс"));b.setOnClickListener(x->choose(m.id));sources.put(m.id,b);addButton(sourceRow,b);}}
+            for(Map.Entry<String,Button> a:sources.entrySet())style(a.getValue(),a.getKey().equals(selected));
+            set(footprint,candleDetail(v,false));
+            Forecast.Result fc=v.forecast;StringBuilder pred=new StringBuilder();
+            if(fc==null)pred.append("Прогноз пока недоступен для этого рынка.");
+            else if(!fc.available())pred.append(state(fc.state)).append("\nЯдро не рисует неподтверждённую траекторию.");
+            else pred.append("Ориентир через 5 мин: ").append(price(fc.median[4])).append("\nДиапазон исторических аналогов: ").append(price(fc.low[4])).append(" – ").append(price(fc.high[4])).append("\nРост ").append(pc(fc.up)).append(" · снижение ").append(pc(fc.down)).append("\nЧастоты аналогов, не гарантии. Кривая на графике 1м.");
+            set(forecast,pred.toString());
+            StringBuilder st=new StringBuilder();if(v.structure!=null&&v.barsFresh(now)){Structure.Result x=v.structure;st.append(state(x.state)).append("\nПоддержка: ").append(price(x.support)).append("\nСопротивление: ").append(price(x.resistance)).append("\nДиапазон 30 мин: ").append(price(x.previousLow)).append(" – ").append(price(x.previousHigh)).append("\nВолатильность M1: ").append(f(x.volatility)).append(" б.п.\nИзменение 5 мин: ").append(f(x.move5)).append(" б.п.\nОбъём к обычному: ×").append(f(x.relativeVolume));if(v.retest!=null)st.append("\n").append(state(v.retest.state)).append(" · ").append(price(v.retest.level));}else st.append("Ожидание непрерывной истории.");
+            set(structure,st.toString());
+            StringBuilder fl=new StringBuilder();if(v.quote!=null)fl.append("Покупка / продажа в стакане: ").append(price(v.quote.bid)).append(" / ").append(price(v.quote.ask)).append("\nДисбаланс заявок: ").append(pc(v.quote.imbalance)).append("\nСпред: ").append(f((v.quote.ask-v.quote.bid)/v.quote.mid()*10000)).append(" б.п.\n");
+            if(!v.flow.isEmpty()){OrderFlow.Candle a=v.flow.get(v.flow.size()-1);fl.append("Последняя минута (").append(a.partial?"неполная":"сверенная").append(")\nПокупки: ").append(f(a.buy)).append(" USDT\nПродажи: ").append(f(a.sell)).append(" USDT\nРазница: ").append(f(a.delta())).append(" USDT\nКрупные сделки от: ").append(f(v.largeThreshold)).append(" USDT");}else fl.append("Ожидание исполненных сделок.");
+            if(v.bookFlow!=null)fl.append("\nOFI: ").append(f(v.bookFlow.ofi)).append(" · изменение лучших заявок").append(v.bookFlow.partial?" (неполное окно)":"");
+            set(flow,fl.toString());
+            StringBuilder vol=new StringBuilder();if(v.profile!=null){VolumeProfile.Result x=v.profile;vol.append(x.partial?"Неполное окно наблюдений":"Окно 60 мин").append(" · ").append(x.count).append(" сделок\nМаксимум объёма (POC): ").append(price(x.poc)).append("\nЗона объёма: ").append(price(x.val)).append(" – ").append(price(x.vah)).append("\nДисбаланс объёма: ").append(pc(x.flow));}else vol.append("Ожидание сделок.");
+            if(v.priceActivity!=null&&v.barsFresh(now))vol.append("\nVWAP (по свечам): ").append(price(v.priceActivity.vwapTypical));
+            set(profile,vol.toString());
+            StringBuilder de=new StringBuilder();if(v.market.category.equals("linear")){if(v.derivTime>0&&now>=v.derivTime&&now-v.derivTime<=60000)de.append("Mark / Index: ").append(price(v.mark)).append(" / ").append(price(v.index)).append("\nFunding: ").append(pc(v.funding)).append("\nОткрытый интерес: ").append(f(v.oi));else de.append("Ожидание данных фьючерса.");Quote peer=e.quote(v.market.peer(),now);if(peer!=null&&v.quote!=null&&Math.abs(peer.event-v.quote.event)<=1500)de.append("\nБазис к споту: ").append(f(bps(v.quote.mid(),peer.mid()))).append(" б.п.");if(v.liquidations!=null)de.append("\nЛиквидации 5 мин").append(v.liquidations.partial?" (неполное окно)":"").append("\nLong: ").append(f(v.liquidations.longs)).append(" / Short: ").append(f(v.liquidations.shorts)).append(" USDT");}else de.append("Выбран спотовый рынок.");set(deriv,de.toString());
+            StringBuilder tf=new StringBuilder();if(v.barsFresh(now))for(MarketContext.Frame frame:v.frames)tf.append(MarketChart.label(frame.minutes*60)).append(" · ").append(f(frame.change)).append(" б.п. · ").append(frame.count).append(" свечей\n").append(price(frame.low)).append(" – ").append(price(frame.high)).append("\n");set(frames,tf.length()==0?"Недостаточно полных свечей":tf.toString().trim());
+            if(showCross){List<Map.Entry<String,CrossMarket.Edge>> pairs=new ArrayList<>(v.cross.entrySet());pairs.sort((a,b)->Double.compare(Math.abs(b.getValue().zero),Math.abs(a.getValue().zero)));StringBuilder ce=new StringBuilder("Корреляции доходностей · 120 мин\n");for(Map.Entry<String,CrossMarket.Edge> x:pairs)ce.append(x.getKey()).append(" · ").append(f(x.getValue().zero)).append(" · лаг ").append(x.getValue().lag).append("м\n");ce.append("\nСвязи исполненных сделок\n");if(v.flowAt>0&&now>=v.flowAt&&now-v.flowAt<120000)for(Map.Entry<String,Double> x:v.flowLinks.entrySet())ce.append(x.getKey()).append(" · ").append(f(x.getValue())).append("\n");ce.append("Корреляция не доказывает причинность.");set(cross,ce.toString());}
+            if(showResearch){StringBuilder r=new StringBuilder();if(fc!=null)r.append(state(fc.state)).append("\nОбучение: ").append(fc.train).append(" · проверка: ").append(fc.test).append(" · совпадения: ").append(fc.matched).append("\nОшибка MAE: ").append(f(fc.mae)).append(" / базовая ").append(f(fc.zeroMae)).append(" б.п.\n");r.append(v.score);if(v.levelStudy!=null&&v.barsFresh(now))r.append("\n").append(v.levelStudy.summary());r.append("\nСвязь delta и отложенной доходности: ").append(f(v.flowNextReturn));if(v.priceActivity!=null&&v.quote!=null&&v.barsFresh(now)){PriceActivity.Result pa=v.priceActivity;int best=0;for(int i=1;i<pa.prices.length;i++)if(Math.abs(pa.prices[i]-v.quote.mid())<Math.abs(pa.prices[best]-v.quote.mid()))best=i;r.append("\nЦеновая зона: ").append(price(pa.prices[best])).append(" · RMS ").append(f(pa.rms[best])).append(" б.п. · n=").append(pa.count[best]);}set(research,r.toString());}
+            if(showDiag)set(diag,e.diagnostics(now));
+        }catch(Exception ex){if(full)set(fullInfo,"Ошибка отображения: "+ex.getClass().getSimpleName());else set(status,"Ошибка отображения: "+ex.getClass().getSimpleName()+": "+ex.getMessage());}
     }
 }

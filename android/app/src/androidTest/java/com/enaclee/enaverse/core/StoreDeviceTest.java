@@ -98,6 +98,29 @@ public class StoreDeviceTest{
             assertEquals(source.scalpScore(id),target.scalpScore(id));assertEquals(6,target.load(id).size());
         }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
     }
+    @Test public void migration3AndLegacyBackupRetainArchive()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String a="legacy3-"+UUID.randomUUID()+".db",b="legacy3-restore-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long t=(System.currentTimeMillis()/MIN-30)*MIN;
+        try{
+            try(Store source=new Store(c,a)){
+                source.write(id,Collections.singletonList(bar(t,100)));
+                SQLiteDatabase db=source.getWritableDatabase();db.execSQL("DROP TABLE scalp_points");db.setVersion(3);
+            }
+            try(Store source=new Store(c,a);Store target=new Store(c,b)){
+                assertEquals(4,source.getReadableDatabase().getVersion());assertEquals(1,source.load(id).size());
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                assertEquals(1,com.enaclee.enaverse.data.ResearchBackup.exportTo(source.getWritableDatabase(),out));
+                String[] lines=out.toString("UTF-8").split("\n");
+                String body=lines[0].replace("\"schema\":4","\"schema\":3")+"\n"+lines[1]+"\n";
+                byte[] bytes=body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+                StringBuilder hex=new StringBuilder();for(byte v:hash)hex.append(String.format(Locale.US,"%02x",v&255));
+                String legacy=body+new org.json.JSONObject().put("rows",1).put("sha256",hex.toString()).toString()+"\n";
+                assertEquals(1,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(legacy.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+                assertEquals(100,target.load(id).get(t).c,0);
+            }
+        }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
+    }
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);

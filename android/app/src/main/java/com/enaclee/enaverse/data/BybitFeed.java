@@ -50,7 +50,7 @@ public final class BybitFeed implements AutoCloseable {
         synchronized void retry(int g,String why){
             if(!current(g)||pending)return;generation++;opened=false;WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60,1L<<Math.min(6,attempt++));timer.schedule(this::connect,delay,TimeUnit.SECONDS);
         }
-        synchronized void pulse(){if(closed)return;if(ws!=null){if(System.currentTimeMillis()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis());}}
+        synchronized void pulse(){if(closed)return;if(category.equals("linear"))for(Market m:core.expireDated(System.currentTimeMillis()))remove(m);if(ws!=null){if(System.currentTimeMillis()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis());}}
         synchronized void refresh(){if(closed)return;generation++;if(ws!=null)ws.cancel();ws=null;connect();}
         synchronized void stop(){generation++;opened=false;if(ws!=null)ws.cancel();ws=null;}
     }

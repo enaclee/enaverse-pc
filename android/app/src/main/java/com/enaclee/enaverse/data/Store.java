@@ -91,6 +91,7 @@ public final class Store extends SQLiteOpenHelper {
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
             try(Cursor c=d.rawQuery("SELECT c FROM bars WHERE m=? AND t=?",new String[]{id,Long.toString(r.origin-Market.MIN)})){if(!c.moveToFirst()||Double.compare(c.getDouble(0),r.anchor)!=0)return false;}
+            try(Cursor c=d.rawQuery("SELECT 1 FROM bars WHERE m=? AND t>=? LIMIT 1",new String[]{id,Long.toString(r.origin)})){if(c.moveToFirst())return false;}
             for(int i=0;i<5;i++){ContentValues v=new ContentValues();v.put("m",id);v.put("origin",r.origin);v.put("h",i+1);v.put("model",r.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own");v.put("created",now);v.put("anchor",r.anchor);v.put("median",r.median[i]);v.put("lo",r.low[i]);v.put("hi",r.high[i]);
                 if(i==0){if(d.insertWithOnConflict("scalp_points",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1)return false;}else d.insertOrThrow("scalp_points",null,v);}
             d.setTransactionSuccessful();return true;

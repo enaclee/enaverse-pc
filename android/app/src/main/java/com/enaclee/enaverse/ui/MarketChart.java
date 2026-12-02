@@ -117,7 +117,7 @@ public final class MarketChart extends View{
         Forecast.Result f=s.forecast;ScalpStudy.Result sr=s.scalp;
         boolean candidate=panel&&fresh&&sr!=null&&sr.available()&&s.scalpJournaled&&now>=sr.origin&&now<sr.origin+ScalpStudy.H*MIN;
         boolean actualForecast=panel&&fresh&&!candidate&&f!=null&&f.available()&&now>=f.origin&&now<f.origin+Forecast.H*MIN;
-        boolean analog=panel&&fresh&&!actualForecast&&sr!=null&&sr.available()&&now>=sr.origin&&now<sr.origin+2*MIN;
+        boolean analog=panel&&fresh&&!actualForecast&&sr!=null&&sr.available()&&now>=sr.origin&&(candidate||now<sr.origin+2*MIN);
         double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
         for(ChartSeries.Candle b:all){low=Math.min(low,b.l);high=Math.max(high,b.h);}
         if(live&&s.quote!=null&&s.quote.fresh(now)){low=Math.min(low,s.quote.bid);high=Math.max(high,s.quote.ask);}
@@ -134,7 +134,7 @@ public final class MarketChart extends View{
         if(live&&profileLayer&&s.profile!=null){double max=0;for(double v:s.profile.volumes)max=Math.max(max,v);if(max>0){for(int i=0;i<s.profile.prices.length;i++){float yy=y.apply(s.profile.prices[i]);if(yy<top||yy>bottom)continue;p.setColor(dark?0x3659a6a6:0x30508080);float pw=(float)(s.profile.volumes[i]/max*(split-left)*.18);c.drawRect(split-pw,yy-2*d,split,yy+2*d,p);}level(c,left,split,y.apply(s.profile.poc),0xffb5a16b,top,bottom);level(c,left,split,y.apply(s.profile.val),0xff82968c,top,bottom);level(c,left,split,y.apply(s.profile.vah),0xff82968c,top,bottom);}}
         if(live&&structureLayer&&s.barsFresh(now)){
             if(s.priceActivity!=null&&Double.isFinite(s.priceActivity.vwapTypical))level(c,left,split,y.apply(s.priceActivity.vwapTypical),0xff8e99a5,top,bottom);
-            if(s.structure!=null){level(c,left,split,y.apply(s.structure.support),green,top,bottom);level(c,left,split,y.apply(s.structure.resistance),red,top,bottom);}
+            if(s.structure!=null){level(c,left,split,y.apply(s.structure.support),green,top,bottom);level(c,left,split,y.apply(s.structure.resistance),red,top,bottom);level(c,left,split,y.apply(s.structure.previousHigh),0xff906363,top,bottom);level(c,left,split,y.apply(s.structure.previousLow),0xff638e76,top,bottom);if(interval>=60&&s.bars.size()>=30){List<Bar> trend=s.bars.subList(s.bars.size()-30,s.bars.size());double mean=0;for(Bar b:trend)mean+=b.c;mean/=30;line(c,x.apply(trend.get(0).t+MIN),y.apply(mean-14.5*s.structure.trendSlope),x.apply(trend.get(29).t+MIN),y.apply(mean+14.5*s.structure.trendSlope),soft(),1,false);}}
             if(s.retest!=null)level(c,left,split,y.apply(s.retest.level),blue,top,bottom);
         }
         ScalpStructure.Result st=scalp&&structureLayer&&interval==60&&sr!=null?sr.structure:null;

@@ -93,6 +93,16 @@ public final class MainActivity extends Activity {
             if(v.priceActivity!=null&&v.barsFresh(now)){PriceActivity.Result pa=v.priceActivity;d.append("\nVWAP типичной цены (M1): ").append(f(pa.vwapTypical)).append(" · ").append(pa.observations).append(" наблюдений");if(v.quote!=null){int best=0;for(int i=1;i<pa.prices.length;i++)if(Math.abs(pa.prices[i]-v.quote.mid())<Math.abs(pa.prices[best]-v.quote.mid()))best=i;d.append("\nБлижайшая ценовая зона ").append(f(pa.prices[best])).append(" · RMS ").append(f(pa.rms[best])).append(" bps · n=").append(pa.count[best]);}}
             if(v.barsFresh(now)&&!v.frames.isEmpty()){d.append("\n\nСТАРШИЕ ТАЙМФРЕЙМЫ (до 30 полных свечей)");for(MarketContext.Frame frame:v.frames)d.append("\n").append(frame.minutes).append("m · n=").append(frame.count).append(" · high/low ").append(f(frame.high)).append(" / ").append(f(frame.low)).append(" · RMS ").append(f(frame.rms)).append(" bps · Δ ").append(f(frame.change)).append(" bps");}
             if(v.barsFresh(now)&&v.retest!=null)d.append("\nРетест: ").append(v.retest.state).append(" · ").append(v.retest.direction>0?"↑":"↓").append(" · уровень ").append(f(v.retest.level)).append(" ± ").append(f(v.retest.tolerance));
+            d.append("\n\nORDER FLOW · исполненные сделки (USDT)");
+            d.append("\nПорог крупных сделок P99: ").append(f(v.largeThreshold)).append(" (предыдущие наблюдения)");
+            if(!v.flow.isEmpty()){OrderFlow.Candle flow=v.flow.get(v.flow.size()-1);
+                d.append("\nПоследняя наблюдаемая M1: Buy ").append(f(flow.buy)).append(" / Sell ").append(f(flow.sell)).append(" · Δ ").append(f(flow.delta())).append(" · n=").append(flow.count).append(flow.partial?" · неполная":"");
+                d.append("\nBlock trades отдельно: ").append(f(flow.block));
+                double cvd=0;int valid=0;for(OrderFlow.Candle a:v.flow)if(!a.partial){cvd+=a.delta();valid++;}
+                d.append("\nСумма delta доступных полных M1: ").append(valid>0?f(cvd):"—").append(" · n=").append(valid);
+                for(OrderFlow.Marker a:flow.markers)d.append("\n").append(a.buy?"Buy ":"Sell ").append(f(a.notional)).append(" @ ").append(f(a.price)).append(" · ").append(new java.text.SimpleDateFormat("HH:mm:ss.SSS",Locale.US).format(new Date(a.time)));
+            }
+            if(v.market.target){Engine.View pv=e.view(v.market.peer(),now);if(pv!=null)d.append("\nSpot/perp flow r: ").append(f(OrderFlow.correlation(v.flow,pv.flow,now))).append(" (совпадающие полные M1, минимум 20)");}
             Forecast.Result fc=v.forecast;
             if(v.levelStudy!=null&&v.barsFresh(now))d.append("\nРеакции исторических уровней (M1): ").append(v.levelStudy.summary());
             d.append("\n\nПРОГНОЗ · 5 минут (исследование)");

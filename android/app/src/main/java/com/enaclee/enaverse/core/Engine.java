@@ -8,13 +8,13 @@ import static com.enaclee.enaverse.core.Market.*;
 public final class Engine implements AutoCloseable {
     private static final int CAP=4500;
     private static class Feed{
-        final Market market;final Book book=new Book();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
+        final Market market;final OrderFlow flow=new OrderFlow();final Book book=new Book();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
         Quote quote;Bar forming;String error="Ожидание данных",rest="Ожидание REST",ack="Ожидание подписки",liqAck="Ожидание liquidation";double mark=Double.NaN,index=Double.NaN,funding=Double.NaN,oi=Double.NaN;long derivTime=0;
         Feed(Market m,NavigableMap<Long,Bar> b){market=m;bars=b;}
     }
     public static final class View {
-        public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;public final Liquidations.Result liquidations;public final PriceActivity.Result priceActivity;public final List<MarketContext.Frame> frames;public final MarketContext.Retest retest;
-        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest){market=f.market;quote=f.quote!=null&&f.quote.fresh(now)?f.quote:null;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;}
+        public final List<OrderFlow.Candle> flow;public final double largeThreshold;public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;public final Liquidations.Result liquidations;public final PriceActivity.Result priceActivity;public final List<MarketContext.Frame> frames;public final MarketContext.Retest retest;
+        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest){market=f.market;flow=f.flow.snapshot(now);largeThreshold=f.flow.threshold();quote=f.quote!=null&&f.quote.fresh(now)?f.quote:null;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;}
         public boolean barsFresh(long now){return !bars.isEmpty()&&now-bars.get(bars.size()-1).t-MIN<=120000&&now>=bars.get(bars.size()-1).t+MIN;}
     }
     private final Map<String,Feed> feeds=new LinkedHashMap<>();
@@ -43,7 +43,7 @@ public final class Engine implements AutoCloseable {
     public synchronized String discovery(){return discovery;}
     public synchronized String computeError(){return computeError;}
     public synchronized void connection(String category,String reason){
-        for(Feed f:feeds.values())if(f.market.category.equals(category)){f.quote=null;f.forming=null;f.book.reset();f.profile.reset();f.liquidations.reset();f.mark=f.index=f.funding=f.oi=Double.NaN;f.derivTime=0;f.error=reason;f.ack=reason;f.liqAck=reason;}changed();
+        for(Feed f:feeds.values())if(f.market.category.equals(category)){f.quote=null;f.forming=null;f.book.reset();f.profile.reset();f.flow.reset(System.currentTimeMillis());f.liquidations.reset();f.mark=f.index=f.funding=f.oi=Double.NaN;f.derivTime=0;f.error=reason;f.ack=reason;f.liqAck=reason;}changed();
     }
     public synchronized void ack(String id,String state){Feed f=feeds.get(id);if(f!=null){f.ack=state;changed();}}
     public synchronized void error(String id,String state){Feed f=feeds.get(id);if(f!=null){f.error=state;changed();}}
@@ -53,7 +53,7 @@ public final class Engine implements AutoCloseable {
         try{Quote q=f.book.apply(snapshot,u,event,now,b,a);if(q!=null){f.quote=q;f.error=q.fresh(now)?"":"Устаревшая котировка";}}catch(IllegalArgumentException e){f.quote=null;f.error="Некорректный стакан: "+e.getMessage();}
         changed();
     }
-    public synchronized void trades(String id,long t,double price,double size,boolean buy,String tradeId,long now){Feed f=feeds.get(id);if(!closed&&f!=null)f.profile.add(t,price,size,buy,tradeId,now);}
+    public synchronized void trades(String id,long t,double price,double size,boolean buy,String tradeId,boolean block,long now){Feed f=feeds.get(id);if(!closed&&f!=null&&f.flow.add(t,price,size,buy,tradeId,block,now)&&!block)f.profile.add(t,price,size,buy,tradeId,now);changed();}
     public synchronized void liquidation(String id,long t,String side,double size,double price,long now){Feed f=feeds.get(id);if(!closed&&f!=null&&f.market.category.equals("linear"))f.liquidations.add(t,side,size,price,now);}
     public synchronized void liquidationReady(String id,long now){Feed f=feeds.get(id);if(!closed&&f!=null){f.liquidations.ready(now);f.liqAck="Подписка подтверждена";}}
     public synchronized void liquidationError(String id,String error){Feed f=feeds.get(id);if(!closed&&f!=null){f.liquidations.reset();f.liqAck=error;}}

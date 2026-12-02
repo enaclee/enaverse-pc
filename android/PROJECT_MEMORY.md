@@ -5,3 +5,5 @@ Source baseline: PC branch demo-analytics-v2 commit 30f31fcdb818186b58586a86e8a1
 2026-12-02 final scope: exclusively a professional public-data analytical instrument. Do not introduce trading execution, exchange credentials, account access or automated deals. Preserve old DB table if already present, never use it. No fabricated signals. 
 
 Alpha02: background analysis is explicit user-started dataSync foreground service, notification stop, no restart on boot and no guarantee of 24/7 service. All analysis persists locally; forecast journal schema v2 adds per-horizon outcome/MAE/baseline/coverage without deleting schema v1. All 7 directions remain active, only public streams. 
+
+Alpha03: public executed trade footprint per market/minute/price bin, signed quote notional, adaptive prior P99 large trades, chart markers, block trades separated, spot/perp delta correlation. No private identity, open/close inference or execution. Descriptive only until separate empirical model validation.

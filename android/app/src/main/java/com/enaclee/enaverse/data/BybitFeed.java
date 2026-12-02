@@ -56,7 +56,7 @@ public final class BybitFeed implements AutoCloseable {
             }else if(topic.startsWith("kline.1.")){
                 JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);core.candle(id,new Bar(x.getLong("start"),d(x,"open"),d(x,"high"),d(x,"low"),d(x,"close"),d(x,"volume")),x.getBoolean("confirm"),now);}
             }else if(topic.startsWith("publicTrade.")){
-                JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);core.trades(id,x.getLong("T"),d(x,"p"),d(x,"v"),"Buy".equals(x.getString("S")),x.getString("i"),now);}
+                JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);String side=x.getString("S");if(symbol.equals(x.getString("s"))&&("Buy".equals(side)||"Sell".equals(side)))core.trades(id,x.getLong("T"),d(x,"p"),d(x,"v"),"Buy".equals(side),x.getString("i"),x.optBoolean("BT",false),now);}
             }else if(topic.startsWith("allLiquidation.")){
                 JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);if(symbol.equals(x.getString("s")))core.liquidation(id,x.getLong("T"),x.getString("S"),d(x,"v"),d(x,"p"),now);}
             }else if(topic.startsWith("tickers.")){

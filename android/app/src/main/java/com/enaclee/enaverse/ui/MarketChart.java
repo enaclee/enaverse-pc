@@ -52,6 +52,7 @@ public final class MarketChart extends View{
         if(s.barsFresh(now)&&s.retest!=null){float yy=y.apply(s.retest.level);line(c,left,yy,right,yy,0xff6589ce,1.4f,true);}
         float cw=Math.max(1,Math.min(12*density,(right-left)*MIN/span*.65f));
         for(Bar b:all){float xx=x.apply(b.t+MIN),yo=y.apply(b.o),yc=y.apply(b.c);int col=b.c>=b.o?green:red;line(c,xx,y.apply(b.h),xx,y.apply(b.l),col,Math.max(1,density*.7f),false);p.setColor(col);c.drawRect(xx-cw/2,Math.min(yo,yc),xx+cw/2,Math.max(Math.min(yo,yc)+1,Math.max(yo,yc)),p);}
+        for(OrderFlow.Candle flow:s.flow){if(flow.t<first||flow.t>last)continue;for(OrderFlow.Marker mark:flow.markers){float xx=x.apply(mark.time),yy=y.apply(mark.price);float r=(float)Math.min(8*density,(2+Math.log1p(mark.notional/mark.threshold))*density);p.setColor(mark.buy?0xb022a06b:0xb0d45e5e);c.drawCircle(xx,yy,r,p);p.setColor(mark.buy?green:red);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(density);c.drawCircle(xx,yy,r,p);p.setStyle(Paint.Style.FILL);}}
         if(s.quote!=null){float yy=y.apply(s.quote.mid());line(c,left,yy,right,yy,soft(),1,true);}
         if(show){
             float xx=x.apply(f.origin);double anchor=s.bars.get(s.bars.size()-1).c;

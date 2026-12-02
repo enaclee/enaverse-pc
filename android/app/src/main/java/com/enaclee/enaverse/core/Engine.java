@@ -9,12 +9,12 @@ public final class Engine implements AutoCloseable {
     private static final int CAP=4500;
     private static class Feed{
         final Market market;final ChartSeries chartSeries=new ChartSeries();final OrderFlow flow=new OrderFlow();final Book book=new Book();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
-        Quote quote;Bar forming;String error="Ожидание данных",rest="Ожидание REST",ack="Ожидание подписки",liqAck="Ожидание liquidation";double mark=Double.NaN,index=Double.NaN,funding=Double.NaN,oi=Double.NaN;long derivTime=0;
+        Quote quote,top;Bar forming;String error="Ожидание данных",rest="Ожидание REST",ack="Ожидание подписки",liqAck="Ожидание liquidation";double mark=Double.NaN,index=Double.NaN,funding=Double.NaN,oi=Double.NaN;long derivTime=0;
         Feed(Market m,NavigableMap<Long,Bar> b){market=m;bars=b;}
     }
     public static final class View {
         public final ScalpStudy.Result scalp;public final List<ChartSeries.Candle> chartCandles;public final List<OrderFlow.Candle> flow;public final double largeThreshold,flowNextReturn;public final Book.Flow bookFlow;public final Map<String,Double> flowLinks;public final long flowAt;public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;public final Liquidations.Result liquidations;public final PriceActivity.Result priceActivity;public final List<MarketContext.Frame> frames;public final MarketContext.Retest retest;
-        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest,Map<String,Double> flowLinks,long flowAt,int interval,ScalpStudy.Result scalp){this.scalp=scalp;market=f.market;chartCandles=interval<60?f.chartSeries.seconds(interval,now):ChartSeries.minutes(f.bars,f.forming,interval,now);flow=f.flow.snapshot(now,f.bars);largeThreshold=f.flow.threshold();bookFlow=f.book.flow(now);flowNextReturn=OrderFlow.nextReturnCorrelation(flow,f.bars,now);quote=f.quote!=null&&f.quote.fresh(now)?f.quote:null;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;this.flowLinks=flowLinks;this.flowAt=flowAt;}
+        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest,Map<String,Double> flowLinks,long flowAt,int interval,ScalpStudy.Result scalp){this.scalp=scalp;market=f.market;chartCandles=interval<60?f.chartSeries.seconds(interval,now):ChartSeries.minutes(f.bars,f.forming,interval,now);flow=f.flow.snapshot(now,f.bars);largeThreshold=f.flow.threshold();bookFlow=f.book.flow(now);flowNextReturn=OrderFlow.nextReturnCorrelation(flow,f.bars,now);quote=freshQuote(f,now);bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;this.flowLinks=flowLinks;this.flowAt=flowAt;}
         public boolean barsFresh(long now){return !bars.isEmpty()&&now-bars.get(bars.size()-1).t-MIN<=120000&&now>=bars.get(bars.size()-1).t+MIN;}
     }
     private final Map<String,Feed> feeds=new LinkedHashMap<>();
@@ -49,6 +49,12 @@ public final class Engine implements AutoCloseable {
     public synchronized void listen(Runnable r){if(!closed)listener=r==null?()->{}:r;}
     private void changed(){Runnable r;synchronized(this){r=listener;}r.run();}
     public synchronized boolean add(Market m){if(closed||feeds.containsKey(m.id)||feeds.size()>=32)return false;feeds.put(m.id,new Feed(m,store.load(m.id)));revision++;return true;}
+    public synchronized List<Market> expireDated(long now){List<Market> removed=new ArrayList<>();Iterator<Map.Entry<String,Feed>> it=feeds.entrySet().iterator();while(it.hasNext()){Map.Entry<String,Feed> x=it.next();Market m=x.getValue().market;if(m.deliveryAt>0&&now>=m.deliveryAt){removed.add(m);it.remove();structures.remove(m.id);forecasts.remove(m.id);correlations.remove(m.id);studies.remove(m.id);activities.remove(m.id);frames.remove(m.id);retests.remove(m.id);scores.remove(m.id);published.remove(m.id);if(scalpId.equals(m.id)){scalpId="";scalpResult=null;}}}if(!removed.isEmpty()){feedEpoch++;flowGraph.clear();flowAt=0;correlations.clear();revision++;changed();}return removed;}
+    private static Quote latestQuote(Feed f){return f.top!=null&&(f.quote==null||f.top.event>f.quote.event)?f.top:f.quote;}
+    private static Quote freshQuote(Feed f,long now){if(f.quote!=null&&f.quote.fresh(now)&&(f.top==null||!f.top.fresh(now)||f.top.event-f.quote.event<=500))return f.quote;return f.top!=null&&f.top.fresh(now)?f.top:null;}
+    public synchronized long quoteAge(String id,long now){Feed f=feeds.get(id);Quote q=f==null?null:latestQuote(f);return q==null?Long.MAX_VALUE:Math.max(0,now-q.event);}
+    public synchronized void resetBook(String id){Feed f=feeds.get(id);if(f!=null){f.quote=f.top=null;f.book.reset();f.error="Обновление подписки стакана";changed();}}
+    public synchronized void topBook(String id,long event,long now,double[][] b,double[][] a){Feed f=feeds.get(id);if(closed||f==null||b.length!=1||a.length!=1)return;try{double bid=b[0][1],ask=a[0][1];if(!positive(bid)||!positive(ask))return;Quote q=new Quote(event,now,b[0][0],a[0][0],(bid-ask)/(bid+ask),1);if(f.top==null||q.event>=f.top.event){f.top=q;if(q.fresh(now))f.error="";changed();}}catch(IllegalArgumentException ex){f.top=null;f.error="Некорректный L1";}}
     public synchronized List<Market> markets(){List<Market> list=new ArrayList<>();for(Feed f:feeds.values())list.add(f.market);return list;}
     public synchronized List<String> targets(){List<String> r=new ArrayList<>();for(Feed f:feeds.values())if(f.market.target)r.add(f.market.id);return r;}
     public synchronized void discovery(String s){discovery=s;changed();}
@@ -56,7 +62,7 @@ public final class Engine implements AutoCloseable {
     public synchronized String computeError(){return computeError;}
     public synchronized void connection(String category,String reason){
         if(closed)return;feedEpoch++;flowGraph.clear();flowAt=0;
-        for(Feed f:feeds.values())if(f.market.category.equals(category)){f.quote=null;f.forming=null;f.book.reset();f.profile.reset();f.flow.reset(System.currentTimeMillis());f.chartSeries.reset();f.liquidations.reset();f.mark=f.index=f.funding=f.oi=Double.NaN;f.derivTime=0;f.error=reason;f.ack=reason;f.liqAck=reason;}changed();
+        for(Feed f:feeds.values())if(f.market.category.equals(category)){f.quote=f.top=null;f.forming=null;f.book.reset();f.profile.reset();f.flow.reset(System.currentTimeMillis());f.chartSeries.reset();f.liquidations.reset();f.mark=f.index=f.funding=f.oi=Double.NaN;f.derivTime=0;f.error=reason;f.ack=reason;f.liqAck=reason;}changed();
     }
     public synchronized void ack(String id,String state){Feed f=feeds.get(id);if(f!=null){f.ack=state;changed();}}
     public synchronized void error(String id,String state){Feed f=feeds.get(id);if(f!=null){f.error=state;changed();}}
@@ -88,19 +94,19 @@ public final class Engine implements AutoCloseable {
         store.write(f.market.id,added);
         for(Bar b:added)f.bars.put(b.t,b);while(f.bars.size()>CAP)f.bars.pollFirstEntry();revision++;
     }
-    public synchronized Market.Quote quote(String id,long now){Feed f=feeds.get(id);return f!=null&&f.quote!=null&&f.quote.fresh(now)?f.quote:null;}
+    public synchronized Market.Quote quote(String id,long now){Feed f=feeds.get(id);return f==null?null:freshQuote(f,now);}
     public synchronized View view(String id,long now){return view(id,now,60);}
     public synchronized View view(String id,long now,int interval){
         Feed f=feeds.get(id);if(closed||f==null)return null;Forecast.Result fc=forecasts.get(id);
-        if(fc!=null&&fc.available()&&(!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||f.quote==null||!f.quote.fresh(now)||f.bars.isEmpty()||now-f.bars.lastKey()-MIN>120000))fc=fc.withheld("NOT_CURRENT_OR_NOT_JOURNALED");
+        if(fc!=null&&fc.available()&&(!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||freshQuote(f,now)==null||f.bars.isEmpty()||now-f.bars.lastKey()-MIN>120000))fc=fc.withheld("NOT_CURRENT_OR_NOT_JOURNALED");
         return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id),frames.getOrDefault(id,Collections.emptyList()),retests.get(id),flowGraph.getOrDefault(id,Collections.emptyMap()),flowAt,interval,id.equals(scalpId)&&scalpResult!=null&&!f.bars.isEmpty()&&scalpResult.origin==f.bars.lastKey()+MIN?scalpResult:null);
     }
     public synchronized String overview(long now){
-        int q=0,b=0;for(Feed f:feeds.values()){if(f.quote!=null&&f.quote.fresh(now))q++;if(!f.bars.isEmpty()&&now-f.bars.lastKey()-MIN<=120000&&now>=f.bars.lastKey()+MIN)b++;}
+        int q=0,b=0;for(Feed f:feeds.values()){if(freshQuote(f,now)!=null)q++;if(!f.bars.isEmpty()&&now-f.bars.lastKey()-MIN<=120000&&now>=f.bars.lastKey()+MIN)b++;}
         return "Свежие котировки "+q+"/"+feeds.size()+" · закрытые свечи "+b+"/"+feeds.size()+"\n"+discovery+"\nЦиклы расчёта "+computeCount+" · последний "+computeMs+" мс"+(computeError.isEmpty()?"":"\nВычисления: "+computeError);
     }
     public synchronized String diagnostics(long now){
-        StringBuilder s=new StringBuilder(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(f.quote==null?"—":now-f.quote.event);}
+        StringBuilder s=new StringBuilder(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(latestQuote(f)==null?"—":now-latestQuote(f).event).append(" | bookDepth=").append(freshQuote(f,now)==null?"—":freshQuote(f,now).depth);}
         return s.append("\nВычислительные задачи:").append(supervisor.report()).toString();
     }
     private void computeFlow(){
@@ -138,7 +144,7 @@ public final class Engine implements AutoCloseable {
                 // Keep the original curve immutable until its horizon expires; never replace it with a revised calculation.
                 if(old!=null&&old.available()&&Objects.equals(published.get(id),old.origin)&&at<old.origin+Forecast.H*MIN){scores.put(id,store.score(id));continue;}
                 if(r.available()){
-                    if(f!=null&&f.quote!=null&&f.quote.fresh(at)&&!f.bars.isEmpty()&&f.bars.lastKey()+MIN==r.origin&&store.forecast(id,r,at,f.bars.lastEntry().getValue().c)){
+                    if(f!=null&&freshQuote(f,at)!=null&&!f.bars.isEmpty()&&f.bars.lastKey()+MIN==r.origin&&store.forecast(id,r,at,f.bars.lastEntry().getValue().c)){
                         published.put(id,r.origin);forecasts.put(id,r);
                     }else {forecasts.put(id,r.withheld("WAITING_FOR_PROSPECTIVE_JOURNAL"));if(at>=r.origin&&at-r.origin<25000)computed=-1;}
                 }else forecasts.put(id,r);

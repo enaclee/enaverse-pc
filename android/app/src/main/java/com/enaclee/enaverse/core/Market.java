@@ -4,11 +4,12 @@ import java.util.*;
 public final class Market {
     public static final long MIN=60_000L;
     public final String asset, category, symbol, id;
-    public final boolean target;
-    public Market(String asset,String category,String symbol,boolean target){
+    public final boolean target;public final long deliveryAt;
+    public Market(String asset,String category,String symbol,boolean target){this(asset,category,symbol,target,0);}
+    public Market(String asset,String category,String symbol,boolean target,long deliveryAt){
         if(!category.equals("spot")&&!category.equals("linear"))throw new IllegalArgumentException("category");
         if(!symbol.matches("[A-Z0-9-]{2,45}"))throw new IllegalArgumentException("symbol");
-        this.asset=asset;this.category=category;this.symbol=symbol;this.target=target;
+        this.asset=asset;this.category=category;this.symbol=symbol;this.target=target;this.deliveryAt=deliveryAt;
         id=category+":"+symbol;
     }
     public static List<Market> defaults(){
@@ -33,10 +34,11 @@ public final class Market {
         }
     }
     public static final class Quote {
-        public final long event,received;public final double bid,ask,imbalance;
-        public Quote(long event,long received,double bid,double ask,double imbalance){
+        public final long event,received;public final double bid,ask,imbalance;public final int depth;
+        public Quote(long event,long received,double bid,double ask,double imbalance){this(event,received,bid,ask,imbalance,50);}
+        public Quote(long event,long received,double bid,double ask,double imbalance,int depth){
             if(event<=0||received<=0||event>received+2000||!positive(bid)||!positive(ask)||ask<bid||!Double.isFinite(imbalance)||Math.abs(imbalance)>1)throw new IllegalArgumentException("quote");
-            this.event=event;this.received=received;this.bid=bid;this.ask=ask;this.imbalance=imbalance;
+            if(depth!=1&&depth!=50)throw new IllegalArgumentException("depth");this.depth=depth;this.event=event;this.received=received;this.bid=bid;this.ask=ask;this.imbalance=imbalance;
         }
         public double mid(){return (bid+ask)/2;}
         public boolean fresh(long now){return now>=received&&now-received<=5000&&now-event>=-2000&&now-event<=5000;}

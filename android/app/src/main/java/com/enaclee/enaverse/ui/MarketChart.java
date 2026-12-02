@@ -30,6 +30,7 @@ public final class MarketChart extends View{
                 return true;
             }
         });
+        scale.setQuickScaleEnabled(false);scale.setStylusScaleEnabled(false);
         taps=new GestureDetector(c,new GestureDetector.SimpleOnGestureListener(){
             @Override public boolean onDown(MotionEvent e){return true;}
             @Override public boolean onDoubleTap(MotionEvent e){moved=true;resetViewport();selectionChanged.run();return true;}
@@ -51,6 +52,9 @@ public final class MarketChart extends View{
     }
     private long boundAnchor(long t){if(snapshot==null||snapshot.chartCandles.isEmpty())return Long.MAX_VALUE;List<ChartSeries.Candle> a=snapshot.chartCandles;long newest=a.get(a.size()-1).t;return t>=newest?Long.MAX_VALUE:Math.max(a.get(0).t,t);}
     private void scalePrice(double f){if(Double.isFinite(f)&&f>0){priceScale=Math.max(.15,Math.min(8,priceScale*f));postInvalidateOnAnimation();}}
+    public boolean interacting(){return gestureActive;}
+    public double priceScale(){return priceScale;}
+    public void restorePriceScale(double factor){if(Double.isFinite(factor)&&factor>0)priceScale=Math.max(.15,Math.min(8,factor));postInvalidateOnAnimation();}
     public boolean isLive(){return anchor==Long.MAX_VALUE;}
     public long anchor(){return anchor;}
     public int visibleBars(){return (int)Math.round(visibleBars);}
@@ -111,7 +115,8 @@ public final class MarketChart extends View{
         if(all.isEmpty()){text(c,"В этом окне нет свечей",left,top+18*d,12*d,soft());return;}
         long now=System.currentTimeMillis();boolean fresh=s.quote!=null&&s.quote.fresh(now)&&s.barsFresh(now);
         Forecast.Result f=s.forecast;ScalpStudy.Result sr=s.scalp;
-        boolean actualForecast=panel&&fresh&&f!=null&&f.available()&&now>=f.origin&&now<f.origin+Forecast.H*MIN;
+        boolean candidate=panel&&fresh&&sr!=null&&sr.available()&&s.scalpJournaled&&now>=sr.origin&&now<sr.origin+ScalpStudy.H*MIN;
+        boolean actualForecast=panel&&fresh&&!candidate&&f!=null&&f.available()&&now>=f.origin&&now<f.origin+Forecast.H*MIN;
         boolean analog=panel&&fresh&&!actualForecast&&sr!=null&&sr.available()&&now>=sr.origin&&now<sr.origin+2*MIN;
         double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
         for(ChartSeries.Candle b:all){low=Math.min(low,b.l);high=Math.max(high,b.h);}
@@ -151,19 +156,19 @@ public final class MarketChart extends View{
                     double[] lo=actualForecast?f.low:sr.low,mid=actualForecast?f.median:sr.median,hi=actualForecast?f.high:sr.high;
                     float x0=split+2*d,x1=right-2*d,step=(x1-x0)/5;
                     if(analog){for(double[] path:sr.paths){float px=x0,py=y.apply(anchorPrice);for(int j=0;j<5;j++){float nx=x0+(j+1)*step,ny=y.apply(path[j]);line(c,px,py,nx,ny,dark?0x408fa1b8:0x40536580,1,false);px=nx;py=ny;}}}
-                    band.reset();band.moveTo(x0,y.apply(anchorPrice));for(int j=0;j<5;j++)band.lineTo(x0+(j+1)*step,y.apply(hi[j]));for(int j=4;j>=0;j--)band.lineTo(x0+(j+1)*step,y.apply(lo[j]));band.close();p.setColor(actualForecast?0x40568fdf:0x255e7290);c.drawPath(band,p);
-                    float px=x0,py=y.apply(anchorPrice);for(int j=0;j<5;j++){float nx=x0+(j+1)*step,ny=y.apply(mid[j]);line(c,px,py,nx,ny,actualForecast?blue:soft(),1.7f*d,true);px=nx;py=ny;}
-                    if(structureLayer&&s.structure!=null){level(c,split,right,y.apply(s.structure.support),green,top,bottom);level(c,split,right,y.apply(s.structure.resistance),red,top,bottom);}
+                    band.reset();band.moveTo(x0,y.apply(anchorPrice));for(int j=0;j<5;j++)band.lineTo(x0+(j+1)*step,y.apply(hi[j]));for(int j=4;j>=0;j--)band.lineTo(x0+(j+1)*step,y.apply(lo[j]));band.close();p.setColor(actualForecast||candidate?0x40568fdf:0x255e7290);c.drawPath(band,p);
+                    float px=x0,py=y.apply(anchorPrice);for(int j=0;j<5;j++){float nx=x0+(j+1)*step,ny=y.apply(mid[j]);line(c,px,py,nx,ny,actualForecast||candidate?blue:soft(),1.7f*d,true);px=nx;py=ny;}
+                    if(structureLayer&&s.structure!=null){float ys=y.apply(s.structure.support),yr=y.apply(s.structure.resistance);level(c,split,right,ys,green,top,bottom);level(c,split,right,yr,red,top,bottom);if(Float.isFinite(yr)&&yr>top+12*d&&yr<bottom-5*d)text(c,"Сопр.",split+4*d,yr-3*d,9*d,red);if(Float.isFinite(ys)&&ys>top+5*d&&ys<bottom-12*d&&(!Float.isFinite(yr)||Math.abs(ys-yr)>13*d))text(c,"Подд.",split+4*d,ys+10*d,9*d,green);}
                 }
             }else text(c,fresh?"Расчёт…":"Нет live",split+4*d,top+18*d,10*d,soft());
             c.restore();
-            text(c,actualForecast?"Прогноз":analog?"Аналоги":"CScalp",split+3*d,top-6*d,10*d,actualForecast?blue:soft());
+            text(c,candidate?"CScalp прогноз":actualForecast?"Прогноз":analog?"Аналоги":"CScalp",split+3*d,top-6*d,9*d,actualForecast||candidate?blue:soft());
             text(c,actualForecast||analog?clock.format(new Date(actualForecast?f.origin:sr.origin)):"",split+3*d,bottom+13*d,9*d,soft());text(c,"+5м",right-22*d,bottom+13*d,9*d,soft());
         }
         java.text.SimpleDateFormat time=interval<60?secondsClock:clock;
         int ticks=split-left>280*d?4:3;for(int i=0;i<ticks;i++){long t=start+span*i/(ticks-1);float xx=x.apply(t);text(c,time.format(new Date(t)),Math.max(left,Math.min(split-38*d,xx-10*d)),bottom+13*d,10*d,soft());}
         text(c,label(interval)+" · "+(live?(fresh?"LIVE":"Нет свежих данных"):"История")+" · "+all.size()+" свечей",left,h-9*d,10*d,soft());
-        if(panel)text(c,actualForecast?"Журнал M1":analog?"Не прогноз":"",split+3*d,h-9*d,9*d,soft());
+        if(panel)text(c,candidate?"Эксп. журнал":actualForecast?"Журнал M1":analog?"Не прогноз":"",split+3*d,h-9*d,9*d,soft());
     }
     private void level(Canvas c,float left,float right,float y,int color,float top,float bottom){if(Float.isFinite(y)&&y>=top&&y<=bottom)line(c,left,y,right,y,color,1,true);}
 }

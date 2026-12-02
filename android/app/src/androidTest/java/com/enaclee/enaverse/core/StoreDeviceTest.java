@@ -81,6 +81,23 @@ public class StoreDeviceTest{
             assertTrue(broken.load(market).isEmpty());
         }finally{c.deleteDatabase(original);c.deleteDatabase(destination);c.deleteDatabase(bad);}
     }
+    @Test public void scalpJournalIsSeparateImmutableAndBackupCompatible()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String a="scalp-source-"+UUID.randomUUID()+".db",b="scalp-restore-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long t=(System.currentTimeMillis()/MIN-30)*MIN,origin=t+MIN;
+        try(Store source=new Store(c,a);Store target=new Store(c,b)){
+            source.write(id,Collections.singletonList(bar(t,100)));
+            double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+            ScalpStudy.Result r=new ScalpStudy.Result("HISTORICAL_SCREEN_PASSED",origin,100,300,100,32,true,true,1,2,2,.8,.7,.3,new double[][]{mid.clone()},lo,mid,hi,ScalpStructure.compute(new TreeMap<>()));
+            assertTrue(source.scalpForecast(id,r,origin+100));assertFalse(source.scalpForecast(id,r,origin+200));
+            assertEquals("0 оценённых прогнозов",source.score(id));
+            for(int j=0;j<5;j++)source.write(id,Collections.singletonList(bar(origin+j*MIN,mid[j])));
+            assertTrue(source.scalpScore(id).contains("n=1"));assertTrue(source.scalpScore(id).contains("100.0%"));
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            assertEquals(11,com.enaclee.enaverse.data.ResearchBackup.exportTo(source.getWritableDatabase(),out));
+            assertEquals(11,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(out.toByteArray())));
+            assertEquals(source.scalpScore(id),target.scalpScore(id));assertEquals(6,target.load(id).size());
+        }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
+    }
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);

@@ -16,7 +16,8 @@ public final class ResearchBackup {
         {"bars","m","t","o","h","l","c","v"},
         {"forecasts","m","origin","created","path","lo","hi","expected","actual","actual_at"},
         {"forecast_points","m","origin","h","anchor","median","lo","hi","actual"},
-        {"flow_minutes","m","t","available_at","buy","sell","block","base","n","method"}
+        {"flow_minutes","m","t","available_at","buy","sell","block","base","n","method"},
+        {"scalp_points","m","origin","h","model","created","anchor","median","lo","hi","actual"}
     };
     public static String hex(byte[] data){StringBuilder s=new StringBuilder();for(byte b:data)s.append(String.format(Locale.US,"%02x",b&255));return s.toString();}
     private static void writeLine(OutputStream out,MessageDigest sha,String line)throws IOException{
@@ -26,7 +27,7 @@ public final class ResearchBackup {
         MessageDigest sha=MessageDigest.getInstance("SHA-256");long rows=0;final OutputStream target=out;out=new FilterOutputStream(target){long written=0;@Override public void write(byte[] b,int off,int len)throws IOException{if(written+len>LIMIT)throw new IOException("Backup size limit");out.write(b,off,len);written+=len;}@Override public void write(int b)throws IOException{if(++written>LIMIT)throw new IOException("Backup size limit");out.write(b);}};
         db.beginTransactionNonExclusive();
         try{
-            writeLine(out,sha,new JSONObject().put("format",MAGIC).put("schema",3).toString());
+            writeLine(out,sha,new JSONObject().put("format",MAGIC).put("schema",4).toString());
             for(int t=0;t<TABLES.length;t++){
                 String[] spec=TABLES[t],columns=Arrays.copyOfRange(spec,1,spec.length);
                 try(Cursor c=db.query(spec[0],columns,null,null,null,null,null)){
@@ -90,6 +91,13 @@ public final class ResearchBackup {
                 long available=integer(a,3),n=integer(a,8),method=integer(a,9);
                 if(available<stamp+2*Market.MIN||available>System.currentTimeMillis()+Market.MIN||n<0||method!=1)throw new JSONException("Invalid flow metadata");
                 v.put("available_at",available);v.put("buy",nonnegative(a,4));v.put("sell",nonnegative(a,5));v.put("block",nonnegative(a,6));v.put("base",nonnegative(a,7));v.put("n",n);v.put("method",method);break;
+            case 4:
+                long horizon=integer(a,3),made=integer(a,5);String model=string(a,4);
+                if(horizon<1||horizon>5||made<stamp||made>stamp+30000||!model.matches("cscalp-knn-v1-(peer|own)"))throw new JSONException("Invalid CScalp record");
+                double start=positive(a,6),middle=positive(a,7),lower=positive(a,8),upper=positive(a,9);
+                if(lower>middle||middle>upper)throw new JSONException("Invalid CScalp interval");
+                v.put("h",horizon);v.put("model",model);v.put("created",made);v.put("anchor",start);v.put("median",middle);v.put("lo",lower);v.put("hi",upper);
+                if(!a.isNull(10)){if(stamp+horizon*Market.MIN>System.currentTimeMillis())throw new JSONException("Future CScalp actual");v.put("actual",positive(a,10));}break;
             default:throw new JSONException("Invalid table");
         }return v;
     }
@@ -101,6 +109,9 @@ public final class ResearchBackup {
         requireEmpty(db,"SELECT 1 FROM forecasts f LEFT JOIN bars b ON f.m=b.m AND b.t=f.origin+240000 WHERE f.actual IS NOT NULL AND (b.c IS NULL OR b.c!=f.actual) LIMIT 1","Forecast outcome mismatch");
         requireEmpty(db,"SELECT 1 FROM forecast_points p LEFT JOIN bars b ON p.m=b.m AND b.t=p.origin+(p.h-1)*60000 WHERE p.actual IS NOT NULL AND (b.c IS NULL OR b.c!=p.actual) LIMIT 1","Forecast point outcome mismatch");
         requireEmpty(db,"SELECT 1 FROM flow_minutes f LEFT JOIN bars b ON f.m=b.m AND f.t=b.t WHERE b.v IS NULL OR abs(f.base-b.v)>max(0.00000001,b.v*0.01) LIMIT 1","Flow/candle volume mismatch");
+        requireEmpty(db,"SELECT 1 FROM scalp_points p LEFT JOIN bars b ON p.m=b.m AND b.t=p.origin+(p.h-1)*60000 WHERE p.actual IS NOT NULL AND (b.c IS NULL OR b.c!=p.actual) LIMIT 1","CScalp outcome mismatch");
+        requireEmpty(db,"SELECT 1 FROM scalp_points p LEFT JOIN bars b ON p.m=b.m AND b.t=p.origin-60000 WHERE b.c IS NULL OR b.c!=p.anchor LIMIT 1","CScalp anchor mismatch");
+        requireEmpty(db,"SELECT 1 FROM scalp_points GROUP BY m,origin HAVING count(*)!=5 OR min(created)!=max(created) OR min(model)!=max(model) OR min(anchor)!=max(anchor) LIMIT 1","Incomplete CScalp forecast");
         try(Cursor c=db.rawQuery("SELECT p.h,p.median,p.lo,p.hi,f.path,f.lo,f.hi FROM forecast_points p JOIN forecasts f ON p.m=f.m AND p.origin=f.origin",null)){
             while(c.moveToNext()){
                 int i=c.getInt(0)-1;
@@ -113,7 +124,7 @@ public final class ResearchBackup {
     public static long restoreFrom(SQLiteDatabase db,InputStream in)throws Exception{
         Lines lines=new Lines(in);MessageDigest sha=MessageDigest.getInstance("SHA-256");String header=lines.next();
         if(header==null)throw new IOException("Empty backup");
-        JSONObject h=new JSONObject(header);if(!MAGIC.equals(h.getString("format"))||h.getInt("schema")!=3)throw new IOException("Unsupported backup");
+        JSONObject h=new JSONObject(header);int schema=h.getInt("schema");if(!MAGIC.equals(h.getString("format"))||(schema!=3&&schema!=4))throw new IOException("Unsupported backup");
         hash(sha,header);long rows=0;int last=0;
         db.beginTransactionNonExclusive();
         try{
@@ -124,7 +135,7 @@ public final class ResearchBackup {
                     JSONObject end=new JSONObject(line);if(end.getLong("rows")!=rows||!hex(sha.digest()).equals(end.getString("sha256"))||lines.next()!=null)throw new IOException("Backup checksum mismatch");
                     footer=true;break;
                 }
-                JSONArray a=new JSONArray(line);long index=integer(a,0);if(index<last||index>=TABLES.length)throw new IOException("Invalid table order");int t=(int)index;last=t;
+                JSONArray a=new JSONArray(line);long index=integer(a,0);if(index<last||index>=(schema==3?4:TABLES.length))throw new IOException("Invalid table order");int t=(int)index;last=t;
                 if(++rows>ROW_LIMIT)throw new IOException("Backup row limit");
                 db.insertOrThrow(TABLES[t][0],null,row(a,t));hash(sha,line);
             }

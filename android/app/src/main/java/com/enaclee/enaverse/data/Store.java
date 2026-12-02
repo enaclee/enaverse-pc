@@ -9,13 +9,14 @@ import org.json.JSONArray;
 import com.enaclee.enaverse.core.Market;
 import com.enaclee.enaverse.core.Forecast;
 import com.enaclee.enaverse.core.OrderFlow;
+import com.enaclee.enaverse.core.ScalpStudy;
 public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
-    public Store(Context c,String name){super(c,name,null,3);setWriteAheadLoggingEnabled(true);}
+    public Store(Context c,String name){super(c,name,null,4);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
-        createPoints(d);createFlow(d);
+        createPoints(d);createFlow(d);createScalp(d);
     }
     private void createPoints(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS forecast_points(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL,anchor REAL NOT NULL,median REAL NOT NULL,lo REAL NOT NULL,hi REAL NOT NULL,actual REAL,PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
@@ -24,8 +25,14 @@ public final class Store extends SQLiteOpenHelper {
     private void createFlow(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS flow_minutes(m TEXT NOT NULL,t INTEGER NOT NULL,available_at INTEGER NOT NULL,buy REAL NOT NULL,sell REAL NOT NULL,block REAL NOT NULL,base REAL NOT NULL,n INTEGER NOT NULL,method INTEGER NOT NULL,PRIMARY KEY(m,t)) WITHOUT ROWID");
     }
+    private void createScalp(SQLiteDatabase d){
+        d.execSQL("CREATE TABLE IF NOT EXISTS scalp_points(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL,model TEXT NOT NULL,created INTEGER NOT NULL,anchor REAL NOT NULL,median REAL NOT NULL,lo REAL NOT NULL,hi REAL NOT NULL,actual REAL,PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
+        d.execSQL("CREATE INDEX IF NOT EXISTS scalp_points_pending ON scalp_points(m,origin,h) WHERE actual IS NULL");
+        d.execSQL("CREATE INDEX IF NOT EXISTS forecast_points_pending ON forecast_points(m,origin,h) WHERE actual IS NULL");
+        d.execSQL("CREATE INDEX IF NOT EXISTS forecasts_pending ON forecasts(m,origin) WHERE actual IS NULL");
+    }
     @Override public void onUpgrade(SQLiteDatabase d,int old,int next){
-        if(next==3&&(old==1||old==2)){if(old==1)createPoints(d);createFlow(d);return;}
+        if(next==4&&old>=1&&old<=3){if(old==1)createPoints(d);if(old<=2)createFlow(d);createScalp(d);return;}
         throw new IllegalStateException("Missing non-destructive migration "+old+"->"+next);
     }
     public synchronized int writeFlow(Map<String,List<OrderFlow.Sample>> data,long now){
@@ -58,6 +65,7 @@ public final class Store extends SQLiteOpenHelper {
             // Resolve only outstanding prospective observations, once per batch, against immutable closed bars.
             d.execSQL("UPDATE forecasts SET actual=(SELECT b.c FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000),actual_at=origin+300000 WHERE m=? AND actual IS NULL AND created<origin+300000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000)",new Object[]{id});
             d.execSQL("UPDATE forecast_points SET actual=(SELECT b.c FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000) WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000)",new Object[]{id});
+            d.execSQL("UPDATE scalp_points SET actual=(SELECT b.c FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000) WHERE m=? AND actual IS NULL AND created<origin+h*60000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000)",new Object[]{id});
             // Only memory window is capped at 4500; local closed history is retained for later research.
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
@@ -74,6 +82,24 @@ public final class Store extends SQLiteOpenHelper {
             }
             d.setTransactionSuccessful();return true;
         }finally{d.endTransaction();}
+    }
+    /** Separate immutable, versioned prospective journal. Never rewrites the original Forecast model. */
+    public synchronized boolean scalpForecast(String id,ScalpStudy.Result r,long now){
+        if(r==null||!r.available()||!r.passed||now<r.origin||now-r.origin>30000||!Market.positive(r.anchor)||r.origin%Market.MIN!=0)return false;
+        if(r.median.length!=5||r.low.length!=5||r.high.length!=5)return false;
+        for(int i=0;i<5;i++)if(!Market.positive(r.low[i])||!Market.positive(r.median[i])||!Market.positive(r.high[i])||r.low[i]>r.median[i]||r.median[i]>r.high[i])return false;
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            try(Cursor c=d.rawQuery("SELECT c FROM bars WHERE m=? AND t=?",new String[]{id,Long.toString(r.origin-Market.MIN)})){if(!c.moveToFirst()||Double.compare(c.getDouble(0),r.anchor)!=0)return false;}
+            for(int i=0;i<5;i++){ContentValues v=new ContentValues();v.put("m",id);v.put("origin",r.origin);v.put("h",i+1);v.put("model",r.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own");v.put("created",now);v.put("anchor",r.anchor);v.put("median",r.median[i]);v.put("lo",r.low[i]);v.put("hi",r.high[i]);
+                if(i==0){if(d.insertWithOnConflict("scalp_points",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1)return false;}else d.insertOrThrow("scalp_points",null,v);}
+            d.setTransactionSuccessful();return true;
+        }finally{d.endTransaction();}
+    }
+    public synchronized String scalpScore(String id){
+        StringBuilder s=new StringBuilder();try(Cursor c=getReadableDatabase().rawQuery("SELECT model,count(*),avg(abs(actual-median)/anchor*10000),avg(abs(actual-anchor)/anchor*10000),avg(CASE WHEN actual BETWEEN lo AND hi THEN 1.0 ELSE 0.0 END) FROM scalp_points WHERE m=? AND h=5 AND actual IS NOT NULL GROUP BY model ORDER BY model",new String[]{id})){
+            while(c.moveToNext())s.append(String.format(Locale.US,"%s · n=%d · MAE %.2f / базовая %.2f б.п. · покрытие %.1f%%\n",c.getString(0).endsWith("-peer")?"Со связанным рынком":"Только актив",c.getInt(1),c.getDouble(2),c.getDouble(3),100*c.getDouble(4)));
+        }return s.length()==0?"0 оценённых прогнозов CScalp":s.toString().trim()+"\nОкна могут пересекаться; не независимые наблюдения.";
     }
     public synchronized String score(String id){
         StringBuilder s=new StringBuilder("Проверка по каждому горизонту (не калибровка)");int n=0;

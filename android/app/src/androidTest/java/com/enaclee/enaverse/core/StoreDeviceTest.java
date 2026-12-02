@@ -56,6 +56,31 @@ public class StoreDeviceTest{
             chart.restoreViewport(T,20,T);chart.live();assertTrue(chart.isLive());assertEquals(-1,chart.selectedMinute());
         });
     }
+    @Test public void portableBackupRestoresAllTablesAndRejectsDamage()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String original="backup-source-"+UUID.randomUUID()+".db",destination="backup-dest-"+UUID.randomUUID()+".db",bad="backup-bad-"+UUID.randomUUID()+".db",market="linear:BTCUSDT";
+        long t=(System.currentTimeMillis()/MIN-30)*MIN,origin=t+MIN;
+        byte[] snapshot;
+        try(Store source=new Store(c,original);Store target=new Store(c,destination);Store broken=new Store(c,bad)){
+            source.write(market,Collections.singletonList(bar(t,100)));
+            double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+            Forecast.Result prediction=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",100,50,45,origin,1,2,2,.8,.2,0,0,mid,lo,hi);
+            assertTrue(source.forecast(market,prediction,origin+100,100));
+            for(int i=0;i<5;i++)source.write(market,Collections.singletonList(bar(origin+i*MIN,mid[i])));
+            OrderFlow f=new OrderFlow();f.add(t,100,1,true,"a",false,t);
+            NavigableMap<Long,Bar> bars=new TreeMap<>();bars.put(t,bar(t,100));
+            Map<String,List<OrderFlow.Sample>> data=new HashMap<>();data.put(market,f.settled(t+2*MIN,bars));assertEquals(1,source.writeFlow(data,t+2*MIN));
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            assertEquals(13,com.enaclee.enaverse.data.ResearchBackup.exportTo(source.getWritableDatabase(),out));snapshot=out.toByteArray();
+            assertEquals(13,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(snapshot)));
+            assertEquals(source.score(market),target.score(market));assertEquals(6,target.load(market).size());
+            try(Cursor rows=target.getReadableDatabase().rawQuery("SELECT count(*) FROM flow_minutes",null)){assertTrue(rows.moveToFirst());assertEquals(1,rows.getInt(0));}
+            try{com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(snapshot));fail("Nonempty restore accepted");}catch(java.io.IOException expected){}
+            byte[] truncated=Arrays.copyOf(snapshot,snapshot.length-10);
+            try{com.enaclee.enaverse.data.ResearchBackup.restoreFrom(broken.getWritableDatabase(),new java.io.ByteArrayInputStream(truncated));fail("Truncated backup accepted");}catch(Exception expected){}
+            assertTrue(broken.load(market).isEmpty());
+        }finally{c.deleteDatabase(original);c.deleteDatabase(destination);c.deleteDatabase(bad);}
+    }
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);

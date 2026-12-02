@@ -89,14 +89,24 @@ jobs:
           ENA_STORE_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
           ENA_KEY_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Build non-debuggable signed release
+        if: steps.signing.outputs.signed == 'true'
+        working-directory: android
+        env:
+          ENA_STORE_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
+          ENA_KEY_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease :app:lintRelease
       - name: Verify APK certificate and version
         if: steps.signing.outputs.signed == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          APK=android/app/build/outputs/apk/release/app-release.apk
           CERT="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           [[ "$CERT" == "$ENA_SIGNING_CERT_SHA256" ]]
+          BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")"
+          grep -F "package: name='com.enaclee.enaverse' versionCode='${{ steps.signing.outputs.version }}'" <<< "$BADGING" >/dev/null
+          if grep -q "^application-debuggable" <<< "$BADGING"; then exit 1; fi
           mkdir -p "$RUNNER_TEMP/enaverse-release"
           cp "$APK" "$RUNNER_TEMP/enaverse-release/ENAVERSE-android.apk"
       - name: Android static lint

@@ -15,7 +15,7 @@ android {
         signingConfigs {
             ci { storeFile file(System.getenv('ENA_KEYSTORE')); storePassword System.getenv('ENA_STORE_PASSWORD'); keyAlias System.getenv('ENA_KEY_ALIAS'); keyPassword System.getenv('ENA_KEY_PASSWORD') }
         }
-        buildTypes { debug { signingConfig signingConfigs.ci } }
+        buildTypes { release { signingConfig signingConfigs.ci; debuggable false } }
     }
 }
 dependencies {

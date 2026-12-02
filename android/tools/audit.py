@@ -20,6 +20,9 @@ assert "android.permission.SYSTEM_ALERT_WINDOW" not in manifest
 assert 'android:foregroundServiceType="dataSync"' in manifest
 assert 'android:exported="false"' in manifest
 assert "com.enaclee.enaverse" in (root/"app/build.gradle").read_text()
+assert 'android.permission.REQUEST_INSTALL_PACKAGES' in manifest
+assert 'android:grantUriPermissions="true"' in manifest
+assert 'path="updates/"' in (root/"app/src/main/res/xml/update_paths.xml").read_text()
 assert "publicTrade." in (src/"data/BybitFeed.java").read_text()
 assert "kline.1." in (src/"data/BybitFeed.java").read_text()
 print("Inventory and public-network checks passed; this is not a security or Android runtime proof.")

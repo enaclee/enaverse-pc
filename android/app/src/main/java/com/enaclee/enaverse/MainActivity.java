@@ -1,5 +1,10 @@
 package com.enaclee.enaverse;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.net.Uri;
+import java.io.*;
+import com.enaclee.enaverse.data.Store;
+import com.enaclee.enaverse.data.ResearchBackup;
 import android.os.*;
 import android.content.*;
 import android.content.pm.ActivityInfo;
@@ -18,6 +23,8 @@ import static com.enaclee.enaverse.core.Market.*;
 
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
+    private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711;
+    private TextView maintenanceStatus;
     private final AtomicBoolean pending=new AtomicBoolean();
     private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
     private boolean dark=true,full=false,showDiag=false,showCross=false,showFoot=false,showResearch=false;
@@ -99,11 +106,44 @@ public final class MainActivity extends Activity {
         frames=cardBody("Контекст таймфреймов");
         cross=collapsible("Связи рынков","Ожидание синхронных данных",showCross,()->showCross=!showCross);
         research=collapsible("Проверка расчётов","Нет данных",showResearch,()->showResearch=!showResearch);
+        LinearLayout maintenance=card("История и резервная копия");
+        maintenanceStatus=text("Сохраняются свечи, прогнозы, результаты проверки и архив минутных объёмов.",12,true);maintenance.addView(maintenanceStatus);
+        Button backup=btn("Сохранить резервную копию");backup.setOnClickListener(v->chooseBackup(false));maintenance.addView(backup);
+        Button restore=btn("Восстановить резервную копию");restore.setOnClickListener(v->chooseBackup(true));maintenance.addView(restore);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);
         Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?"Анализ остановлен":e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});diagnostics.addView(copy);
         diag=text("",12,true);diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagnostics.addView(diag);diagToggle.setOnClickListener(v->{showDiag=!showDiag;diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagToggle.setText(showDiag?"Свернуть":"Показать технические данные");render();});
     }
-    private void startSession(){if(!visible)return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{startForegroundService(new Intent(this,AnalysisService.class));set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
+    private void chooseBackup(boolean restore){
+        if(service==null||service.active()||AnalysisService.maintenance()){set(maintenanceStatus,"Сначала останови анализ.");return;}
+        Runnable open=()->{Intent i=new Intent(restore?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(restore?"*/*":"application/octet-stream");if(!restore)i.putExtra(Intent.EXTRA_TITLE,"ENACORE-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".ena");startActivityForResult(i,restore?IMPORT_BACKUP:EXPORT_BACKUP);};
+        if(restore)new AlertDialog.Builder(this).setTitle("Восстановление истории").setMessage("Только в пустую базу. Существующие исследования не перезаписываются. После восстановления можно запустить анализ.").setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->open.run()).show();else open.run();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP))return;
+        Uri uri=data.getData();boolean restore=request==IMPORT_BACKUP;
+        // The document picker may pause binding. Schedule once after the service connection resumes.
+        ui.post(()->performBackup(uri,restore,0));
+    }
+    private void performBackup(Uri uri,boolean restore,int attempt){
+        if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->performBackup(uri,restore,attempt+1),150);return;}
+        if(isDestroyed())return;
+        final long[] rows={0};final Context app=getApplicationContext();
+        boolean ok=AnalysisService.maintain(service,()->{
+            try(Store store=new Store(app)){
+                if(restore){try(InputStream in=app.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Файл недоступен");rows[0]=ResearchBackup.restoreFrom(store.getWritableDatabase(),in);}}
+                else{
+                    File tmp=File.createTempFile("research-",".ena",app.getCacheDir());
+                    try{
+                        try(OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){rows[0]=ResearchBackup.exportTo(store.getWritableDatabase(),out);}
+                        try(InputStream in=new FileInputStream(tmp);OutputStream out=app.getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Файл недоступен");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);out.flush();}
+                    }finally{tmp.delete();}
+                }
+            }
+        },error->{if(!isDestroyed()){String msg=error==null?(restore?"Восстановлено":"Сохранено")+" записей: "+rows[0]:"Ошибка: "+error;set(maintenanceStatus,msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();render();}});
+        set(maintenanceStatus,ok?"Обработка базы…":"Останови анализ и повтори операцию.");
+    }
+    private void startSession(){if(!visible||AnalysisService.maintenance())return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{startForegroundService(new Intent(this,AnalysisService.class));set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
     private void stopSession(){startService(new Intent(this,AnalysisService.class).setAction(AnalysisService.STOP));}
     private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},350);}
     private static String f(double d){return Double.isFinite(d)?String.format(Locale.US,"%.6g",d):"—";}
@@ -147,7 +187,7 @@ public final class MainActivity extends Activity {
     }
     private void render(){
         Engine e=engine();long now=System.currentTimeMillis();if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
-        if(!full){run.setText(service!=null&&service.active()?"Остановить анализ":"Запустить анализ");run.setEnabled(service!=null);}
+        if(!full){run.setText(service!=null&&service.active()?"Остановить анализ":"Запустить анализ");run.setEnabled(service!=null&&!AnalysisService.maintenance());}
         if(e==null){set(status,service==null?"Подключение к ядру…":service.status());set(price,"—");set(quoteNote,"Анализ остановлен");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag))set(v,"Нет активных данных");return;}
         try{
             Engine.View v=e.view(selected,now,interval);

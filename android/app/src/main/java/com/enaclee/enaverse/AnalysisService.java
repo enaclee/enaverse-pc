@@ -11,6 +11,13 @@ public final class AnalysisService extends Service {
     public static final String STOP="com.enaclee.enaverse.STOP_ANALYSIS";
     // Serialize teardown/start across service instances to avoid duplicate sockets and DB writers.
     private static final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private static boolean maintenance=false;
+    public static boolean maintenance(){return maintenance;}
+    public interface Maintenance {void run()throws Exception;}
+    public static boolean maintain(AnalysisService service,Maintenance task,java.util.function.Consumer<String> done){
+        if(maintenance||service==null||service.active())return false;maintenance=true;
+        worker.execute(()->{String error=null;try{task.run();}catch(Exception e){error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}final String result=error;new Handler(Looper.getMainLooper()).post(()->{maintenance=false;done.accept(result);});});return true;
+    }
     private final LocalBinder binder=new LocalBinder();
     private volatile Engine engine;private volatile BybitFeed feed;
     private volatile boolean active=false, destroyed=false;
@@ -31,6 +38,7 @@ public final class AnalysisService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null||STOP.equals(intent.getAction())){halt();return START_NOT_STICKY;}
         if(active)return START_NOT_STICKY;
+        if(maintenance){status="Выполняется резервное копирование";stopSelf();return START_NOT_STICKY;}
         try{startForeground(701,notification());}catch(RuntimeException e){status="Фоновый запуск недоступен: "+e.getClass().getSimpleName();stopSelf();return START_NOT_STICKY;}
         active=true;status="Загрузка локальной истории…";int g=++generation;
         worker.execute(()->{

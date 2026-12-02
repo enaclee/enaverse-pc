@@ -1,0 +1,120 @@
+package com.enaclee.enaverse.data;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import com.enaclee.enaverse.core.Market;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+/** Portable logical research snapshot; never executes SQL from a backup. */
+public final class ResearchBackup {
+    private static final String MAGIC="ENACORE-RESEARCH-1";
+    private static final long LIMIT=512L*1024*1024, ROW_LIMIT=5_000_000;
+    private static final String[][] TABLES={
+        {"bars","m","t","o","h","l","c","v"},
+        {"forecasts","m","origin","created","path","lo","hi","expected","actual","actual_at"},
+        {"forecast_points","m","origin","h","anchor","median","lo","hi","actual"},
+        {"flow_minutes","m","t","available_at","buy","sell","block","base","n","method"}
+    };
+    public static String hex(byte[] data){StringBuilder s=new StringBuilder();for(byte b:data)s.append(String.format(Locale.US,"%02x",b&255));return s.toString();}
+    private static void writeLine(OutputStream out,MessageDigest sha,String line)throws IOException{
+        byte[] bytes=(line+"\n").getBytes(StandardCharsets.UTF_8);out.write(bytes);sha.update(bytes);
+    }
+    public static long exportTo(SQLiteDatabase db,OutputStream out)throws Exception{
+        MessageDigest sha=MessageDigest.getInstance("SHA-256");long rows=0;
+        db.beginTransactionNonExclusive();
+        try{
+            writeLine(out,sha,new JSONObject().put("format",MAGIC).put("schema",3).toString());
+            for(int t=0;t<TABLES.length;t++){
+                String[] spec=TABLES[t],columns=Arrays.copyOfRange(spec,1,spec.length);
+                try(Cursor c=db.query(spec[0],columns,null,null,null,null,null)){
+                    while(c.moveToNext()){
+                        JSONArray a=new JSONArray().put(t);
+                        for(int i=0;i<columns.length;i++)switch(c.getType(i)){
+                            case Cursor.FIELD_TYPE_NULL:a.put(JSONObject.NULL);break;
+                            case Cursor.FIELD_TYPE_INTEGER:a.put(c.getLong(i));break;
+                            case Cursor.FIELD_TYPE_FLOAT:a.put(c.getDouble(i));break;
+                            case Cursor.FIELD_TYPE_STRING:a.put(c.getString(i));break;
+                            default:throw new IOException("Unknown column type");
+                        }
+                        if(++rows>ROW_LIMIT)throw new IOException("Backup row limit");
+                        writeLine(out,sha,a.toString());
+                    }
+                }
+            }
+            out.write((new JSONObject().put("rows",rows).put("sha256",hex(sha.digest())).toString()+"\n").getBytes(StandardCharsets.UTF_8));out.flush();db.setTransactionSuccessful();return rows;
+        }finally{db.endTransaction();}
+    }
+    private static final class Lines{
+        final BufferedInputStream in;long count;
+        Lines(InputStream i){in=new BufferedInputStream(i,65536);}
+        String next()throws IOException{
+            ByteArrayOutputStream b=new ByteArrayOutputStream(256);
+            for(;;){int ch=in.read();if(ch<0){if(b.size()==0)return null;throw new IOException("Truncated backup");}if(++count>LIMIT||b.size()>16384)throw new IOException("Backup limit");if(ch==10)return b.toString("UTF-8");b.write(ch);}
+        }
+    }
+    private static void hash(MessageDigest d,String line){d.update((line+"\n").getBytes(StandardCharsets.UTF_8));}
+    private static long integer(JSONArray a,int i)throws JSONException{Object o=a.get(i);if(!(o instanceof Integer||o instanceof Long))throw new JSONException("Expected integer");return ((Number)o).longValue();}
+    private static double number(JSONArray a,int i)throws JSONException{Object o=a.get(i);if(!(o instanceof Number)||!Double.isFinite(((Number)o).doubleValue()))throw new JSONException("Invalid number");return ((Number)o).doubleValue();}
+    private static double positive(JSONArray a,int i)throws JSONException{double n=number(a,i);if(n<=0)throw new JSONException("Invalid price");return n;}
+    private static double nonnegative(JSONArray a,int i)throws JSONException{double n=number(a,i);if(n<0)throw new JSONException("Negative volume");return n;}
+    private static String string(JSONArray a,int i)throws JSONException{Object o=a.get(i);if(!(o instanceof String))throw new JSONException("Expected string");return (String)o;}
+    private static long minute(JSONArray a,int i)throws JSONException{long t=integer(a,i);if(t<=0||t%Market.MIN!=0||t>System.currentTimeMillis()+Market.MIN)throw new JSONException("Invalid minute");return t;}
+    private static double[] path(JSONArray a,int i)throws JSONException{JSONArray p=new JSONArray(string(a,i));if(p.length()!=5)throw new JSONException("Invalid forecast path");double[] v=new double[5];for(int j=0;j<5;j++)v[j]=positive(p,j);return v;}
+    private static ContentValues row(JSONArray a,int t)throws Exception{
+        String[] spec=TABLES[t];if(a.length()!=spec.length)throw new JSONException("Invalid row length");
+        String market=string(a,1);if(!market.matches("(spot|linear):[A-Z0-9-]{2,45}"))throw new JSONException("Invalid market");
+        long stamp=minute(a,2);
+        ContentValues v=new ContentValues();v.put("m",market);v.put(spec[2],stamp);
+        switch(t){
+            case 0:
+                Market.Bar b=new Market.Bar(stamp,positive(a,3),positive(a,4),positive(a,5),positive(a,6),nonnegative(a,7));
+                v.put("o",b.o);v.put("h",b.h);v.put("l",b.l);v.put("c",b.c);v.put("v",b.v);break;
+            case 1:
+                long created=integer(a,3);if(created<stamp||created>stamp+30000)throw new JSONException("Invalid forecast origin");
+                double[] mid=path(a,4),lo=path(a,5),hi=path(a,6);
+                for(int i=0;i<5;i++)if(lo[i]>mid[i]||mid[i]>hi[i])throw new JSONException("Invalid range");
+                double expected=positive(a,7);if(Double.compare(expected,mid[4])!=0)throw new JSONException("Invalid terminal");
+                v.put("created",created);v.put("path",string(a,4));v.put("lo",string(a,5));v.put("hi",string(a,6));v.put("expected",expected);
+                if(a.isNull(8)!=a.isNull(9))throw new JSONException("Invalid actual");
+                if(!a.isNull(8)){long at=integer(a,9);if(at!=stamp+5*Market.MIN||at>System.currentTimeMillis())throw new JSONException("Invalid outcome timestamp");v.put("actual",positive(a,8));v.put("actual_at",at);}break;
+            case 2:
+                long h=integer(a,3);if(h<1||h>5)throw new JSONException("Invalid horizon");
+                double anchor=positive(a,4),median=positive(a,5),low=positive(a,6),high=positive(a,7);
+                if(low>median||median>high)throw new JSONException("Invalid range");
+                v.put("h",h);v.put("anchor",anchor);v.put("median",median);v.put("lo",low);v.put("hi",high);
+                if(!a.isNull(8)){if(stamp+h*Market.MIN>System.currentTimeMillis())throw new JSONException("Future actual");v.put("actual",positive(a,8));}break;
+            case 3:
+                long available=integer(a,3),n=integer(a,8),method=integer(a,9);
+                if(available<stamp+2*Market.MIN||available>System.currentTimeMillis()+Market.MIN||n<0||method!=1)throw new JSONException("Invalid flow metadata");
+                v.put("available_at",available);v.put("buy",nonnegative(a,4));v.put("sell",nonnegative(a,5));v.put("block",nonnegative(a,6));v.put("base",nonnegative(a,7));v.put("n",n);v.put("method",method);break;
+            default:throw new JSONException("Invalid table");
+        }return v;
+    }
+    /** Restore into an empty research database only, all-or-nothing. Existing rows are never overwritten. */
+    public static long restoreFrom(SQLiteDatabase db,InputStream in)throws Exception{
+        Lines lines=new Lines(in);MessageDigest sha=MessageDigest.getInstance("SHA-256");String header=lines.next();
+        if(header==null)throw new IOException("Empty backup");
+        JSONObject h=new JSONObject(header);if(!MAGIC.equals(h.getString("format"))||h.getInt("schema")!=3)throw new IOException("Unsupported backup");
+        hash(sha,header);long rows=0;int last=0;
+        db.beginTransactionNonExclusive();
+        try{
+            for(String[] table:TABLES)try(Cursor c=db.rawQuery("SELECT 1 FROM "+table[0]+" LIMIT 1",null)){if(c.moveToFirst())throw new IOException("База уже содержит данные. Восстановление не перезаписывает историю.");}
+            String line;boolean footer=false;
+            while((line=lines.next())!=null){
+                if(line.startsWith("{")){
+                    JSONObject end=new JSONObject(line);if(end.getLong("rows")!=rows||!hex(sha.digest()).equals(end.getString("sha256"))||lines.next()!=null)throw new IOException("Backup checksum mismatch");
+                    footer=true;break;
+                }
+                JSONArray a=new JSONArray(line);long index=integer(a,0);if(index<last||index>=TABLES.length)throw new IOException("Invalid table order");int t=(int)index;last=t;
+                if(++rows>ROW_LIMIT)throw new IOException("Backup row limit");
+                db.insertOrThrow(TABLES[t][0],null,row(a,t));hash(sha,line);
+            }
+            if(!footer)throw new IOException("Missing backup checksum");
+            try(Cursor c=db.rawQuery("SELECT 1 FROM forecast_points p LEFT JOIN forecasts f ON p.m=f.m AND p.origin=f.origin WHERE f.m IS NULL LIMIT 1",null)){if(c.moveToFirst())throw new IOException("Orphan forecast point");}
+            db.setTransactionSuccessful();return rows;
+        }finally{db.endTransaction();}
+    }
+}

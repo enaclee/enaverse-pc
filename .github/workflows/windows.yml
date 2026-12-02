@@ -2,6 +2,9 @@ name: ENAVERSE Android v7
 on:
   push:
     branches: [android-v7]
+  pull_request:
+    branches: [demo-analytics-v2]
+    paths: ['android/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read

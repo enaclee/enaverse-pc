@@ -89,7 +89,7 @@ public final class BybitFeed implements AutoCloseable {
         for(Market m:core.markets()){
             if(closed||Thread.currentThread().isInterrupted())return;
             try{
-                JSONObject j=get("/v5/market/kline",Map.of("category",m.category,"symbol",m.symbol,"interval","1","limit","1000"));
+                Map<String,String> params=new HashMap<>();params.put("category",m.category);params.put("symbol",m.symbol);params.put("interval","1");params.put("limit","1000");JSONObject j=get("/v5/market/kline",params);
                 long now=Math.min(System.currentTimeMillis(),j.optLong("time",System.currentTimeMillis()));JSONArray a=j.getJSONObject("result").getJSONArray("list");List<Bar> bars=new ArrayList<>();
                 for(int i=0;i<a.length();i++){JSONArray row=a.getJSONArray(i);long t=Long.parseLong(row.getString(0));if(t+MIN>now)continue;bars.add(new Bar(t,Double.parseDouble(row.getString(1)),Double.parseDouble(row.getString(2)),Double.parseDouble(row.getString(3)),Double.parseDouble(row.getString(4)),Double.parseDouble(row.getString(5))));}
                 core.backfill(m.id,bars);Thread.sleep(150);

@@ -1,0 +1,22 @@
+from pathlib import Path
+import hashlib,re
+root=Path(__file__).resolve().parents[1]
+src=root/"app/src/main/java/com/enaclee/enaverse"
+files=list(src.rglob("*.java"))
+expected={"MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","Forecast","Engine","Paper","Store","BybitFeed"}
+assert expected=={p.stem for p in files}, "inventory mismatch"
+for p in sorted(files):
+    s=p.read_text()
+    expected_package="com.enaclee.enaverse"+("."+str(p.parent.relative_to(src)).replace("/",".") if p.parent!=src else "")
+    assert f"package {expected_package};" in s,p
+    assert not re.search(r"/v5/(order|position|wallet|account|trade)/",s),p
+    assert "http://" not in s,p
+    print(hashlib.sha256(p.read_bytes()).hexdigest()[:16],p.relative_to(root))
+manifest=(root/"app/src/main/AndroidManifest.xml").read_text()
+assert 'usesCleartextTraffic="false"' in manifest
+assert 'android.permission.INTERNET' in manifest
+assert "android.permission.SYSTEM_ALERT_WINDOW" not in manifest
+assert "com.enaclee.enaverse" in (root/"app/build.gradle").read_text()
+assert "publicTrade." in (src/"data/BybitFeed.java").read_text()
+assert "kline.1." in (src/"data/BybitFeed.java").read_text()
+print("Inventory and public-network checks passed; this is not a security or Android runtime proof.")

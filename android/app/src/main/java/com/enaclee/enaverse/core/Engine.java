@@ -24,6 +24,7 @@ public final class Engine implements AutoCloseable {
     private final Map<String,Forecast.Result> forecasts=new HashMap<>();
     private final Map<String,Map<String,Double>> correlations=new HashMap<>();
     private final Map<String,String> scores=new HashMap<>();
+    private final Map<String,Long> published=new HashMap<>();
     private final Paper paper;
     private long revision=0,computed=-1;private boolean closed=false;private String computeError="",discovery="Ожидание списка срочных контрактов";
     private Runnable listener=()->{};
@@ -70,7 +71,9 @@ public final class Engine implements AutoCloseable {
         for(Bar b:added)f.bars.put(b.t,b);while(f.bars.size()>CAP)f.bars.pollFirstEntry();revision++;
     }
     public synchronized View view(String id,long now){
-        Feed f=feeds.get(id);return f==null?null:new View(f,now,structures.get(id),forecasts.get(id),correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"));
+        Feed f=feeds.get(id);if(f==null)return null;Forecast.Result fc=forecasts.get(id);
+        if(fc!=null&&fc.available()&&(!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||f.quote==null||!f.quote.fresh(now)))fc=null;
+        return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"));
     }
     public synchronized String overview(long now){
         int q=0,b=0;for(Feed f:feeds.values()){if(f.quote!=null&&f.quote.fresh(now))q++;if(!f.bars.isEmpty()&&now-f.bars.lastKey()-MIN<=120000&&now>=f.bars.lastKey()+MIN)b++;}
@@ -95,7 +98,8 @@ public final class Engine implements AutoCloseable {
             for(Map.Entry<String,Forecast.Result> x:ff.entrySet()){
                 Feed f=feeds.get(x.getKey());Forecast.Result r=x.getValue();long at=System.currentTimeMillis();
                 // Do not publish a prospective observation unless it was recorded before its outcome.
-                if(r.available()&&f!=null&&f.quote!=null&&f.quote.fresh(at)&&!f.bars.isEmpty()&&f.bars.lastKey()+MIN==r.origin&&store.forecast(x.getKey(),r,at))paper.signal(x.getKey(),r,f.quote,at);
+                if(r.available()&&f!=null&&f.quote!=null&&f.quote.fresh(at)&&!f.bars.isEmpty()&&f.bars.lastKey()+MIN==r.origin&&store.forecast(x.getKey(),r,at)){published.put(x.getKey(),r.origin);paper.signal(x.getKey(),r,f.quote,at);}
+                else if(r.available())forecasts.remove(x.getKey()); // no replacement of immutable logged curve
                 scores.put(x.getKey(),store.score(x.getKey()));
             }
         }changed();

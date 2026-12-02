@@ -18,5 +18,16 @@ public class CoreTest{
     @Test public void noForecastMissingContext(){Market m=new Market("BTC","linear","BTCUSDT",true);Map<String,Market> ms=new LinkedHashMap<>();ms.put(m.id,m);Map<String,NavigableMap<Long,Bar>> hs=new HashMap<>();NavigableMap<Long,Bar> bars=new TreeMap<>();for(int i=0;i<1200;i++)bars.put(T+i*MIN,b(T+i*MIN,100+i*.01));hs.put(m.id,bars);Forecast.Result r=Forecast.compute(ms,hs,m,T+1200*MIN,null);assertFalse(r.available());assertEquals("MISSING_ALIGNED_CONTEXT",r.state);}
     @Test public void breakoutUsesPriorRange(){List<Bar> a=new ArrayList<>();for(int i=0;i<31;i++)a.add(b(T+i*MIN,100));a.add(b(T+31*MIN,105));Structure.Result s=Structure.analyze(a);assertEquals("CLOSE_ABOVE_30M_HIGH",s.state);assertTrue(s.previousHigh<105);}
     @Test public void noFutureBarsAcceptedByFreshness(){Quote q=new Quote(T,T,100,101,0);assertFalse(q.fresh(T-1));}
+    @Test public void conditionalPathCanPassSyntheticHoldout(){
+        Map<String,Market> ms=new LinkedHashMap<>();Map<String,NavigableMap<Long,Bar>> hs=new LinkedHashMap<>();
+        for(Market m:Market.defaults()){
+            ms.put(m.id,m);NavigableMap<Long,Bar> h=new TreeMap<>();double x=100;
+            for(int i=0;i<1800;i++){x*=Math.exp((i/60%2==0?.001:-.001));h.put(T+i*MIN,b(T+i*MIN,x));}hs.put(m.id,h);
+        }
+        Forecast.Result r=Forecast.compute(ms,hs,ms.get("linear:BTCUSDT"),T+1800*MIN,null);
+        assertTrue(r.state,r.available());assertEquals(5,r.median.length);
+        for(int i=0;i<5;i++){assertTrue(r.low[i]<=r.median[i]);assertTrue(r.median[i]<=r.high[i]);}
+        assertTrue(r.mae<r.zeroMae);assertFalse(r.withheld("NOT_JOURNALED").available());
+    }
     @Test public void constantReturnsDoNotAdmitForecast(){Map<String,Market> ms=new LinkedHashMap<>();Map<String,NavigableMap<Long,Bar>> hs=new LinkedHashMap<>();for(Market m:Market.defaults()){ms.put(m.id,m);NavigableMap<Long,Bar> h=new TreeMap<>();for(int i=0;i<1000;i++)h.put(T+i*MIN,b(T+i*MIN,100));hs.put(m.id,h);}Market m=ms.get("linear:BTCUSDT");Forecast.Result r=Forecast.compute(ms,hs,m,T+1000*MIN,null);assertFalse(r.available());assertEquals("BASELINE_NOT_BEATEN",r.state);}
 }

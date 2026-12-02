@@ -6,8 +6,8 @@ android {
         applicationId 'com.enaclee.enaverse'
         minSdk 26
         targetSdk 35
-        versionCode 70005
-        versionName '7.0.0-alpha05'
+        versionCode 70006
+        versionName '7.0.0-alpha06'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

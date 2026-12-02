@@ -58,7 +58,7 @@ public final class MarketChart extends View{
     public static String label(int sec){return sec<60?sec+"с":sec<3600?sec/60+"м":sec/3600+"ч";}
     public void update(Engine.View s,boolean d){
         dark=d;if(gestureActive&&s!=null&&snapshot!=null&&snapshot.market.id.equals(s.market.id)){pendingSnapshot=s;pendingUpdate=true;return;}
-        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id)))resetViewport();snapshot=s;postInvalidateOnAnimation();
+        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){pendingUpdate=false;pendingSnapshot=null;resetViewport();}snapshot=s;postInvalidateOnAnimation();
     }
     public void onSelection(Runnable r){selectionChanged=r;}
     public long selectedMinute(){return selectedMinute;}

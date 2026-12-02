@@ -93,6 +93,22 @@ public final class ResearchBackup {
             default:throw new JSONException("Invalid table");
         }return v;
     }
+    private static void requireEmpty(SQLiteDatabase db,String sql,String message)throws IOException{
+        try(Cursor c=db.rawQuery(sql,null)){if(c.moveToFirst())throw new IOException(message);}
+    }
+    private static void verifyRelationships(SQLiteDatabase db)throws IOException{
+        requireEmpty(db,"SELECT 1 FROM forecast_points p LEFT JOIN forecasts f ON p.m=f.m AND p.origin=f.origin WHERE f.m IS NULL LIMIT 1","Orphan forecast point");
+        requireEmpty(db,"SELECT 1 FROM forecasts f LEFT JOIN bars b ON f.m=b.m AND b.t=f.origin+240000 WHERE f.actual IS NOT NULL AND (b.c IS NULL OR b.c!=f.actual) LIMIT 1","Forecast outcome mismatch");
+        requireEmpty(db,"SELECT 1 FROM forecast_points p LEFT JOIN bars b ON p.m=b.m AND b.t=p.origin+(p.h-1)*60000 WHERE p.actual IS NOT NULL AND (b.c IS NULL OR b.c!=p.actual) LIMIT 1","Forecast point outcome mismatch");
+        requireEmpty(db,"SELECT 1 FROM flow_minutes f LEFT JOIN bars b ON f.m=b.m AND f.t=b.t WHERE b.v IS NULL OR abs(f.base-b.v)>max(0.00000001,b.v*0.01) LIMIT 1","Flow/candle volume mismatch");
+        try(Cursor c=db.rawQuery("SELECT p.h,p.median,p.lo,p.hi,f.path,f.lo,f.hi FROM forecast_points p JOIN forecasts f ON p.m=f.m AND p.origin=f.origin",null)){
+            while(c.moveToNext()){
+                int i=c.getInt(0)-1;
+                try{if(Double.compare(c.getDouble(1),new JSONArray(c.getString(4)).getDouble(i))!=0||Double.compare(c.getDouble(2),new JSONArray(c.getString(5)).getDouble(i))!=0||Double.compare(c.getDouble(3),new JSONArray(c.getString(6)).getDouble(i))!=0)throw new IOException("Forecast path mismatch");}
+                catch(JSONException e){throw new IOException("Invalid forecast path",e);}
+            }
+        }
+    }
     /** Restore into an empty research database only, all-or-nothing. Existing rows are never overwritten. */
     public static long restoreFrom(SQLiteDatabase db,InputStream in)throws Exception{
         Lines lines=new Lines(in);MessageDigest sha=MessageDigest.getInstance("SHA-256");String header=lines.next();
@@ -113,7 +129,7 @@ public final class ResearchBackup {
                 db.insertOrThrow(TABLES[t][0],null,row(a,t));hash(sha,line);
             }
             if(!footer)throw new IOException("Missing backup checksum");
-            try(Cursor c=db.rawQuery("SELECT 1 FROM forecast_points p LEFT JOIN forecasts f ON p.m=f.m AND p.origin=f.origin WHERE f.m IS NULL LIMIT 1",null)){if(c.moveToFirst())throw new IOException("Orphan forecast point");}
+            verifyRelationships(db);
             db.setTransactionSuccessful();return rows;
         }finally{db.endTransaction();}
     }

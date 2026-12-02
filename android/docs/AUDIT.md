@@ -30,3 +30,5 @@ Alpha04 final local check: 27/27 JVM assertion methods passed (Java 17, minimal 
 
 ## Alpha05
 Added logical research snapshot (bars, forecasts, points, flow summaries), SHA-256 trailer, bounded parsing, transactional empty-only restoration, serialized maintenance while analysis stopped. Added user-initiated signed APK update from dedicated GitHub release tags; checks size/digest/package/version/signer; installer consent. Protected key configuration is owner action; connector cannot set secrets. Debug-only test artifact if secrets absent. Android runtime and CI tests pending. No claim key or release is provisioned. 
+
+Final source review: 21 Java runtime classes, two new local JUnit methods for update selection, one new Android backup instrumentation method, backup integrity relationships (forecast actuals, minute volumes, path correspondence) verified during restore. Release now requires emulator tests as well as Gradle compilation, lint and cert/package/version checks. No new test execution or signed release confirmed at review time. 

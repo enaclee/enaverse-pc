@@ -71,7 +71,7 @@ public final class OrderFlow {
     public double threshold(){return threshold;}
     public static double nextReturnCorrelation(List<Candle> flow,NavigableMap<Long,Bar> bars,long now){
         double sx=0,sy=0,sxx=0,syy=0,sxy=0;int n=0;
-        for(Candle c:flow){if(c.partial||c.t+2*MIN>now)continue;Bar a=bars.get(c.t),b=bars.get(c.t+MIN);if(a==null||b==null)continue;double x=c.imbalance(),y=bps(b.c,a.c);if(!Double.isFinite(x)||!Double.isFinite(y))continue;n++;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;}
+        for(Candle c:flow){if(c.partial||c.t+3*MIN>now)continue;Bar a=bars.get(c.t+MIN),b=bars.get(c.t+2*MIN);if(a==null||b==null)continue;double x=c.imbalance(),y=bps(b.c,a.c);if(!Double.isFinite(x)||!Double.isFinite(y))continue;n++;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;}
         double den=Math.sqrt(Math.max(0,(n*sxx-sx*sx)*(n*syy-sy*sy)));return n>=30&&den>0?Math.max(-1,Math.min(1,(n*sxy-sx*sy)/den)):Double.NaN;
     }
     /** Descriptive same-minute normalized executed-flow correlation, never a causal or trading signal. */

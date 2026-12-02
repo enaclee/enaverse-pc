@@ -118,7 +118,8 @@ public final class MainActivity extends Activity {
                 for(OrderFlow.Marker a:flow.markers)d.append("\n").append(a.buy?"Buy ":"Sell ").append(f(a.notional)).append(" @ ").append(f(a.price)).append(" · ").append(new java.text.SimpleDateFormat("HH:mm:ss.SSS",Locale.US).format(new Date(a.time)));
             }
             if(v.market.target){Engine.View pv=e.view(v.market.peer(),now);if(pv!=null)d.append("\nSpot/perp flow r: ").append(f(OrderFlow.correlation(v.flow,pv.flow,now))).append(" (совпадающие полные M1, минимум 20)");}
-            d.append("\nСвязь delta M1 с доходностью следующей M1: ").append(f(v.flowNextReturn)).append(" (описательно, n≥30)");
+            if(v.bookFlow!=null)d.append("\nOFI best bid/ask 60s: ").append(f(v.bookFlow.ofi)).append(" base · mean/depth ").append(f(v.bookFlow.normalizedMean)).append(" · n=").append(v.bookFlow.count).append(v.bookFlow.partial?" · неполное окно":"");
+            d.append("\nСвязь delta M1 с доходностью M1 после минутной задержки: ").append(f(v.flowNextReturn)).append(" (описательно, n≥30)");
             Forecast.Result fc=v.forecast;
             if(v.levelStudy!=null&&v.barsFresh(now))d.append("\nРеакции исторических уровней (M1): ").append(v.levelStudy.summary());
             d.append("\n\nПРОГНОЗ · 5 минут (исследование)");

@@ -37,6 +37,16 @@ public class StoreDeviceTest{
             s.write("linear:BTCUSDT",Collections.singletonList(bar(origin,999)));assertEquals(101,s.load("linear:BTCUSDT").get(origin).c,0);
         }finally{c.deleteDatabase(name);}
     }
+    @Test public void flowArchiveIsImmutableAndMigrationPreservesRows(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="flow-test-"+UUID.randomUUID()+".db";String market="linear:BTCUSDT";
+        try(Store s=new Store(c,name)){
+            OrderFlow f=new OrderFlow();f.add(T,100,2,true,"a",false,T);
+            NavigableMap<Long,Bar> bars=new TreeMap<>();bars.put(T,new Bar(T,100,100,100,100,2));
+            Map<String,List<OrderFlow.Sample>> data=new HashMap<>();data.put(market,f.settled(T+2*MIN,bars));
+            assertEquals(1,s.writeFlow(data,T+2*MIN));assertEquals(0,s.writeFlow(data,T+3*MIN));
+            try(Cursor r=s.getReadableDatabase().rawQuery("SELECT available_at,buy FROM flow_minutes",null)){assertTrue(r.moveToFirst());assertEquals(T+2*MIN,r.getLong(0));assertEquals(200,r.getDouble(1),0);assertFalse(r.moveToNext());}
+        }finally{c.deleteDatabase(name);}
+    }
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);

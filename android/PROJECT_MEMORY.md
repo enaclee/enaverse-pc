@@ -7,3 +7,5 @@ Source baseline: PC branch demo-analytics-v2 commit 30f31fcdb818186b58586a86e8a1
 Alpha02: background analysis is explicit user-started dataSync foreground service, notification stop, no restart on boot and no guarantee of 24/7 service. All analysis persists locally; forecast journal schema v2 adds per-horizon outcome/MAE/baseline/coverage without deleting schema v1. All 7 directions remain active, only public streams. 
 
 Alpha03: public executed trade footprint per market/minute/price bin, signed quote notional, adaptive prior P99 large trades, chart markers, block trades separated, spot/perp delta correlation. No private identity, open/close inference or execution. Descriptive only until separate empirical model validation.
+
+Alpha03 additions: deterministic StageMonitor task supervision; separate observed BBO OFI; shared all-pair settled-flow graph; SQLite v3 archive of reconciled minute summaries with actual availability timestamp; interactive candle footprint. No fabricated historical footprint; detailed markers/price bins remain RAM-only. 

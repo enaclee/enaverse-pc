@@ -133,7 +133,8 @@ public final class MainActivity extends Activity {
             details.setText(d);
             List<Map.Entry<String,CrossMarket.Edge>> pairs=new ArrayList<>(v.cross.entrySet());pairs.sort((a,b)->Double.compare(Math.abs(b.getValue().zero),Math.abs(a.getValue().zero)));
             StringBuilder edges=new StringBuilder();for(Map.Entry<String,CrossMarket.Edge> x:pairs){CrossMarket.Edge z=x.getValue();edges.append(x.getKey()).append("   r=").append(String.format(Locale.US,"%+.3f",z.zero)).append(" · lag ").append(z.lag).append("m / r=").append(f(z.best)).append("\n");}
-            cross.setText(edges.length()==0?"Недостаточно синхронных доходностей":edges.toString()+"Lag > 0: выбранный источник раньше; lag < 0: другой раньше. Максимум по 7 лагам — описательный поиск, не доказательство прогноза.");
+                        StringBuilder flowEdges=new StringBuilder();if(v.flowAt>0&&now>=v.flowAt&&now-v.flowAt<120000){List<Map.Entry<String,Double>> fs=new ArrayList<>(v.flowLinks.entrySet());fs.sort((a,b)->Double.compare(Math.abs(b.getValue()),Math.abs(a.getValue())));for(Map.Entry<String,Double> item:fs)flowEdges.append("\n").append(item.getKey()).append(" · delta r=").append(f(item.getValue()));}
+            cross.setText((edges.length()==0?"Недостаточно синхронных доходностей":edges.toString()+"Lag > 0: выбранный источник раньше; lag < 0: другой раньше. Максимум по 7 лагам — описательный поиск, не доказательство прогноза.")+"\n\nМежрыночный поток исполнений (n≥20 сверенных M1)"+(flowEdges.length()==0?"\nНедостаточно данных":flowEdges.toString()));
             diag.setText(e.diagnostics(now));
         }catch(Exception ex){status.setText("Ошибка чтения состояния: "+ex.getClass().getSimpleName()+": "+ex.getMessage());chart.update(null,dark);}
     }

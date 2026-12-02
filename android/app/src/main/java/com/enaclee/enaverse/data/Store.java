@@ -8,19 +8,34 @@ import java.util.*;
 import org.json.JSONArray;
 import com.enaclee.enaverse.core.Market;
 import com.enaclee.enaverse.core.Forecast;
+import com.enaclee.enaverse.core.OrderFlow;
 public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
-    public Store(Context c,String name){super(c,name,null,2);setWriteAheadLoggingEnabled(true);}
+    public Store(Context c,String name){super(c,name,null,3);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
-        createPoints(d);
+        createPoints(d);createFlow(d);
     }
     private void createPoints(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS forecast_points(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL,anchor REAL NOT NULL,median REAL NOT NULL,lo REAL NOT NULL,hi REAL NOT NULL,actual REAL,PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
         d.execSQL("CREATE INDEX IF NOT EXISTS forecast_points_due ON forecast_points(m,h,origin)");
     }
-    @Override public void onUpgrade(SQLiteDatabase d,int old,int next){if(old==1&&next==2){createPoints(d);return;}throw new IllegalStateException("Missing non-destructive migration "+old+"->"+next);}
+    private void createFlow(SQLiteDatabase d){
+        d.execSQL("CREATE TABLE IF NOT EXISTS flow_minutes(m TEXT NOT NULL,t INTEGER NOT NULL,available_at INTEGER NOT NULL,buy REAL NOT NULL,sell REAL NOT NULL,block REAL NOT NULL,base REAL NOT NULL,n INTEGER NOT NULL,method INTEGER NOT NULL,PRIMARY KEY(m,t)) WITHOUT ROWID");
+    }
+    @Override public void onUpgrade(SQLiteDatabase d,int old,int next){
+        if(next==3&&(old==1||old==2)){if(old==1)createPoints(d);createFlow(d);return;}
+        throw new IllegalStateException("Missing non-destructive migration "+old+"->"+next);
+    }
+    public synchronized int writeFlow(Map<String,List<OrderFlow.Sample>> data,long now){
+        SQLiteDatabase d=getWritableDatabase();int inserted=0;d.beginTransaction();
+        try{for(Map.Entry<String,List<OrderFlow.Sample>> e:data.entrySet())for(OrderFlow.Sample s:e.getValue()){
+            if(s.t+2*Market.MIN>now)continue;
+            ContentValues v=new ContentValues();v.put("m",e.getKey());v.put("t",s.t);v.put("available_at",now);v.put("buy",s.buy);v.put("sell",s.sell);v.put("block",s.block);v.put("base",s.base);v.put("n",s.count);v.put("method",1);
+            if(d.insertWithOnConflict("flow_minutes",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1)inserted++;
+        }d.setTransactionSuccessful();return inserted;}finally{d.endTransaction();}
+    }
     public synchronized NavigableMap<Long,Market.Bar> load(String id){
         TreeMap<Long,Market.Bar> out=new TreeMap<>();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT t,o,h,l,c,v FROM bars WHERE m=? ORDER BY t DESC LIMIT 4500",new String[]{id})){

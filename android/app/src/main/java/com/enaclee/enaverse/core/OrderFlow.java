@@ -68,6 +68,25 @@ public final class OrderFlow {
             long t=e.getKey();Minute m=e.getValue();Bar b=bars==null?null:bars.get(t);boolean mismatch=b==null||Math.abs(m.base-b.v)>Math.max(1e-8,b.v*.01);out.add(new Candle(t,m,m.partial||t<start||t+2*MIN>now||mismatch));
         }return Collections.unmodifiableList(out);
     }
+    /** Lightweight settled summaries; no price-level array copies during shared research. */
+    public static final class Sample{
+        public final long t;public final double buy,sell,block,base;public final int count;
+        Sample(long t,Minute m){this.t=t;buy=m.buy;sell=m.sell;block=m.block;base=m.base;count=m.n;}
+        double imbalance(){return buy+sell>0?(buy-sell)/(buy+sell):Double.NaN;}
+    }
+    public List<Sample> settled(long now,NavigableMap<Long,Bar> bars){
+        List<Sample> out=new ArrayList<>();
+        for(Map.Entry<Long,Minute> e:minutes.tailMap(now-CANDLES*MIN,true).entrySet()){
+            long t=e.getKey();Minute m=e.getValue();Bar b=bars.get(t);
+            if(!m.partial&&t>=start&&t+2*MIN<=now&&b!=null&&Math.abs(m.base-b.v)<=Math.max(1e-8,b.v*.01))out.add(new Sample(t,m));
+        }return Collections.unmodifiableList(out);
+    }
+    public static double settledCorrelation(List<Sample> a,List<Sample> b){
+        Map<Long,Sample> peer=new HashMap<>();for(Sample s:b)peer.put(s.t,s);
+        double sx=0,sy=0,sxx=0,syy=0,sxy=0;int n=0;
+        for(Sample s:a){Sample d=peer.get(s.t);if(d==null)continue;double x=s.imbalance(),y=d.imbalance();if(!Double.isFinite(x)||!Double.isFinite(y))continue;n++;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;}
+        double den=Math.sqrt(Math.max(0,(n*sxx-sx*sx)*(n*syy-sy*sy)));return n>=20&&den>0?Math.max(-1,Math.min(1,(n*sxy-sx*sy)/den)):Double.NaN;
+    }
     public double threshold(){return threshold;}
     public static double nextReturnCorrelation(List<Candle> flow,NavigableMap<Long,Bar> bars,long now){
         double sx=0,sy=0,sxx=0,syy=0,sxy=0;int n=0;

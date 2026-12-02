@@ -8,17 +8,17 @@ import static com.enaclee.enaverse.core.Market.*;
 public final class Engine implements AutoCloseable {
     private static final int CAP=4500;
     private static class Feed{
-        final Market market;final OrderFlow flow=new OrderFlow();final Book book=new Book();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
+        final Market market;final ChartSeries chartSeries=new ChartSeries();final OrderFlow flow=new OrderFlow();final Book book=new Book();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
         Quote quote;Bar forming;String error="Ожидание данных",rest="Ожидание REST",ack="Ожидание подписки",liqAck="Ожидание liquidation";double mark=Double.NaN,index=Double.NaN,funding=Double.NaN,oi=Double.NaN;long derivTime=0;
         Feed(Market m,NavigableMap<Long,Bar> b){market=m;bars=b;}
     }
     public static final class View {
-        public final List<OrderFlow.Candle> flow;public final double largeThreshold,flowNextReturn;public final Book.Flow bookFlow;public final Map<String,Double> flowLinks;public final long flowAt;public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;public final Liquidations.Result liquidations;public final PriceActivity.Result priceActivity;public final List<MarketContext.Frame> frames;public final MarketContext.Retest retest;
-        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest,Map<String,Double> flowLinks,long flowAt){market=f.market;flow=f.flow.snapshot(now,f.bars);largeThreshold=f.flow.threshold();bookFlow=f.book.flow(now);flowNextReturn=OrderFlow.nextReturnCorrelation(flow,f.bars,now);quote=f.quote!=null&&f.quote.fresh(now)?f.quote:null;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;this.flowLinks=flowLinks;this.flowAt=flowAt;}
+        public final List<ChartSeries.Candle> chartCandles;public final List<OrderFlow.Candle> flow;public final double largeThreshold,flowNextReturn;public final Book.Flow bookFlow;public final Map<String,Double> flowLinks;public final long flowAt;public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;public final Liquidations.Result liquidations;public final PriceActivity.Result priceActivity;public final List<MarketContext.Frame> frames;public final MarketContext.Retest retest;
+        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest,Map<String,Double> flowLinks,long flowAt,int interval){market=f.market;chartCandles=interval<60?f.chartSeries.seconds(interval,now):ChartSeries.minutes(f.bars,f.forming,interval,now);flow=f.flow.snapshot(now,f.bars);largeThreshold=f.flow.threshold();bookFlow=f.book.flow(now);flowNextReturn=OrderFlow.nextReturnCorrelation(flow,f.bars,now);quote=f.quote!=null&&f.quote.fresh(now)?f.quote:null;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;this.flowLinks=flowLinks;this.flowAt=flowAt;}
         public boolean barsFresh(long now){return !bars.isEmpty()&&now-bars.get(bars.size()-1).t-MIN<=120000&&now>=bars.get(bars.size()-1).t+MIN;}
     }
     private final Map<String,Feed> feeds=new LinkedHashMap<>();
-    private final Store store;private final StageMonitor supervisor=new StageMonitor();private final Map<String,Map<String,Double>> flowGraph=new HashMap<>();private long flowAt=0,flowArchived=0;
+    private final Store store;private final StageMonitor supervisor=new StageMonitor();private final Map<String,Map<String,Double>> flowGraph=new HashMap<>();private long flowAt=0,flowArchived=0,feedEpoch=0;
     private final ScheduledExecutorService compute=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Structure.Result> structures=new HashMap<>();
     private final Map<String,Forecast.Result> forecasts=new HashMap<>();
@@ -44,7 +44,8 @@ public final class Engine implements AutoCloseable {
     public synchronized String discovery(){return discovery;}
     public synchronized String computeError(){return computeError;}
     public synchronized void connection(String category,String reason){
-        for(Feed f:feeds.values())if(f.market.category.equals(category)){f.quote=null;f.forming=null;f.book.reset();f.profile.reset();f.flow.reset(System.currentTimeMillis());f.liquidations.reset();f.mark=f.index=f.funding=f.oi=Double.NaN;f.derivTime=0;f.error=reason;f.ack=reason;f.liqAck=reason;}changed();
+        if(closed)return;feedEpoch++;flowGraph.clear();flowAt=0;
+        for(Feed f:feeds.values())if(f.market.category.equals(category)){f.quote=null;f.forming=null;f.book.reset();f.profile.reset();f.flow.reset(System.currentTimeMillis());f.chartSeries.reset();f.liquidations.reset();f.mark=f.index=f.funding=f.oi=Double.NaN;f.derivTime=0;f.error=reason;f.ack=reason;f.liqAck=reason;}changed();
     }
     public synchronized void ack(String id,String state){Feed f=feeds.get(id);if(f!=null){f.ack=state;changed();}}
     public synchronized void error(String id,String state){Feed f=feeds.get(id);if(f!=null){f.error=state;changed();}}
@@ -54,7 +55,7 @@ public final class Engine implements AutoCloseable {
         try{Quote q=f.book.apply(snapshot,u,event,now,b,a);if(q!=null){f.quote=q;f.error=q.fresh(now)?"":"Устаревшая котировка";}}catch(IllegalArgumentException e){f.quote=null;f.error="Некорректный стакан: "+e.getMessage();}
         changed();
     }
-    public synchronized void trades(String id,long t,double price,double size,boolean buy,String tradeId,boolean block,long now){Feed f=feeds.get(id);if(!closed&&f!=null&&f.flow.add(t,price,size,buy,tradeId,block,now)&&!block)f.profile.add(t,price,size,buy,tradeId,now);changed();}
+    public synchronized void trades(String id,long t,double price,double size,boolean buy,String tradeId,boolean block,long now){Feed f=feeds.get(id);if(!closed&&f!=null&&f.flow.add(t,price,size,buy,tradeId,block,now)&&!block){f.profile.add(t,price,size,buy,tradeId,now);f.chartSeries.trade(t,price,now);}changed();}
     public synchronized void liquidation(String id,long t,String side,double size,double price,long now){Feed f=feeds.get(id);if(!closed&&f!=null&&f.market.category.equals("linear"))f.liquidations.add(t,side,size,price,now);}
     public synchronized void liquidationReady(String id,long now){Feed f=feeds.get(id);if(!closed&&f!=null){f.liquidations.ready(now);f.liqAck="Подписка подтверждена";}}
     public synchronized void liquidationError(String id,String error){Feed f=feeds.get(id);if(!closed&&f!=null){f.liquidations.reset();f.liqAck=error;}}
@@ -76,28 +77,30 @@ public final class Engine implements AutoCloseable {
         store.write(f.market.id,added);
         for(Bar b:added)f.bars.put(b.t,b);while(f.bars.size()>CAP)f.bars.pollFirstEntry();revision++;
     }
-    public synchronized View view(String id,long now){
+    public synchronized Market.Quote quote(String id,long now){Feed f=feeds.get(id);return f!=null&&f.quote!=null&&f.quote.fresh(now)?f.quote:null;}
+    public synchronized View view(String id,long now){return view(id,now,60);}
+    public synchronized View view(String id,long now,int interval){
         Feed f=feeds.get(id);if(closed||f==null)return null;Forecast.Result fc=forecasts.get(id);
         if(fc!=null&&fc.available()&&(!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||f.quote==null||!f.quote.fresh(now)||f.bars.isEmpty()||now-f.bars.lastKey()-MIN>120000))fc=fc.withheld("NOT_CURRENT_OR_NOT_JOURNALED");
-        return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id),frames.getOrDefault(id,Collections.emptyList()),retests.get(id),flowGraph.getOrDefault(id,Collections.emptyMap()),flowAt);
+        return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id),frames.getOrDefault(id,Collections.emptyList()),retests.get(id),flowGraph.getOrDefault(id,Collections.emptyMap()),flowAt,interval);
     }
     public synchronized String overview(long now){
         int q=0,b=0;for(Feed f:feeds.values()){if(f.quote!=null&&f.quote.fresh(now))q++;if(!f.bars.isEmpty()&&now-f.bars.lastKey()-MIN<=120000&&now>=f.bars.lastKey()+MIN)b++;}
-        return "Свежие котировки "+q+"/"+feeds.size()+" · закрытые свечи "+b+"/"+feeds.size()+"\nCFD XAUUSD.s: не подключён (Android)\n"+discovery+"\nЦиклы расчёта "+computeCount+" · последний "+computeMs+" мс"+(computeError.isEmpty()?"":"\nВычисления: "+computeError);
+        return "Свежие котировки "+q+"/"+feeds.size()+" · закрытые свечи "+b+"/"+feeds.size()+"\n"+discovery+"\nЦиклы расчёта "+computeCount+" · последний "+computeMs+" мс"+(computeError.isEmpty()?"":"\nВычисления: "+computeError);
     }
     public synchronized String diagnostics(long now){
         StringBuilder s=new StringBuilder(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(f.quote==null?"—":now-f.quote.event);}
         return s.append("\nВычислительные задачи:").append(supervisor.report()).toString();
     }
     private void computeFlow(){
-        final long now=System.currentTimeMillis();Map<String,List<OrderFlow.Sample>> data=new LinkedHashMap<>();
-        synchronized(this){if(closed||now/MIN==flowAt/MIN)return;for(Feed f:feeds.values())data.put(f.market.id,f.flow.settled(now,f.bars));}
+        final long now=System.currentTimeMillis();final long epoch;Map<String,List<OrderFlow.Sample>> data=new LinkedHashMap<>();
+        synchronized(this){if(closed||now/MIN==flowAt/MIN)return;epoch=feedEpoch;for(Feed f:feeds.values())data.put(f.market.id,f.flow.settled(now,f.bars));}
         List<String> keys=new ArrayList<>(data.keySet());Map<String,Map<String,Double>> graph=new HashMap<>();for(String key:keys)graph.put(key,new LinkedHashMap<>());
         for(int i=0;i<keys.size();i++)for(int j=i+1;j<keys.size();j++){
             String a=keys.get(i),b=keys.get(j);Double r=supervisor.run("cross-flow",()->OrderFlow.settledCorrelation(data.get(a),data.get(b)));
             if(r!=null&&Double.isFinite(r)){graph.get(a).put(b,r);graph.get(b).put(a,r);}
         }
-        synchronized(this){if(closed)return;flowArchived+=store.writeFlow(data,System.currentTimeMillis());flowGraph.clear();for(String k:keys)flowGraph.put(k,Collections.unmodifiableMap(graph.get(k)));flowAt=now;}changed();
+        synchronized(this){if(closed||epoch!=feedEpoch)return;flowArchived+=store.writeFlow(data,System.currentTimeMillis());flowGraph.clear();for(String k:keys)flowGraph.put(k,Collections.unmodifiableMap(graph.get(k)));flowAt=now;}changed();
     }
     private void calculate(){
         final Map<String,Market> ms=new LinkedHashMap<>();final Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();final long rev;

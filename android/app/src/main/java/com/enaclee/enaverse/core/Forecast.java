@@ -9,6 +9,7 @@ public final class Forecast {
         public final String state;public final int train,test,matched;public final long origin;public final double mae,zeroMae,baseMae,up,down,touchSupport,touchResistance;public final double[] median,low,high;
         Result(String s,int tr,int te,int m,long o,double e,double z,double b,double up,double down,double ts,double trr,double[] med,double[] lo,double[] hi){state=s;train=tr;test=te;matched=m;origin=o;mae=e;zeroMae=z;baseMae=b;this.up=up;this.down=down;touchSupport=ts;touchResistance=trr;median=med;low=lo;high=hi;}
         public boolean available(){return median!=null;}
+        public Result withheld(String reason){return new Result(reason,train,test,matched,origin,mae,zeroMae,baseMae,Double.NaN,Double.NaN,Double.NaN,Double.NaN,null,null,null);}
     }
     private static Result none(String s,int tr,int te,int m,double e,double z,double b){return new Result(s,tr,te,m,0,e,z,b,Double.NaN,Double.NaN,Double.NaN,Double.NaN,null,null,null);}
     private static double quantile(double[] a,double q){Arrays.sort(a);double i=q*(a.length-1);int l=(int)i;return a[l]+(a[Math.min(l+1,a.length-1)]-a[l])*(i-l);}

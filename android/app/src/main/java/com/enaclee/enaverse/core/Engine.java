@@ -13,8 +13,8 @@ public final class Engine implements AutoCloseable {
         Feed(Market m,NavigableMap<Long,Bar> b){market=m;bars=b;}
     }
     public static final class View {
-        public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,Double> cross;public final String score;
-        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,Double> cross,String score){market=f.market;quote=f.quote!=null&&f.quote.fresh(now)?f.quote:null;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;}
+        public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;
+        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls){market=f.market;quote=f.quote!=null&&f.quote.fresh(now)?f.quote:null;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;mark=f.mark;index=f.index;funding=f.funding;oi=f.oi;derivTime=f.derivTime;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;}
         public boolean barsFresh(long now){return !bars.isEmpty()&&now-bars.get(bars.size()-1).t-MIN<=120000&&now>=bars.get(bars.size()-1).t+MIN;}
     }
     private final Map<String,Feed> feeds=new LinkedHashMap<>();
@@ -22,7 +22,8 @@ public final class Engine implements AutoCloseable {
     private final ScheduledExecutorService compute=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Structure.Result> structures=new HashMap<>();
     private final Map<String,Forecast.Result> forecasts=new HashMap<>();
-    private final Map<String,Map<String,Double>> correlations=new HashMap<>();
+    private final Map<String,Map<String,CrossMarket.Edge>> correlations=new HashMap<>();
+    private final Map<String,LevelStudy> studies=new HashMap<>();
     private final Map<String,String> scores=new HashMap<>();
     private final Map<String,Long> published=new HashMap<>();
     private final Paper paper;
@@ -72,8 +73,8 @@ public final class Engine implements AutoCloseable {
     }
     public synchronized View view(String id,long now){
         Feed f=feeds.get(id);if(f==null)return null;Forecast.Result fc=forecasts.get(id);
-        if(fc!=null&&fc.available()&&(!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||f.quote==null||!f.quote.fresh(now)))fc=null;
-        return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"));
+        if(fc!=null&&fc.available()&&(!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||f.quote==null||!f.quote.fresh(now)))fc=fc.withheld("NOT_CURRENT_OR_NOT_JOURNALED");
+        return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id));
     }
     public synchronized String overview(long now){
         int q=0,b=0;for(Feed f:feeds.values()){if(f.quote!=null&&f.quote.fresh(now))q++;if(!f.bars.isEmpty()&&now-f.bars.lastKey()-MIN<=120000&&now>=f.bars.lastKey()+MIN)b++;}
@@ -86,21 +87,32 @@ public final class Engine implements AutoCloseable {
     private void calculate(){
         final Map<String,Market> ms=new LinkedHashMap<>();final Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();final long rev;
         synchronized(this){if(closed||computed==revision)return;rev=revision;for(Feed f:feeds.values()){ms.put(f.market.id,f.market);hist.put(f.market.id,new TreeMap<>(f.bars));}}
-        long now=System.currentTimeMillis();Map<String,Structure.Result> ss=new HashMap<>();Map<String,Forecast.Result> ff=new HashMap<>();Map<String,Map<String,Double>> cc=new HashMap<>();
-        for(Market m:ms.values()){
-            NavigableMap<Long,Bar> h=hist.get(m.id);Structure.Result s=Structure.analyze(Structure.tail(h,600));if(s!=null)ss.put(m.id,s);
-            if(!m.target||h.isEmpty())continue;
-            Map<String,Double> edges=new LinkedHashMap<>();for(Market other:ms.values()){if(m.id.equals(other.id))continue;double r=CrossMarket.correlation(h,hist.get(other.id),h.lastKey(),0);if(Double.isFinite(r))edges.put(other.id,r);}
-            cc.put(m.id,Collections.unmodifiableMap(edges));ff.put(m.id,Forecast.compute(ms,hist,m,now,s));
+        long now=System.currentTimeMillis();Map<String,Structure.Result> ss=new HashMap<>();Map<String,Forecast.Result> ff=new HashMap<>();Map<String,Map<String,CrossMarket.Edge>> cc=new HashMap<>();Map<String,LevelStudy> ls=new HashMap<>();
+        List<Market> list=new ArrayList<>(ms.values());
+        for(Market m:list){
+            NavigableMap<Long,Bar> h=hist.get(m.id);List<Bar> tail=Structure.tail(h,600);Structure.Result s=Structure.analyze(tail);if(s!=null)ss.put(m.id,s);
+            ls.put(m.id,LevelStudy.compute(Structure.tail(h,4500)));cc.put(m.id,new LinkedHashMap<>());
+            if(m.target&&!h.isEmpty())ff.put(m.id,Forecast.compute(ms,hist,m,now,s));
+        }
+        // Each unordered edge computed once; both views receive the same estimate with opposite lag orientation.
+        for(int i=0;i<list.size();i++)for(int j=i+1;j<list.size();j++){
+            Market m=list.get(i),n=list.get(j);NavigableMap<Long,Bar> a=hist.get(m.id),b=hist.get(n.id);if(a.isEmpty()||b.isEmpty())continue;
+            long end=Math.min(a.lastKey(),b.lastKey());if(now-end-MIN>120000)continue;
+            CrossMarket.Edge edge=CrossMarket.edge(a,b,end);if(edge!=null){cc.get(m.id).put(n.id,edge);cc.get(n.id).put(m.id,edge.reverse());}
         }
         synchronized(this){
-            if(closed)return;structures.clear();structures.putAll(ss);forecasts.clear();forecasts.putAll(ff);correlations.clear();correlations.putAll(cc);computed=rev;computeError="";
+            if(closed)return;structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);computed=rev;computeError="";
             for(Map.Entry<String,Forecast.Result> x:ff.entrySet()){
-                Feed f=feeds.get(x.getKey());Forecast.Result r=x.getValue();long at=System.currentTimeMillis();
-                // Do not publish a prospective observation unless it was recorded before its outcome.
-                if(r.available()&&f!=null&&f.quote!=null&&f.quote.fresh(at)&&!f.bars.isEmpty()&&f.bars.lastKey()+MIN==r.origin&&store.forecast(x.getKey(),r,at)){published.put(x.getKey(),r.origin);paper.signal(x.getKey(),r,f.quote,at);}
-                else if(r.available())forecasts.remove(x.getKey()); // no replacement of immutable logged curve
-                scores.put(x.getKey(),store.score(x.getKey()));
+                String id=x.getKey();Feed f=feeds.get(id);Forecast.Result r=x.getValue();long at=System.currentTimeMillis();
+                Forecast.Result old=forecasts.get(id);
+                // Keep the original curve immutable until its horizon expires; never replace it with a revised calculation.
+                if(old!=null&&old.available()&&Objects.equals(published.get(id),old.origin)&&at<old.origin+Forecast.H*MIN){scores.put(id,store.score(id));continue;}
+                if(r.available()){
+                    if(f!=null&&f.quote!=null&&f.quote.fresh(at)&&!f.bars.isEmpty()&&f.bars.lastKey()+MIN==r.origin&&store.forecast(id,r,at)){
+                        published.put(id,r.origin);forecasts.put(id,r);paper.signal(id,r,f.quote,at);
+                    }else forecasts.put(id,r.withheld("WAITING_FOR_PROSPECTIVE_JOURNAL"));
+                }else forecasts.put(id,r);
+                scores.put(id,store.score(id));
             }
         }changed();
     }

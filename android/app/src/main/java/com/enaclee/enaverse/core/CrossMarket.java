@@ -15,6 +15,17 @@ public final class CrossMarket {
         double den=Math.sqrt(Math.max(0,(n*sxx-sx*sx)*(n*syy-sy*sy)));
         return n>=40&&den>0?Math.max(-1,Math.min(1,(n*sxy-sx*sy)/den)):Double.NaN;
     }
+    public static final class Edge {
+        public final double zero,best;public final int lag;
+        Edge(double z,double b,int l){zero=z;best=b;lag=l;}
+        public Edge reverse(){return new Edge(zero,best,-lag);}
+    }
+    public static Edge edge(NavigableMap<Long,Bar> a,NavigableMap<Long,Bar> b,long end){
+        double zero=correlation(a,b,end,0);if(!Double.isFinite(zero))return null;
+        double best=zero;int lag=0;
+        for(int k=-3;k<=3;k++){if(k==0)continue;double r=correlation(a,b,end,k);if(Double.isFinite(r)&&Math.abs(r)>Math.abs(best)+1e-10){best=r;lag=k;}}
+        return new Edge(zero,best,lag);
+    }
     public static double breadth(Map<String,Market> markets,Map<String,NavigableMap<Long,Bar>> history,String exclude,long t){
         int n=0,sign=0;for(Market m:markets.values())if(m.target&&!m.id.equals(exclude)){double r=ret(history.get(m.id),t,3);if(Double.isFinite(r)){n++;sign+=Double.compare(r,0);}}
         return n>=4?sign/(double)n:Double.NaN;

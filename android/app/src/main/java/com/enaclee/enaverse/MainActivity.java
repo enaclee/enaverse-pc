@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import com.enaclee.enaverse.core.*;
 import com.enaclee.enaverse.data.BybitFeed;
 import com.enaclee.enaverse.ui.MarketChart;
+import static com.enaclee.enaverse.core.Market.*;
 
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
@@ -19,7 +20,7 @@ public final class MainActivity extends Activity {
     private volatile Session session;private volatile int generation=0;private volatile boolean visible=false;
     private boolean dark=true,wanted=true;private String selected="linear:BTCUSDT",sourceKey="";
     private LinearLayout root,assetRow,sourceRow;private TextView status,price,details,cross,paper,diag;private Button run,paperButton,theme;private MarketChart chart;
-    private static final class Session{final Engine engine;final BybitFeed feed;Session(Engine e,BybitFeed f){engine=e;feed=f;}void close(){feed.close();engine.close();}}
+    private static final class Session{final Engine engine;final BybitFeed feed;final AtomicBoolean closed=new AtomicBoolean();Session(Engine e,BybitFeed f){engine=e;feed=f;}void close(){if(closed.compareAndSet(false,true)){feed.close();engine.close();}}}
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);build();}
     @Override protected void onStart(){super.onStart();visible=true;getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(wanted)startSession();ui.post(tick);}
@@ -93,6 +94,7 @@ public final class MainActivity extends Activity {
             if(v.structure!=null&&v.barsFresh(now)){Structure.Result x=v.structure;d.append("\nПоддержка ").append(f(x.support)).append(" · сопротивление ").append(f(x.resistance)).append("\n30m high/low ").append(f(x.previousHigh)).append(" / ").append(f(x.previousLow)).append("\nСтруктура: ").append(x.state).append("\nВолатильность M1 ").append(f(x.volatility)).append(" bps · Δ5m ").append(f(x.move5)).append(" bps\nATR30 ").append(f(x.atr)).append(" · объём ×").append(f(x.relativeVolume)).append(" · наклон ").append(f(x.trendSlope));}
             if(v.profile!=null){VolumeProfile.Result x=v.profile;d.append("\nVolume Profile ").append(x.partial?"частичный":"60 мин").append(" · ").append(x.count).append(" сделок\nPOC ").append(f(x.poc)).append(" · VAL ").append(f(x.val)).append(" · VAH ").append(f(x.vah)).append("\nOrder Flow ").append(pc(x.flow));}
             Forecast.Result fc=v.forecast;
+            if(v.levelStudy!=null)d.append("\nРеакции исторических уровней (M1): ").append(v.levelStudy.summary());
             d.append("\n\nПРОГНОЗ · 5 минут (исследование)");
             if(fc==null)d.append("\nНет модели для выбранного источника");
             else{d.append("\n").append(fc.state).append(" · train ").append(fc.train).append(" / test ").append(fc.test).append(" / matched ").append(fc.matched);
@@ -102,9 +104,9 @@ public final class MainActivity extends Activity {
             }
             d.append("\nЖурнал: ").append(v.score).append("\nЧастоты не откалиброваны. Не торговый сигнал.");
             details.setText(d);
-            List<Map.Entry<String,Double>> pairs=new ArrayList<>(v.cross.entrySet());pairs.sort((a,b)->Double.compare(Math.abs(b.getValue()),Math.abs(a.getValue())));
-            StringBuilder edges=new StringBuilder();for(Map.Entry<String,Double> x:pairs)edges.append(x.getKey()).append("   r=").append(String.format(Locale.US,"%+.3f",x.getValue())).append("\n");
-            cross.setText(edges.length()==0?"Недостаточно синхронных доходностей":edges.toString()+"Корреляция не доказывает причинность.");
+            List<Map.Entry<String,CrossMarket.Edge>> pairs=new ArrayList<>(v.cross.entrySet());pairs.sort((a,b)->Double.compare(Math.abs(b.getValue().zero),Math.abs(a.getValue().zero)));
+            StringBuilder edges=new StringBuilder();for(Map.Entry<String,CrossMarket.Edge> x:pairs){CrossMarket.Edge z=x.getValue();edges.append(x.getKey()).append("   r=").append(String.format(Locale.US,"%+.3f",z.zero)).append(" · lag ").append(z.lag).append("m / r=").append(f(z.best)).append("\n");}
+            cross.setText(edges.length()==0?"Недостаточно синхронных доходностей":edges.toString()+"Lag > 0: выбранный источник раньше; lag < 0: другой раньше. Максимум по 7 лагам — описательный поиск, не доказательство прогноза.");
             paperButton.setText(e.paperEnabled()?"Остановить новые Paper-сделки":"Включить виртуальные сделки");paper.setText(e.paperStatus());diag.setText(e.diagnostics(now));
         }catch(Exception ex){status.setText("Ошибка чтения состояния: "+ex.getClass().getSimpleName()+": "+ex.getMessage());chart.update(null,dark);}
     }

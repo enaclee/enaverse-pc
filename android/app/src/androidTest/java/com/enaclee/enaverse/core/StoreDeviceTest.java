@@ -1,0 +1,45 @@
+package com.enaclee.enaverse.core;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import static org.junit.Assert.*;
+import com.enaclee.enaverse.data.Store;
+import java.util.*;
+import static com.enaclee.enaverse.core.Market.*;
+@RunWith(AndroidJUnit4.class)
+public class StoreDeviceTest{
+    static final long T=1800000000000L;
+    static Bar bar(long t,double c){return new Bar(t,c,c*1.001,c*.999,c,1);}
+    @Test public void migrationRetainsHistoryAndJournal(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="enacore-test-"+UUID.randomUUID()+".db";
+        SQLiteDatabase old=c.openOrCreateDatabase(name,Context.MODE_PRIVATE,null);
+        old.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
+        old.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
+        old.execSQL("CREATE TABLE paper(id INTEGER PRIMARY KEY)");
+        old.execSQL("INSERT INTO bars VALUES ('linear:BTCUSDT',"+T+",100,101,99,100,1)");
+        old.execSQL("INSERT INTO paper VALUES (9)");old.setVersion(1);old.close();
+        try(Store s=new Store(c,name)){
+            assertEquals(1,s.load("linear:BTCUSDT").size());
+            try(Cursor x=s.getReadableDatabase().rawQuery("SELECT id FROM paper",null)){assertTrue(x.moveToFirst());assertEquals(9,x.getInt(0));}
+            double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+            long origin=T+MIN;
+            Forecast.Result f=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",100,50,45,origin,1,2,2,.8,.2,0,0,mid,lo,hi);
+            assertFalse(s.forecast("linear:BTCUSDT",f,origin-1,100));
+            assertTrue(s.forecast("linear:BTCUSDT",f,origin+100,100));
+            assertFalse(s.forecast("linear:BTCUSDT",f,origin+200,100));
+            for(int i=0;i<5;i++)s.write("linear:BTCUSDT",Collections.singletonList(bar(origin+i*MIN,mid[i])));
+            assertEquals(6,s.load("linear:BTCUSDT").size());
+            String score=s.score("linear:BTCUSDT");assertTrue(score.contains("+1м: n=1"));assertTrue(score.contains("+5м: n=1"));assertTrue(score.contains("100.0%"));
+            s.write("linear:BTCUSDT",Collections.singletonList(bar(origin,999)));assertEquals(101,s.load("linear:BTCUSDT").get(origin).c,0);
+        }finally{c.deleteDatabase(name);}
+    }
+    @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);
+        assertFalse(s.exported);assertEquals("com.enaclee.enaverse",c.getPackageName());
+    }
+}

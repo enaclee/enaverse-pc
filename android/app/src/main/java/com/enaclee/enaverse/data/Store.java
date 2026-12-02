@@ -9,7 +9,8 @@ import org.json.JSONArray;
 import com.enaclee.enaverse.core.Market;
 import com.enaclee.enaverse.core.Forecast;
 public final class Store extends SQLiteOpenHelper {
-    public Store(Context c){super(c,"enacore7.db",null,2);setWriteAheadLoggingEnabled(true);}
+    public Store(Context c){this(c,"enacore7.db");}
+    public Store(Context c,String name){super(c,name,null,2);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
@@ -29,11 +30,10 @@ public final class Store extends SQLiteOpenHelper {
     public synchronized void write(String id,Collection<Market.Bar> bars){
         if(bars.isEmpty())return;SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{for(Market.Bar b:bars){ContentValues v=new ContentValues();v.put("m",id);v.put("t",b.t);v.put("o",b.o);v.put("h",b.h);v.put("l",b.l);v.put("c",b.c);v.put("v",b.v);d.insertWithOnConflict("bars",null,v,SQLiteDatabase.CONFLICT_IGNORE);
-                ContentValues actual=new ContentValues();actual.put("actual",b.c);actual.put("actual_at",b.t+Market.MIN);
-                d.update("forecasts",actual,"m=? AND origin=? AND actual IS NULL AND created < ?",new String[]{id,Long.toString(b.t-4*Market.MIN),Long.toString(b.t+Market.MIN)});
-                ContentValues point=new ContentValues();point.put("actual",b.c);
-                for(int h=1;h<=Forecast.H;h++)d.update("forecast_points",point,"m=? AND origin=? AND h=? AND actual IS NULL",new String[]{id,Long.toString(b.t-(h-1)*Market.MIN),Integer.toString(h)});
             }
+            // Resolve only outstanding prospective observations, once per batch, against immutable closed bars.
+            d.execSQL("UPDATE forecasts SET actual=(SELECT b.c FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000),actual_at=origin+300000 WHERE m=? AND actual IS NULL AND created<origin+300000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000)",new Object[]{id});
+            d.execSQL("UPDATE forecast_points SET actual=(SELECT b.c FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000) WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000)",new Object[]{id});
             // Only memory window is capped at 4500; local closed history is retained for later research.
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}

@@ -9,7 +9,7 @@ public final class Engine implements AutoCloseable {
     private static final int CAP=4500;
     private static class Feed{
         final Market market;final Book book=new Book();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
-        Quote quote;Bar forming;String error="Ожидание данных",rest="Ожидание REST",ack="Ожидание подписки";double mark=Double.NaN,index=Double.NaN,funding=Double.NaN,oi=Double.NaN;long derivTime=0;
+        Quote quote;Bar forming;String error="Ожидание данных",rest="Ожидание REST",ack="Ожидание подписки",liqAck="Ожидание liquidation";double mark=Double.NaN,index=Double.NaN,funding=Double.NaN,oi=Double.NaN;long derivTime=0;
         Feed(Market m,NavigableMap<Long,Bar> b){market=m;bars=b;}
     }
     public static final class View {
@@ -43,7 +43,7 @@ public final class Engine implements AutoCloseable {
     public synchronized String discovery(){return discovery;}
     public synchronized String computeError(){return computeError;}
     public synchronized void connection(String category,String reason){
-        for(Feed f:feeds.values())if(f.market.category.equals(category)){f.quote=null;f.forming=null;f.book.reset();f.profile.reset();f.liquidations.reset();f.mark=f.index=f.funding=f.oi=Double.NaN;f.derivTime=0;f.error=reason;f.ack=reason;}changed();
+        for(Feed f:feeds.values())if(f.market.category.equals(category)){f.quote=null;f.forming=null;f.book.reset();f.profile.reset();f.liquidations.reset();f.mark=f.index=f.funding=f.oi=Double.NaN;f.derivTime=0;f.error=reason;f.ack=reason;f.liqAck=reason;}changed();
     }
     public synchronized void ack(String id,String state){Feed f=feeds.get(id);if(f!=null){f.ack=state;changed();}}
     public synchronized void error(String id,String state){Feed f=feeds.get(id);if(f!=null){f.error=state;changed();}}
@@ -55,7 +55,8 @@ public final class Engine implements AutoCloseable {
     }
     public synchronized void trades(String id,long t,double price,double size,boolean buy,String tradeId,long now){Feed f=feeds.get(id);if(!closed&&f!=null)f.profile.add(t,price,size,buy,tradeId,now);}
     public synchronized void liquidation(String id,long t,String side,double size,double price,long now){Feed f=feeds.get(id);if(!closed&&f!=null&&f.market.category.equals("linear"))f.liquidations.add(t,side,size,price,now);}
-    public synchronized void liquidationReady(String id,long now){Feed f=feeds.get(id);if(!closed&&f!=null)f.liquidations.ready(now);}
+    public synchronized void liquidationReady(String id,long now){Feed f=feeds.get(id);if(!closed&&f!=null){f.liquidations.ready(now);f.liqAck="Подписка подтверждена";}}
+    public synchronized void liquidationError(String id,String error){Feed f=feeds.get(id);if(!closed&&f!=null){f.liquidations.reset();f.liqAck=error;}}
     public synchronized int contiguousCount(String id){Feed f=feeds.get(id);return f==null?0:Structure.tail(f.bars,CAP).size();}
     public synchronized void ticker(String id,long t,Double mark,Double index,Double funding,Double oi){
         Feed f=feeds.get(id);if(closed||f==null||t<f.derivTime)return;
@@ -84,7 +85,7 @@ public final class Engine implements AutoCloseable {
         return "Свежие котировки "+q+"/"+feeds.size()+" · закрытые свечи "+b+"/"+feeds.size()+"\nCFD XAUUSD.s: не подключён (Android)\n"+discovery+"\nЦиклы расчёта "+computeCount+" · последний "+computeMs+" мс"+(computeError.isEmpty()?"":"\nВычисления: "+computeError);
     }
     public synchronized String diagnostics(long now){
-        StringBuilder s=new StringBuilder(overview(now));for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(f.quote==null?"—":now-f.quote.event);}
+        StringBuilder s=new StringBuilder(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(f.quote==null?"—":now-f.quote.event);}
         return s.toString();
     }
     private void calculate(){

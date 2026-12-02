@@ -48,7 +48,7 @@ public final class BybitFeed implements AutoCloseable {
     private static double[][] levels(JSONArray a)throws JSONException{double[][] out=new double[a.length()][2];for(int i=0;i<a.length();i++){JSONArray r=a.getJSONArray(i);out[i][0]=Double.parseDouble(r.getString(0));out[i][1]=Double.parseDouble(r.getString(1));}return out;}
     private void message(String category,JSONObject j,long now)throws JSONException{
         String topic=j.optString("topic","");
-        if(topic.isEmpty()){if("subscribe".equals(j.optString("op"))){String id=j.optString("req_id");if(id.startsWith("liq:")){if(j.optBoolean("success"))core.liquidationReady(id.substring(4),now);else core.error(id.substring(4),"Отказ liquidation: "+j.optString("ret_msg"));}else core.ack(id,j.optBoolean("success")?"Подписка подтверждена":"Отказ WS: "+j.optString("ret_msg"));}return;}
+        if(topic.isEmpty()){if("subscribe".equals(j.optString("op"))){String id=j.optString("req_id");if(id.startsWith("liq:")){if(j.optBoolean("success"))core.liquidationReady(id.substring(4),now);else core.liquidationError(id.substring(4),"Отказ liquidation: "+j.optString("ret_msg"));}else core.ack(id,j.optBoolean("success")?"Подписка подтверждена":"Отказ WS: "+j.optString("ret_msg"));}return;}
         String symbol=topic.substring(topic.lastIndexOf('.')+1),id=category+":"+symbol;
         try{
             if(topic.startsWith("orderbook.50.")){

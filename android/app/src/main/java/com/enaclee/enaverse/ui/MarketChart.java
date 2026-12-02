@@ -115,7 +115,7 @@ public final class MarketChart extends View{
         c.restore();
         java.text.SimpleDateFormat time=new java.text.SimpleDateFormat(interval<60?"HH:mm:ss":"HH:mm",Locale.US);
         for(int i=0;i<4;i++){long t=first+(end-first)*i/3;float xx=x.apply(t);String label=time.format(new Date(t));text(c,label,Math.max(left,Math.min(right-38*density,xx-12*density)),bottom+14*density,10*density,soft());}
-        text(c,label(interval)+" · "+(anchor==Long.MAX_VALUE?(s.quote!=null?"LIVE":"Нет свежей котировки"):"История")+" · "+all.size()+" свечей",left,h-9*density,10*density,soft());
+        text(c,label(interval)+" · "+(anchor==Long.MAX_VALUE?(s.quote==null?"Нет свежей котировки":interval<60&&newest+width<now-5000?"Нет свежих сделок":"LIVE"):"История")+" · "+all.size()+" свечей",left,h-9*density,10*density,soft());
         if(show)text(c,"Прогноз M1 · 5 мин",Math.max(left,right-108*density),h-9*density,9*density,blue);
     }
 }

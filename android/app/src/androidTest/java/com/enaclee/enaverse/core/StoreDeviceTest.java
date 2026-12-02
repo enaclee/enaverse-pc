@@ -47,6 +47,15 @@ public class StoreDeviceTest{
             try(Cursor r=s.getReadableDatabase().rawQuery("SELECT available_at,buy FROM flow_minutes",null)){assertTrue(r.moveToFirst());assertEquals(T+2*MIN,r.getLong(0));assertEquals(200,r.getDouble(1),0);assertFalse(r.moveToNext());}
         }finally{c.deleteDatabase(name);}
     }
+    @Test public void chartViewportStateControls(){
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+            com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(InstrumentationRegistry.getInstrumentation().getTargetContext());
+            chart.restoreViewport(T,100,T-MIN);assertEquals(100,chart.visibleBars());assertFalse(chart.isLive());
+            chart.zoom(2);assertEquals(50,chart.visibleBars());assertEquals(T,chart.anchor());
+            chart.interval(5);assertEquals(5,chart.interval());assertTrue(chart.isLive());assertEquals(-1,chart.selectedMinute());
+            chart.restoreViewport(T,20,T);chart.live();assertTrue(chart.isLive());assertEquals(-1,chart.selectedMinute());
+        });
+    }
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);

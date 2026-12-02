@@ -25,3 +25,5 @@ CI: prior alpha01 run 46928069162 (head 3105d91) failed before app compilation a
 
 ## Alpha04 UI audit
 User screenshot confirmed alpha03 live feeds and history on device, not all candidate sources. Added ChartSeries and viewport-only interval changes; caught and corrected duplicate local variable width in MarketChart. Source-level review of service binding, landscape config changes, selected-market state, history boundaries, chart and card names, no trading execution. Two new core aggregation tests authored (27 total); Android build and device gesture tests not yet verified. Second candles reflect observed trades only, not verified complete historical second data. No claim of live forecast validity. 
+
+Alpha04 final local check: 27/27 JVM assertion methods passed (Java 17, minimal local test harness). ChartSeries and CoreTest Git blob hashes matched remote at d5b19a4. 31 Android files, 19 runtime Java classes. Added fourth Android instrumentation test for programmatic viewport controls (not yet run; no physical gesture verification). Current APK/CI status still pending. 

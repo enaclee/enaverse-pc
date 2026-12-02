@@ -5,6 +5,8 @@ import android.net.Uri;
 import java.io.*;
 import com.enaclee.enaverse.data.Store;
 import com.enaclee.enaverse.data.ResearchBackup;
+import com.enaclee.enaverse.data.AppUpdater;
+import androidx.core.content.FileProvider;
 import android.os.*;
 import android.content.*;
 import android.content.pm.ActivityInfo;
@@ -24,7 +26,7 @@ import static com.enaclee.enaverse.core.Market.*;
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711;
-    private TextView maintenanceStatus;
+    private TextView maintenanceStatus,updateStatus;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
     private final AtomicBoolean pending=new AtomicBoolean();
     private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
     private boolean dark=true,full=false,showDiag=false,showCross=false,showFoot=false,showResearch=false;
@@ -106,6 +108,9 @@ public final class MainActivity extends Activity {
         frames=cardBody("Контекст таймфреймов");
         cross=collapsible("Связи рынков","Ожидание синхронных данных",showCross,()->showCross=!showCross);
         research=collapsible("Проверка расчётов","Нет данных",showResearch,()->showResearch=!showResearch);
+        LinearLayout updates=card("Обновление приложения");
+        updateStatus=text("Установлено: "+AppUpdater.installedName(this),13,true);updates.addView(updateStatus);
+        updateButton=btn("Проверить обновления");updateButton.setOnClickListener(v->checkUpdate());updates.addView(updateButton);
         LinearLayout maintenance=card("История и резервная копия");
         maintenanceStatus=text("Сохраняются свечи, прогнозы, результаты проверки и архив минутных объёмов.",12,true);maintenance.addView(maintenanceStatus);
         Button backup=btn("Сохранить резервную копию");backup.setOnClickListener(v->chooseBackup(false));maintenance.addView(backup);
@@ -114,13 +119,42 @@ public final class MainActivity extends Activity {
         Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?"Анализ остановлен":e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});diagnostics.addView(copy);
         diag=text("",12,true);diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagnostics.addView(diag);diagToggle.setOnClickListener(v->{showDiag=!showDiag;diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagToggle.setText(showDiag?"Свернуть":"Показать технические данные");render();});
     }
+    private void updateMessage(String message){if(!isDestroyed()){set(updateStatus,message);if(updateButton!=null)updateButton.setEnabled(!updating);}}
+    private void checkUpdate(){
+        if(updating)return;updating=true;updateMessage("Проверка GitHub Releases…");
+        new Thread(()->{
+            try{AppUpdater.Release release=AppUpdater.check(getApplicationContext());ui.post(()->{updating=false;if(isDestroyed())return;
+                if(release==null){updateMessage("Нет опубликованной более новой подписанной версии.");return;}
+                updateMessage("Доступна версия "+release.version);
+                new AlertDialog.Builder(this).setTitle("Обновление ENAVERSE").setMessage("Скачать проверяемый APK напрямую? Рекомендуется заранее сохранить резервную копию. Android запросит подтверждение установки.").setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,w)->downloadUpdate(release)).show();
+            });}catch(Exception e){ui.post(()->{updating=false;updateMessage("Не удалось проверить: "+e.getMessage());});}
+        },"enaverse-update-check").start();
+    }
+    private void downloadUpdate(AppUpdater.Release release){
+        if(updating)return;updating=true;updateMessage("Скачивание и проверка подписи APK…");
+        new Thread(()->{try{File apk=AppUpdater.download(getApplicationContext(),release);ui.post(()->{updating=false;if(isDestroyed())return;pendingApk=apk;pendingVersion=release.version;updateMessage("APK проверен. Подтверди установку.");installUpdate();});}
+        catch(Exception e){ui.post(()->{updating=false;updateMessage("Обновление отклонено: "+e.getMessage());});}},"enaverse-update-download").start();
+    }
+    private void installUpdate(){
+        if(pendingApk==null||!pendingApk.isFile())return;
+        if(AnalysisService.maintenance()){updateMessage("Дождись завершения резервного копирования и повтори проверку.");return;}
+        try{
+            AppUpdater.verify(this,pendingApk,pendingVersion);
+            if(!getPackageManager().canRequestPackageInstalls()){
+                new AlertDialog.Builder(this).setTitle("Разрешение установки").setMessage("Разреши ENAVERSE устанавливать обновления. Установка всегда требует твоего подтверждения.").setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(d,w)->startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),712)).show();return;
+            }
+            Uri uri=FileProvider.getUriForFile(this,getPackageName()+".updates",pendingApk);
+            Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(i);
+        }catch(Exception e){updateMessage("Установка недоступна: "+e.getMessage());}
+    }
     private void chooseBackup(boolean restore){
         if(service==null||service.active()||AnalysisService.maintenance()){set(maintenanceStatus,"Сначала останови анализ.");return;}
         Runnable open=()->{Intent i=new Intent(restore?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(restore?"*/*":"application/octet-stream");if(!restore)i.putExtra(Intent.EXTRA_TITLE,"ENACORE-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".ena");startActivityForResult(i,restore?IMPORT_BACKUP:EXPORT_BACKUP);};
         if(restore)new AlertDialog.Builder(this).setTitle("Восстановление истории").setMessage("Только в пустую базу. Существующие исследования не перезаписываются. После восстановления можно запустить анализ.").setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->open.run()).show();else open.run();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP))return;
+        super.onActivityResult(request,result,data);if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP))return;
         Uri uri=data.getData();boolean restore=request==IMPORT_BACKUP;
         // The document picker may pause binding. Schedule once after the service connection resumes.
         ui.post(()->performBackup(uri,restore,0));

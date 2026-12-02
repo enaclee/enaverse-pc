@@ -48,15 +48,15 @@ public final class MarketChart extends View{
             if(Double.isFinite(s.structure.resistance))line(c,left,y.apply(s.structure.resistance),right,y.apply(s.structure.resistance),red,1.4f,true);
         }
         float cw=Math.max(1,Math.min(12*density,(right-left)*MIN/span*.65f));
-        for(Bar b:all){float xx=x.apply(b.t),yo=y.apply(b.o),yc=y.apply(b.c);int col=b.c>=b.o?green:red;line(c,xx,y.apply(b.h),xx,y.apply(b.l),col,Math.max(1,density*.7f),false);p.setColor(col);c.drawRect(xx-cw/2,Math.min(yo,yc),xx+cw/2,Math.max(Math.min(yo,yc)+1,Math.max(yo,yc)),p);}
+        for(Bar b:all){float xx=x.apply(b.t+MIN),yo=y.apply(b.o),yc=y.apply(b.c);int col=b.c>=b.o?green:red;line(c,xx,y.apply(b.h),xx,y.apply(b.l),col,Math.max(1,density*.7f),false);p.setColor(col);c.drawRect(xx-cw/2,Math.min(yo,yc),xx+cw/2,Math.max(Math.min(yo,yc)+1,Math.max(yo,yc)),p);}
         if(s.quote!=null){float yy=y.apply(s.quote.mid());line(c,left,yy,right,yy,soft(),1,true);}
         if(show){
-            float xx=x.apply(f.origin-MIN);double anchor=s.bars.get(s.bars.size()-1).c;
+            float xx=x.apply(f.origin);double anchor=s.bars.get(s.bars.size()-1).c;
             // Last closed bar may be newer than the forecast origin; use the exact origin anchor.
             boolean anchorFound=false;for(Bar b:s.bars)if(b.t==f.origin-MIN){anchor=b.c;anchorFound=true;break;}
             if(anchorFound){
-                Path band=new Path();band.moveTo(xx,y.apply(anchor));for(int i=0;i<Forecast.H;i++)band.lineTo(x.apply(f.origin+i*MIN),y.apply(f.high[i]));for(int i=Forecast.H-1;i>=0;i--)band.lineTo(x.apply(f.origin+i*MIN),y.apply(f.low[i]));band.close();p.setColor(dark?0x30568fdf:0x30568fdf);c.drawPath(band,p);
-                float prevX=xx,prevY=y.apply(anchor);for(int i=0;i<Forecast.H;i++){float nx=x.apply(f.origin+i*MIN),ny=y.apply(f.median[i]);line(c,prevX,prevY,nx,ny,blue,2*density,true);prevX=nx;prevY=ny;}
+                Path band=new Path();band.moveTo(xx,y.apply(anchor));for(int i=0;i<Forecast.H;i++)band.lineTo(x.apply(f.origin+(i+1)*MIN),y.apply(f.high[i]));for(int i=Forecast.H-1;i>=0;i--)band.lineTo(x.apply(f.origin+(i+1)*MIN),y.apply(f.low[i]));band.close();p.setColor(dark?0x30568fdf:0x30568fdf);c.drawPath(band,p);
+                float prevX=xx,prevY=y.apply(anchor);for(int i=0;i<Forecast.H;i++){float nx=x.apply(f.origin+(i+1)*MIN),ny=y.apply(f.median[i]);line(c,prevX,prevY,nx,ny,blue,2*density,true);prevX=nx;prevY=ny;}
             }
         }
         c.restore();text(c,"M1 · "+(s.barsFresh(now)?"закрытые + текущая":"история устарела"),left,h-17*density,10*density,soft());if(show)text(c,"P10–P90 / P50 · 5 мин",Math.max(left,right-118*density),h-17*density,9*density,blue);

@@ -3,7 +3,7 @@ import hashlib,re
 root=Path(__file__).resolve().parents[1]
 src=root/"app/src/main/java/com/enaclee/enaverse"
 files=list(src.rglob("*.java"))
-expected={"MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","LevelStudy","Forecast","Engine","Liquidations","PriceActivity","Store","BybitFeed"}
+expected={"AnalysisService","MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","LevelStudy","Forecast","Engine","Liquidations","PriceActivity","Store","BybitFeed"}
 assert expected=={p.stem for p in files}, "inventory mismatch"
 for p in sorted(files):
     s=p.read_text()
@@ -17,6 +17,8 @@ manifest=(root/"app/src/main/AndroidManifest.xml").read_text()
 assert 'usesCleartextTraffic="false"' in manifest
 assert 'android.permission.INTERNET' in manifest
 assert "android.permission.SYSTEM_ALERT_WINDOW" not in manifest
+assert 'android:foregroundServiceType="dataSync"' in manifest
+assert 'android:exported="false"' in manifest
 assert "com.enaclee.enaverse" in (root/"app/build.gradle").read_text()
 assert "publicTrade." in (src/"data/BybitFeed.java").read_text()
 assert "kline.1." in (src/"data/BybitFeed.java").read_text()

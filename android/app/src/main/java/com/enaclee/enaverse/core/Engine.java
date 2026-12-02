@@ -76,7 +76,7 @@ public final class Engine implements AutoCloseable {
     }
     public synchronized View view(String id,long now){
         Feed f=feeds.get(id);if(f==null)return null;Forecast.Result fc=forecasts.get(id);
-        if(fc!=null&&fc.available()&&(!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||f.quote==null||!f.quote.fresh(now)))fc=fc.withheld("NOT_CURRENT_OR_NOT_JOURNALED");
+        if(fc!=null&&fc.available()&&(!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||f.quote==null||!f.quote.fresh(now)||f.bars.isEmpty()||now-f.bars.lastKey()-MIN>120000))fc=fc.withheld("NOT_CURRENT_OR_NOT_JOURNALED");
         return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id));
     }
     public synchronized String overview(long now){
@@ -111,9 +111,9 @@ public final class Engine implements AutoCloseable {
                 // Keep the original curve immutable until its horizon expires; never replace it with a revised calculation.
                 if(old!=null&&old.available()&&Objects.equals(published.get(id),old.origin)&&at<old.origin+Forecast.H*MIN){scores.put(id,store.score(id));continue;}
                 if(r.available()){
-                    if(f!=null&&f.quote!=null&&f.quote.fresh(at)&&!f.bars.isEmpty()&&f.bars.lastKey()+MIN==r.origin&&store.forecast(id,r,at)){
+                    if(f!=null&&f.quote!=null&&f.quote.fresh(at)&&!f.bars.isEmpty()&&f.bars.lastKey()+MIN==r.origin&&store.forecast(id,r,at,f.bars.lastEntry().getValue().c)){
                         published.put(id,r.origin);forecasts.put(id,r);
-                    }else forecasts.put(id,r.withheld("WAITING_FOR_PROSPECTIVE_JOURNAL"));
+                    }else {forecasts.put(id,r.withheld("WAITING_FOR_PROSPECTIVE_JOURNAL"));if(at>=r.origin&&at-r.origin<25000)computed=-1;}
                 }else forecasts.put(id,r);
                 scores.put(id,store.score(id));
             }

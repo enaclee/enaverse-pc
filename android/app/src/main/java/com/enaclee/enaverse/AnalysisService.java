@@ -1,0 +1,54 @@
+package com.enaclee.enaverse;
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import com.enaclee.enaverse.core.Engine;
+import com.enaclee.enaverse.data.BybitFeed;
+import java.util.concurrent.*;
+/** User-started foreground market analysis. No automatic reboot/restart, no wake-lock. */
+public final class AnalysisService extends Service {
+    private static final String CHANNEL="enacore_analysis";
+    public static final String STOP="com.enaclee.enaverse.STOP_ANALYSIS";
+    // Serialize teardown/start across service instances to avoid duplicate sockets and DB writers.
+    private static final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final LocalBinder binder=new LocalBinder();
+    private volatile Engine engine;private volatile BybitFeed feed;
+    private volatile boolean active=false, destroyed=false;
+    private volatile String status="Остановлено";
+    private int generation=0;
+    public final class LocalBinder extends Binder { public AnalysisService service(){return AnalysisService.this;} }
+    public Engine engine(){return engine;}
+    public String status(){return status;}
+    public boolean active(){return active;}
+    @Override public IBinder onBind(Intent intent){return binder;}
+    private Notification notification(){
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"ENACORE: анализ рынка",NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,AnalysisService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("ENACORE · анализ рынка").setContentText("Публичные данные · без сделок").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Остановить",stop).build()).build();
+    }
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        if(intent==null||STOP.equals(intent.getAction())){halt();return START_NOT_STICKY;}
+        if(active)return START_NOT_STICKY;
+        try{startForeground(701,notification());}catch(RuntimeException e){status="Фоновый запуск недоступен: "+e.getClass().getSimpleName();stopSelf();return START_NOT_STICKY;}
+        active=true;status="Загрузка локальной истории…";int g=++generation;
+        worker.execute(()->{
+            Engine local=null;BybitFeed network=null;
+            try{
+                local=new Engine(getApplicationContext());network=new BybitFeed(local);
+                if(!active||destroyed||g!=generation){network.close();local.close();return;}
+                network.start();
+                synchronized(this){if(!active||destroyed||g!=generation){network.close();local.close();return;}engine=local;feed=network;status="Аналитическое ядро запущено";}
+            }catch(Exception e){if(network!=null)network.close();if(local!=null)local.close();if(g==generation){status="Ошибка запуска: "+e.getClass().getSimpleName()+": "+e.getMessage();new Handler(Looper.getMainLooper()).post(()->{if(g==generation)halt();});}}
+        });
+        return START_NOT_STICKY;
+    }
+    private synchronized void shutdown(){
+        active=false;generation++;Engine old=engine;BybitFeed net=feed;engine=null;feed=null;status="Остановлено";
+        if(old!=null||net!=null)worker.execute(()->{if(net!=null)net.close();if(old!=null)old.close();});
+    }
+    private void halt(){shutdown();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
+    @Override public void onTimeout(int startId,int fgsType){halt();}
+    @Override public void onDestroy(){destroyed=true;shutdown();super.onDestroy();}
+}

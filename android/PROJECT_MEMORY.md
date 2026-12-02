@@ -3,3 +3,5 @@
 Source baseline: PC branch demo-analytics-v2 commit 30f31fcdb818186b58586a86e8a1edeb7d0cc5fc; ENACORE 6.1.1 SHA256 93c3bea64343704d11ae363adbe6cde04a3668d12d40889fe710b499ea36c40f. Prior core 52 runtime + 59 CFD + 8 crypto tests passed again offline; 7 selftests passed (live not verified). Source archive remains unchanged. This document replaces old decisions for Android only.
 
 2026-12-02 final scope: exclusively a professional public-data analytical instrument. Do not introduce trading execution, exchange credentials, account access or automated deals. Preserve old DB table if already present, never use it. No fabricated signals. 
+
+Alpha02: background analysis is explicit user-started dataSync foreground service, notification stop, no restart on boot and no guarantee of 24/7 service. All analysis persists locally; forecast journal schema v2 adds per-horizon outcome/MAE/baseline/coverage without deleting schema v1. All 7 directions remain active, only public streams. 

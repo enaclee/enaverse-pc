@@ -6,7 +6,6 @@ import android.graphics.Color;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
-import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import com.enaclee.enaverse.core.*;
 import com.enaclee.enaverse.data.BybitFeed;
@@ -15,17 +14,20 @@ import static com.enaclee.enaverse.core.Market.*;
 
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private final ExecutorService lifecycle=Executors.newSingleThreadExecutor();
     private final AtomicBoolean pending=new AtomicBoolean();
-    private volatile Session session;private volatile int generation=0;private volatile boolean visible=false;
-    private boolean dark=true,wanted=true;private String selected="linear:BTCUSDT",sourceKey="";
+    private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
+    private boolean dark=true;private String selected="linear:BTCUSDT",sourceKey="";
     private LinearLayout root,assetRow,sourceRow;private TextView status,price,details,cross,diag;private Button run,theme;private MarketChart chart;
-    private static final class Session{final Engine engine;final BybitFeed feed;final AtomicBoolean closed=new AtomicBoolean();Session(Engine e,BybitFeed f){engine=e;feed=f;}void close(){if(closed.compareAndSet(false,true)){feed.close();engine.close();}}}
+    private final ServiceConnection connection=new ServiceConnection(){
+        @Override public void onServiceConnected(ComponentName n,IBinder binder){service=((AnalysisService.LocalBinder)binder).service();render();}
+        @Override public void onServiceDisconnected(ComponentName n){detach();service=null;render();}
+    };
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);build();}
-    @Override protected void onStart(){super.onStart();visible=true;getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(wanted)startSession();ui.post(tick);}
-    @Override protected void onStop(){visible=false;ui.removeCallbacks(tick);stopSession();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop();}
-    @Override protected void onDestroy(){stopSession();lifecycle.shutdown();super.onDestroy();}
+    @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
+    @Override protected void onStop(){visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
+    private void detach(){if(listening!=null){listening.listen(null);listening=null;}}
+    private Engine engine(){return service==null?null:service.engine();}
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private int fg(){return dark?0xfffafafa:0xff09090b;}private int bg(){return dark?Color.BLACK:0xfffafafa;}
     private int muted(){return dark?0xffa3a3a3:0xff52525b;}
@@ -42,7 +44,7 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
         LinearLayout title=horizontal();TextView name=text("enaverse.",25,false);name.setTypeface(null,android.graphics.Typeface.BOLD);title.addView(name,new LinearLayout.LayoutParams(0,-2,1));theme=btn(dark?"Светлая":"Тёмная");theme.setOnClickListener(v->{dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();sourceKey="";build();render();});title.addView(theme);root.addView(title);
         root.addView(text("ENACORE 7 · CROSS-MARKET / ALPHA",11,true));
-        run=btn(wanted?"Остановить все источники":"Запустить все источники");run.setOnClickListener(v->{wanted=!wanted;run.setText(wanted?"Остановить все источники":"Запустить все источники");if(wanted)startSession();else stopSession();render();});root.addView(run);
+        run=btn("Запустить анализ");run.setOnClickListener(v->{if(service!=null&&service.active())stopSession();else startSession();});root.addView(run);
         status=text("Инициализация…",12,true);root.addView(status);
         assetRow=horizontal();horizontalScroll(root,assetRow);
         for(String a:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE","GOLD")){Button b=btn(a);b.setOnClickListener(v->{selected="linear:"+(a.equals("GOLD")?"XAUUSDT":a+"USDT");sourceKey="";render();});assetRow.addView(b);}
@@ -53,29 +55,27 @@ public final class MainActivity extends Activity {
         root.addView(text("МЕЖРЫНОЧНЫЕ СВЯЗИ · 120 МИН",12,true));
         cross=text("Ожидание совпадающих закрытых свечей",13,false);root.addView(cross);
         root.addView(text("ДИАГНОСТИКА ИСТОЧНИКОВ",12,true));
-        Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Session s=session;String d=s==null?status.getText().toString():s.engine.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});root.addView(copy);
+        Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?status.getText().toString():e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});root.addView(copy);
         diag=text("",12,true);root.addView(diag);
-        root.addView(text("Android: работа пока только при открытом приложении. CFD и Codex CLI не включены. Никаких торговых API.",11,true));
+        root.addView(text("Фоновый анализ с уведомлением, возможна остановка системой. CFD и Codex CLI не включены. Только публичные данные, без ключей и сделок.",11,true));
     }
     private void startSession(){
-        if(session!=null||!visible||!wanted)return;final int g=++generation;status.setText("Загрузка локальной истории и подключение…");
-        lifecycle.execute(()->{
-            Engine e=null;BybitFeed f=null;
-            try{e=new Engine(getApplicationContext());f=new BybitFeed(e);Session s=new Session(e,f);
-                if(g!=generation||!visible){s.close();return;}
-                session=s;e.listen(this::requestRender);f.start();if(g!=generation||!visible){if(session==s)session=null;s.close();return;}requestRender();
-            }catch(Exception ex){if(f!=null)f.close();if(e!=null)e.close();if(g==generation){session=null;ui.post(()->{if(g==generation)status.setText("Ошибка запуска: "+ex.getClass().getSimpleName()+": "+ex.getMessage());});}}
-        });
+        if(!visible)return;
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);
+        launchAnalysis();
     }
-    private void stopSession(){generation++;Session s=session;session=null;if(s!=null&&!lifecycle.isShutdown())lifecycle.execute(s::close);}
+    private void launchAnalysis(){try{startForegroundService(new Intent(this,AnalysisService.class));status.setText("Запуск анализа…");}catch(RuntimeException e){status.setText("Не удалось запустить: "+e.getMessage());}}
+    private void stopSession(){startService(new Intent(this,AnalysisService.class).setAction(AnalysisService.STOP));}
     private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},350);}
     private static String f(double d){return Double.isFinite(d)?String.format(Locale.US,"%.6g",d):"—";}
     private static String pc(double d){return Double.isFinite(d)?String.format(Locale.US,"%.1f%%",100*d):"—";}
     private void render(){
-        Session s=session;long now=System.currentTimeMillis();
-        if(s==null){if(!wanted)status.setText("Все источники остановлены");price.setText("—");details.setText("Нет активного анализа");cross.setText("—");chart.update(null,dark);diag.setText("");return;}
+        Engine e=engine();long now=System.currentTimeMillis();
+        if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
+        run.setText(service!=null&&service.active()?"Остановить анализ":"Запустить анализ");run.setEnabled(service!=null);
+        if(e==null){status.setText(service==null?"Соединение с локальной службой…":service.status());price.setText("—");details.setText("Нет активного анализа");cross.setText("—");chart.update(null,dark);diag.setText("");return;}
         try{
-            Engine e=s.engine;Engine.View v=e.view(selected,now);if(v==null)return;
+            Engine.View v=e.view(selected,now);if(v==null)return;
             status.setText(e.overview(now));
             List<Market> markets=e.markets();String key=v.market.asset+":"+markets.size();
             if(!key.equals(sourceKey)){sourceKey=key;sourceRow.removeAllViews();for(Market m:markets)if(m.asset.equals(v.market.asset)){Button b=btn(m.symbol+" / "+m.category);b.setOnClickListener(x->{selected=m.id;render();});sourceRow.addView(b);}}

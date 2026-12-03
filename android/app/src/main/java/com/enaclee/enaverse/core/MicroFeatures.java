@@ -12,7 +12,11 @@ public final class MicroFeatures {
     private static Quality q(boolean ok){return ok?Quality.AVAILABLE:Quality.MISSING;}
     private static boolean fresh(Quote x,long now,long elapsed){return x!=null&&x.publishedAt<=now&&x.received<=now&&x.fresh(now,elapsed);}
     public static void add(Builder b,Market m,long now,long elapsed,Quote l1,Quote l50,Book.Depth depth,Book.Flow ofi,List<OrderFlow.Candle> flow,int thresholdN,double threshold,VolumeProfile.Result profile,DerivativeState.Snapshot d,Liquidations.Result liq,NavigableMap<Long,Bar> eligible){
-        final String book="Bybit public orderbook; local applied snapshot";
+        add(b,m,now,elapsed,l1,l50,depth,ofi,flow,thresholdN,threshold,profile,d,liq,eligible,false);
+    }
+    public static void add(Builder b,Market m,long now,long elapsed,Quote l1,Quote l50,Book.Depth depth,Book.Flow ofi,List<OrderFlow.Candle> flow,int thresholdN,double threshold,VolumeProfile.Result profile,DerivativeState.Snapshot d,Liquidations.Result liq,NavigableMap<Long,Bar> eligible,boolean replay){
+        final String scope=replay?"observed receipt replay, not original application time":"local applied snapshot";
+        final String book="Bybit public orderbook; "+scope;
         boolean one=fresh(l1,now,elapsed),fifty=fresh(l50,now,elapsed);
         for(int level:new int[]{1,50}){
             Quote x=level==1?l1:l50;boolean ok=level==1?one:fifty;long at=ok?x.publishedAt:0;
@@ -28,7 +32,7 @@ public final class MicroFeatures {
         double buy=0,sell=0,block=0;int trades=0,n=0,partial=0,bins=0;long end=now/MIN*MIN;
         OrderFlow.Candle latest=null;
         for(OrderFlow.Candle c:flow)if(c.t>=end-5*MIN&&c.t<end){buy+=c.buy;sell+=c.sell;block+=c.block;trades+=c.count;n++;Bar strict=eligible.get(c.t);boolean mismatch=strict==null||Math.abs(c.base-strict.v)>Math.max(1e-8,strict.v*.01);if(c.aggregatePartial||mismatch)partial++;if(c.footprintPartial||mismatch)bins++;if(latest==null||latest.t<c.t)latest=c;}
-        String fs="Bybit public trades; price*size native units, block separate; no currency conversion";
+        String fs="Bybit public trades; "+scope+"; price*size native units, block separate; no currency conversion";
         Quality fq=n==0?Quality.MISSING:n<5||partial>0?Quality.PARTIAL:Quality.AVAILABLE;
         v(b,"flow.delta5","price_x_native_qty","sum taker buy minus sell, regular trades",fs,"5 closed UTC minutes, observed",Role.CANDIDATE,fq,buy-sell,n,1,0,now);
         v(b,"flow.imbalance5","ratio","(buy-sell)/(buy+sell)",fs,"5 closed UTC minutes",Role.CANDIDATE,buy+sell>0?fq:Quality.MISSING,(buy-sell)/(buy+sell),n,1,0,now);
@@ -49,16 +53,16 @@ public final class MicroFeatures {
             DerivativeState.Observation o=d.get(field);String key=field.name().toLowerCase(Locale.ROOT);
             Quality quality=!m.category.equals("linear")?Quality.UNSUPPORTED:o.quality==DerivativeState.Quality.FRESH?(o.publishedAt<=now&&o.receivedAt<=now?Quality.AVAILABLE:Quality.INVALID):o.quality==DerivativeState.Quality.STALE?Quality.STALE:o.quality==DerivativeState.Quality.NOT_OBSERVED?Quality.MISSING:Quality.INVALID;
             String unit=field==DerivativeState.Field.FUNDING?"fraction":field==DerivativeState.Field.OPEN_INTEREST?"native_oi":"price";
-            v(b,"derivative."+key,unit,"last explicitly observed ticker field; no interpolation","Bybit ticker",o.ttlMs+" ms TTL",Role.DESCRIPTIVE,quality,o.value,o.publishedAt>0?1:0,1,o.publishedAt,now);
+            v(b,"derivative."+key,unit,"last explicitly observed ticker field; no interpolation","Bybit ticker; "+scope,o.ttlMs+" ms TTL",Role.DESCRIPTIVE,quality,o.value,o.publishedAt>0?1:0,1,o.publishedAt,now);
             if(field==DerivativeState.Field.FUNDING||field==DerivativeState.Field.OPEN_INTEREST){
                 DerivativeState.Change ch=d.change(field);boolean ok=ch!=null&&quality==Quality.AVAILABLE&&ch.published<=now&&ch.received<=now;
-                v(b,"derivative."+key+".change",unit,"current explicit observation minus previous explicit observation, same session","Bybit ticker",ok?(ch.published-ch.previousPublished)+" ms observed interval":"two distinct observations",Role.CANDIDATE,quality==Quality.UNSUPPORTED?quality:q(ok),ok?ch.delta:Double.NaN,ok?2:0,2,ok?ch.published:0,now);
+                v(b,"derivative."+key+".change",unit,"current explicit observation minus previous explicit observation, same session","Bybit ticker; "+scope,ok?(ch.published-ch.previousPublished)+" ms observed interval":"two distinct observations",Role.CANDIDATE,quality==Quality.UNSUPPORTED?quality:q(ok),ok?ch.delta:Double.NaN,ok?2:0,2,ok?ch.published:0,now);
             }
         }
         DerivativeState.Observation mark=d.get(DerivativeState.Field.MARK),index=d.get(DerivativeState.Field.INDEX);
         boolean aligned=mark.quality==DerivativeState.Quality.FRESH&&index.quality==DerivativeState.Quality.FRESH&&mark.publishedAt<=now&&index.publishedAt<=now&&Math.abs(mark.publishedAt-index.publishedAt)<=2000;
-        v(b,"derivative.mark_index_basis","bps","10000*(mark/index-1), publication alignment <=2s","Bybit ticker","fresh fields",Role.CANDIDATE,m.category.equals("spot")?Quality.UNSUPPORTED:q(aligned),aligned?(mark.value/index.value-1)*10000:Double.NaN,aligned?2:0,2,aligned?Math.max(mark.publishedAt,index.publishedAt):0,now);
+        v(b,"derivative.mark_index_basis","bps","10000*(mark/index-1), publication alignment <=2s","Bybit ticker; "+scope,"fresh fields",Role.CANDIDATE,m.category.equals("spot")?Quality.UNSUPPORTED:q(aligned),aligned?(mark.value/index.value-1)*10000:Double.NaN,aligned?2:0,2,aligned?Math.max(mark.publishedAt,index.publishedAt):0,now);
         Quality lq=m.category.equals("spot")?Quality.UNSUPPORTED:liq==null||liq.count==0?Quality.MISSING:liq.partial?Quality.PARTIAL:Quality.AVAILABLE;
-        v(b,"liquidations.intensity","price_x_native_qty/sec","observed liquidation bankruptcy price*size /300s; not execution price or complete exchange flow","Bybit allLiquidation","5m",Role.CANDIDATE,lq,liq==null?Double.NaN:(liq.longs+liq.shorts)/300,liq==null?0:liq.count,1,0,now);
+        v(b,"liquidations.intensity","price_x_native_qty/sec","observed liquidation bankruptcy price*size /300s; not execution price or complete exchange flow","Bybit allLiquidation; "+scope,"5m",Role.CANDIDATE,lq,liq==null?Double.NaN:(liq.longs+liq.shorts)/300,liq==null?0:liq.count,1,0,now);
     }
 }

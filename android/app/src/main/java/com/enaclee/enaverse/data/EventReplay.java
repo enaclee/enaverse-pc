@@ -13,6 +13,7 @@ public final class EventReplay {
     public static final String VERSION="enc1-prefix-v2";
     public static final class Result {
         public final String market,archiveSha256,inputSha256,snapshotSha256;
+        public final FeatureFrame microFeatures;
         public final long sequence,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames,applicationResults,recordedApplied,recordedIgnored,recordedRejected,applicationErrors;
         public final int generation;
         public final Market.Quote l1,l50,quote;
@@ -36,6 +37,11 @@ public final class EventReplay {
             observedFlowMinutes=flow.size();settledFlowMinutes=s.flow.settled(utc,s.bars).size();
             partialFlowMinutes=observedFlowMinutes-settledFlowMinutes;
             snapshotSha256=snapshotHash(flow);
+            String[] identity=market.split(":",2);
+            Market instrument=new Market("REPLAY",identity[0],identity[1],false);
+            FeatureFrame.Builder features=new FeatureFrame.Builder(market,"REPLAY_OBSERVED_MICRO",utc,inputSha256);
+            MicroFeatures.add(features,instrument,utc,elapsed,l1,l50,s.book.depth(utc,elapsed),s.book.flow(utc,elapsed),flow,s.flow.thresholdSamples(),s.flow.threshold(),s.profile.result(utc),derivatives,liquidations,closedBars,true);
+            microFeatures=features.finish();
         }
         /** Deterministic fingerprint of returned diagnostic state, not the full original engine/model. */
         private String snapshotHash(List<OrderFlow.Candle> flow){
@@ -73,7 +79,7 @@ public final class EventReplay {
             s.append("\nЗакрытых M1 текущего сегмента: ").append(closedBars.size()).append(" · конфликтов: ").append(candleConflicts);
             if(liquidations!=null)s.append("\nЛиквидации, частичный наблюдаемый поток (price × size): ").append(liquidations.count).append(" · Buy ").append(liquidations.longs).append(" / Sell ").append(liquidations.shorts);
             else s.append("\nЛиквидации: нет наблюдений");
-            return s.append("\nТолько сохранённые входные события до выбранной записи. Отметки live-обработки — диагностические, не доказательство точного снимка модели. Replay использует входы по получению, не точное время публикации результата ядра. Не доказана полнота биржевого потока или единицы контракта. Ликвидации не имеют гарантированного уникального ID; возможны дубликаты.\nSHA-256 архива: ").append(archiveSha256).append("\nSHA-256 входного префикса: ").append(inputSha256).append("\nSHA-256 диагностического состояния: ").append(snapshotSha256).toString();
+            return s.append("\nТолько сохранённые входные события до выбранной записи. Отметки live-обработки — диагностические, не доказательство точного снимка модели. Replay использует входы по получению, не точное время публикации результата ядра. Не доказана полнота биржевого потока или единицы контракта. Ликвидации не имеют гарантированного уникального ID; возможны дубликаты.\nSHA-256 архива: ").append(archiveSha256).append("\nSHA-256 входного префикса: ").append(inputSha256).append("\nSHA-256 диагностического состояния: ").append(snapshotSha256).append("\n\n").append(microFeatures.report()).toString();
         }
     }
     private static final class State implements EventCaptureReader.Observer {
@@ -81,6 +87,7 @@ public final class EventReplay {
         final TopBook top=new TopBook();final Book book=new Book();final OrderFlow flow=new OrderFlow();final DerivativeState derivatives=new DerivativeState();
         Market.Quote q1,q50;
         final Liquidations liq=new Liquidations();
+        final VolumeProfile profile=new VolumeProfile();
         final NavigableMap<Long,Market.Bar> bars=new TreeMap<>();
         final Set<Long> conflicts=new HashSet<>();
         long candleConflicts;
@@ -97,7 +104,7 @@ public final class EventReplay {
             fingerprint.writeUTF(VERSION);fingerprint.writeUTF(m);fingerprint.writeLong(cutoff);
         }
         String inputHash(){StringBuilder s=new StringBuilder();for(byte b:input.digest())s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
-        void reset(long now){top.reset();book.reset();flow.reset(now);derivatives.reset();liq.reset();bars.clear();conflicts.clear();q1=q50=null;resets++;}
+        void reset(long now){top.reset();book.reset();flow.reset(now);derivatives.reset();liq.reset();profile.reset();bars.clear();conflicts.clear();q1=q50=null;resets++;}
         void resetBook(boolean one){if(one){top.resetForRepair();q1=null;}else{book.resetForRepair();q50=null;}}
         @Override public void record(long seq,long received,long monotonic,int g,String kind,String raw)throws IOException{
             if(seq>cutoff)return;
@@ -142,7 +149,8 @@ public final class EventReplay {
                         for(int i=0;i<rows.length();i++)try{
                             JSONObject x=rows.getJSONObject(i);String side=x.getString("S");long t=x.getLong("T");
                             if(!symbol.equals(x.getString("s"))||!("Buy".equals(side)||"Sell".equals(side))||t>received){rejected++;continue;}
-                            if(flow.add(t,num(x,"p"),num(x,"v"),"Buy".equals(side),x.getString("i"),x.optBoolean("BT",false),received)){tradeRows++;applied++;}else ignored++;
+                            double price=num(x,"p"),size=num(x,"v");String tradeId=x.getString("i");boolean block=x.optBoolean("BT",false);
+                            if(flow.add(t,price,size,"Buy".equals(side),tradeId,block,received)){if(!block)profile.add(t,price,size,"Buy".equals(side),tradeId,received);tradeRows++;applied++;}else ignored++;
                         }catch(JSONException|IllegalArgumentException ex){rejected++;}
                         break;
                     }

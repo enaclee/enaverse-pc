@@ -19,6 +19,7 @@ REQUIRED = {
         "scalpJournalIsSeparateImmutableAndBackupCompatible",
         "migration3AndLegacyBackupRetainArchive",
         "serviceNotExportedAndNoTradingPermissions",
+        "observedLineageAndConflictsSurviveBackup",
     },
 }
 

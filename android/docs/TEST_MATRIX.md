@@ -26,3 +26,5 @@ Run 61 verified (16/16). L01.3 FeedTelemetryTest: ACK vs receipt vs application,
 L01.3 follow-up: FeedRepairPolicyTest two fixtures (42-topic fairness across pulses, cooldown/eligibility/reset); full operator vs compact assistant diagnostics assertions. CI pending.
 
 Run 62 passed 16/16. L01.4 InstrumentRegistryTest: exact category/symbol, duplicate/missing, decimal preservation, retained failed/empty result, known non-trading/delivery gate, stale monotonic timestamp and invalid precision. Actual caller BybitFeed.refreshInstruments -> Engine -> View/UI/AssistantContext and publication gates. Candidate CI pending.
+
+Run 63 passed 16/16. L02.1 new required observedLineageAndConflictsSurviveBackup checks source times, as-of exclusion, immutable canonical, conflict count, backup roundtrip, legacy unknown. Existing v1/v3 migration and legacy backup tests retained with schema 5 expectation. Candidate CI pending.

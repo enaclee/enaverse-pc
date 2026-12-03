@@ -43,7 +43,7 @@ public final class Engine implements AutoCloseable {
     public synchronized List<Market> researchMarkets(){List<Market> out=new ArrayList<>();Feed f=feeds.get(scalpId);if(f!=null){out.add(f.market);Feed peer=feeds.get(researchPeer(f.market));if(peer!=null)out.add(peer.market);}return out;}
     private static String researchPeer(Market m){if(m.asset.equals("GOLD")){if(m.symbol.startsWith("PAXG"))return (m.category.equals("spot")?"linear:":"spot:")+"PAXGUSDT";if(m.category.equals("spot"))return "linear:XAUTUSDT";return "spot:XAUTUSDT";}return (m.category.equals("spot")?"linear:":"spot:")+m.symbol;}
     public synchronized long oldestStored(String id){return closed?0:store.oldest(id);}
-    public synchronized void archiveResearch(String id,List<Bar> bars){if(!closed&&feeds.containsKey(id))store.write(id,bars);}
+    public synchronized void archiveResearch(String id,List<Bar> bars,long received,long published){if(!closed&&feeds.containsKey(id))store.writeObserved(id,bars,Store.BarSource.REST_RESEARCH,received,published);}
     private void computeScalp(){
         final String id,peer;final long end,generation,now=System.currentTimeMillis();synchronized(this){Feed f=feeds.get(scalpId);if(closed||f==null||f.bars.isEmpty())return;id=scalpId;generation=scalpGeneration;end=f.bars.lastKey();peer=researchPeer(f.market);if(end==scalpEnd&&(now-scalpAttempt<60000||scalpPublished==end+MIN))return;scalpEnd=end;scalpAttempt=now;}
         final NavigableMap<Long,Bar> own,related;
@@ -120,18 +120,17 @@ public final class Engine implements AutoCloseable {
         Feed f=feeds.get(id);if(closed||f==null||!"linear".equals(f.market.category))return Outcome.IGNORED;
         return f.derivatives.accept(snapshot,published,received,sequence,mark,index,funding,oi)?Outcome.APPLIED:Outcome.IGNORED;
     }
-    public synchronized Outcome candle(String id,Bar b,boolean confirmed,long now){
+    public synchronized Outcome candle(String id,Bar b,boolean confirmed,long now,long published){
         Feed f=feeds.get(id);if(closed||f==null)return Outcome.IGNORED;
         if(!confirmed){if(b.t<=now&&b.t+MIN>now&&(f.bars.isEmpty()||b.t>f.bars.lastKey())){f.forming=b;changed();return Outcome.APPLIED;}}
-        else if(b.t+MIN<=now){boolean existing=f.bars.containsKey(b.t);insert(f,Collections.singletonList(b));if(f.forming!=null&&f.forming.t<=b.t)f.forming=null;changed();return existing?Outcome.IGNORED:Outcome.APPLIED;}
+        else if(b.t+MIN<=now){Store.WriteResult saved=insert(f,Collections.singletonList(b),Store.BarSource.WS_CONFIRMED,now,published);if(f.forming!=null&&f.forming.t<=b.t)f.forming=null;changed();return saved.conflicts>0?Outcome.REJECTED:saved.inserted>0?Outcome.APPLIED:Outcome.IGNORED;}
         return Outcome.IGNORED;
     }
-    public synchronized void backfill(String id,List<Bar> bars){Feed f=feeds.get(id);if(!closed&&f!=null){insert(f,bars);f.rest="REST: "+bars.size()+" закрытых свечей";changed();}}
-    private void insert(Feed f,Collection<Bar> bars){
-        List<Bar> added=new ArrayList<>();for(Bar b:bars)if(!f.bars.containsKey(b.t))added.add(b);
-        if(added.isEmpty())return;
-        store.write(f.market.id,added);
-        for(Bar b:added)f.bars.put(b.t,b);while(f.bars.size()>CAP)f.bars.pollFirstEntry();revision++;
+    public synchronized void backfill(String id,List<Bar> bars,long received,long published){Feed f=feeds.get(id);if(!closed&&f!=null){Store.WriteResult saved=insert(f,bars,Store.BarSource.REST_HISTORY,received,published);f.rest="REST: "+saved.inserted+" новых · конфликтов "+saved.conflicts;changed();}}
+    private Store.WriteResult insert(Feed f,Collection<Bar> bars,Store.BarSource source,long received,long published){
+        Store.WriteResult saved=store.writeObserved(f.market.id,bars,source,received,published);boolean modified=false;
+        for(Bar b:saved.canonical.values())if(!f.bars.containsKey(b.t)){f.bars.put(b.t,b);modified=true;}
+        while(f.bars.size()>CAP)f.bars.pollFirstEntry();if(modified)revision++;return saved;
     }
     public synchronized Market.Quote quote(String id,long now){Feed f=feeds.get(id);return f==null?null:freshQuote(f,now);}
     private double breadthFor(Feed f){if(f.bars.isEmpty())return Double.NaN;Map<String,Market> ms=new LinkedHashMap<>();Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();for(Feed item:feeds.values()){ms.put(item.market.id,item.market);hist.put(item.market.id,item.bars);}return CrossMarket.breadth(ms,hist,f.market.asset.equals("GOLD")?"linear:XAUUSDT":"linear:"+f.market.asset+"USDT",f.bars.lastKey());}

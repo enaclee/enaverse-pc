@@ -101,7 +101,7 @@ public final class BybitFeed implements AutoCloseable {
                     batch.add(core.topBook(id,a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a"))));break;}
                 case L50:{JSONObject a=j.getJSONObject("data");String type=j.getString("type");if(!symbol.equals(a.getString("s"))||!("snapshot".equals(type)||"delta".equals(type)))throw new JSONException("Invalid L50 envelope");
                     batch.add(core.book(id,"snapshot".equals(type),a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a"))));break;}
-                case M1:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);batch.add(core.candle(id,new Bar(x.getLong("start"),d(x,"open"),d(x,"high"),d(x,"low"),d(x,"close"),d(x,"volume")),x.getBoolean("confirm"),now));}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
+                case M1:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);batch.add(core.candle(id,new Bar(x.getLong("start"),d(x,"open"),d(x,"high"),d(x,"low"),d(x,"close"),d(x,"volume")),x.getBoolean("confirm"),now,published));}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
                 case TRADES:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);String side=x.getString("S");if(symbol.equals(x.getString("s"))&&("Buy".equals(side)||"Sell".equals(side)))batch.add(core.trades(id,x.getLong("T"),d(x,"p"),d(x,"v"),"Buy".equals(side),x.getString("i"),x.optBoolean("BT",false),now));else batch.add(Outcome.REJECTED);}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
                 case LIQUIDATIONS:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);if(symbol.equals(x.getString("s")))batch.add(core.liquidation(id,x.getLong("T"),x.getString("S"),d(x,"v"),d(x,"p"),now));else batch.add(Outcome.REJECTED);}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
                 case TICKER:{JSONObject x=j.getJSONObject("data");String type=j.getString("type");if(!("snapshot".equals(type)||"delta".equals(type))||("snapshot".equals(type)||x.has("symbol"))&&!symbol.equals(x.optString("symbol")))throw new JSONException("Invalid ticker envelope");
@@ -156,9 +156,9 @@ public final class BybitFeed implements AutoCloseable {
             try{
                 Map<String,String> params=new HashMap<>();params.put("category",m.category);params.put("symbol",m.symbol);params.put("interval","1");params.put("limit","1000");long end=System.currentTimeMillis();int pages=core.contiguousCount(m.id)>=4000?1:5;int total=0;
                 for(int page=0;page<pages&&!closed;page++){params.put("end",Long.toString(end));JSONObject j=get("/v5/market/kline",params);
-                long now=Math.min(System.currentTimeMillis(),j.optLong("time",System.currentTimeMillis()));JSONArray a=j.getJSONObject("result").getJSONArray("list");List<Bar> bars=new ArrayList<>();
+                long received=System.currentTimeMillis(),published=j.optLong("time",0),now=published>0?Math.min(received,published):received;JSONArray a=j.getJSONObject("result").getJSONArray("list");List<Bar> bars=new ArrayList<>();
                 for(int i=0;i<a.length();i++){JSONArray row=a.getJSONArray(i);long t=Long.parseLong(row.getString(0));if(t+MIN>now)continue;bars.add(new Bar(t,Double.parseDouble(row.getString(1)),Double.parseDouble(row.getString(2)),Double.parseDouble(row.getString(3)),Double.parseDouble(row.getString(4)),Double.parseDouble(row.getString(5))));}
-                if(bars.isEmpty())break;core.backfill(m.id,bars);total+=bars.size();long oldest=Long.MAX_VALUE;for(Bar b:bars)oldest=Math.min(oldest,b.t);if(oldest>=end)break;end=oldest-1;Thread.sleep(250);if(a.length()<1000)break;}
+                if(bars.isEmpty())break;core.backfill(m.id,bars,received,published);total+=bars.size();long oldest=Long.MAX_VALUE;for(Bar b:bars)oldest=Math.min(oldest,b.t);if(oldest>=end)break;end=oldest-1;Thread.sleep(250);if(a.length()<1000)break;}
                 core.rest(m.id,"REST: "+total+" получено · непрерывно "+core.contiguousCount(m.id));
             }catch(HttpError e){core.rest(m.id,e.getMessage());if(e.code==403||e.code==429){for(Market x:core.markets())core.rest(x.id,e.getMessage()+" · пауза REST 15 мин");return;}}
             catch(InterruptedException e){Thread.currentThread().interrupt();return;}
@@ -172,9 +172,9 @@ public final class BybitFeed implements AutoCloseable {
             if(closed)return;long oldest=core.oldestStored(m.id),floor=System.currentTimeMillis()-ScalpStudy.MAX_BARS*MIN;
             if(oldest<=0||oldest<=floor)continue;
             Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","1000");p.put("end",Long.toString(oldest-1));
-            JSONArray list=get("/v5/market/kline",p).getJSONObject("result").getJSONArray("list");List<Bar> bars=new ArrayList<>();
+            JSONObject response=get("/v5/market/kline",p);long received=System.currentTimeMillis(),published=response.optLong("time",0);JSONArray list=response.getJSONObject("result").getJSONArray("list");List<Bar> bars=new ArrayList<>();
             for(int i=0;i<list.length();i++){JSONArray a=list.getJSONArray(i);long t=Long.parseLong(a.getString(0));if(t<floor||t>=oldest)continue;bars.add(new Bar(t,Double.parseDouble(a.getString(1)),Double.parseDouble(a.getString(2)),Double.parseDouble(a.getString(3)),Double.parseDouble(a.getString(4)),Double.parseDouble(a.getString(5))));}
-            core.archiveResearch(m.id,bars);Thread.sleep(250);
+            core.archiveResearch(m.id,bars,received,published);Thread.sleep(250);
         }
     }
     @Override public void close(){closed=true;for(Channel c:channels.values())c.stop();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();}

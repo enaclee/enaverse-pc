@@ -4,14 +4,14 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 
 | ID | Priority | Layer | Requirement | State |
 |---|---|---|---|---|
-| D01 | P0 | L02 | Bar provenance / actual availability | NOT_STARTED |
+| D01 | P0 | L02 | Bar provenance / actual availability | CODE_READY — store lineage and as-of query; CI and model integration pending |
 | D02 | P0 | L02 | Outcome resolution timestamps | NOT_STARTED |
 | D03 | P0 | L02 | Uniform publication invariant | NOT_STARTED |
 | D04 | P0 | L01 | Freshness incident needs real trace | IN_PROGRESS — per-topic instrumentation candidate; historical incident still needs real trace |
 | D05 | P0 | L01 | Per-field derivative freshness | DEVICE_VERIFIED (offline build/run 60) — live coverage remains unverified |
 | D06 | P0 | L01 | Separate publish/matching timestamps, sequence | DEVICE_VERIFIED (run 61 offline) — live capture pending |
-| D07 | P1 | L02 | Conflicting duplicate candles | NOT_STARTED |
-| D08 | P1 | L01 | Instrument registry/status | CODE_READY — exact lookup and status gate; CI and live trace pending |
+| D07 | P1 | L02 | Conflicting duplicate candles | CODE_READY — immutable canonical and conflict counters, CI pending |
+| D08 | P1 | L01 | Instrument registry/status | DEVICE_VERIFIED (run 63 offline) — live trace pending |
 | D09 | P1 | L03 | History coverage | NOT_STARTED |
 | D10 | P1 | L03/L04 | Microstructure capacity/coverage | NOT_STARTED |
 | D11 | P1 | L03 | Event capture/replay | NOT_STARTED |

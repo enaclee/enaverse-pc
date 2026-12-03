@@ -107,11 +107,11 @@ public class StoreDeviceTest{
                 SQLiteDatabase db=source.getWritableDatabase();db.execSQL("DROP TABLE scalp_points");db.setVersion(3);
             }
             try(Store source=new Store(c,a);Store target=new Store(c,b)){
-                assertEquals(4,source.getReadableDatabase().getVersion());assertEquals(1,source.load(id).size());
+                assertEquals(5,source.getReadableDatabase().getVersion());assertEquals(1,source.load(id).size());
                 java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
                 assertEquals(1,com.enaclee.enaverse.data.ResearchBackup.exportTo(source.getWritableDatabase(),out));
                 String[] lines=out.toString("UTF-8").split("\n");
-                String body=lines[0].replace("\"schema\":4","\"schema\":3")+"\n"+lines[1]+"\n";
+                String body=lines[0].replace("\"schema\":5","\"schema\":3")+"\n"+lines[1]+"\n";
                 byte[] bytes=body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
                 StringBuilder hex=new StringBuilder();for(byte v:hash)hex.append(String.format(Locale.US,"%02x",v&255));
@@ -119,6 +119,23 @@ public class StoreDeviceTest{
                 assertEquals(1,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(legacy.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
                 assertEquals(100,target.load(id).get(t).c,0);
             }
+        }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
+    }
+    @Test public void observedLineageAndConflictsSurviveBackup()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String a="lineage-"+UUID.randomUUID()+".db",b="lineage-copy-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long now=System.currentTimeMillis(),t=(now/MIN-10)*MIN;
+        try(Store s=new Store(c,a);Store restored=new Store(c,b)){
+            s.write(id,Collections.singletonList(bar(t-MIN,90)));
+            assertEquals(1,s.writeObserved(id,Collections.singletonList(bar(t,100)),Store.BarSource.WS_CONFIRMED,now,now-1).inserted);
+            long available;try(Cursor r=s.getReadableDatabase().rawQuery("SELECT received_at,published_at,available_at FROM bar_lineage",null)){assertTrue(r.moveToFirst());assertEquals(now,r.getLong(0));assertEquals(now-1,r.getLong(1));assertFalse(r.isNull(2));available=r.getLong(2);assertTrue(available>=now);}
+            assertTrue(s.loadAsOf(id,now-1,10).isEmpty());assertEquals(1,s.loadAsOf(id,available,10).size());
+            Store.WriteResult conflict=s.writeObserved(id,Collections.singletonList(bar(t,999)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
+            assertEquals(1,conflict.conflicts);assertEquals(100,conflict.canonical.get(t).c,0);assertTrue(s.loadAsOf(id,System.currentTimeMillis(),10).isEmpty());
+            assertEquals(0,s.writeObserved(id,Collections.singletonList(bar(t,100)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0).conflicts);
+            assertEquals(1,s.assistantRows(id,"bar_conflicts",0,0,10).getJSONArray("rows").getJSONArray(0).getInt(1));
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();assertEquals(4,com.enaclee.enaverse.data.ResearchBackup.exportTo(s.getWritableDatabase(),out));
+            assertEquals(4,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(restored.getWritableDatabase(),new java.io.ByteArrayInputStream(out.toByteArray())));
+            assertEquals(100,restored.load(id).get(t).c,0);assertEquals(1,restored.assistantRows(id,"bar_lineage",0,0,10).getJSONArray("rows").length());assertTrue(restored.loadAsOf(id,System.currentTimeMillis(),10).isEmpty());
         }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
     }
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{

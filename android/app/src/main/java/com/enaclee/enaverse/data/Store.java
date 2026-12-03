@@ -12,11 +12,11 @@ import com.enaclee.enaverse.core.OrderFlow;
 import com.enaclee.enaverse.core.ScalpStudy;
 public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
-    public Store(Context c,String name){super(c,name,null,4);setWriteAheadLoggingEnabled(true);}
+    public Store(Context c,String name){super(c,name,null,5);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
-        createPoints(d);createFlow(d);createScalp(d);
+        createPoints(d);createFlow(d);createScalp(d);createLineage(d);
     }
     private void createPoints(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS forecast_points(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL,anchor REAL NOT NULL,median REAL NOT NULL,lo REAL NOT NULL,hi REAL NOT NULL,actual REAL,PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
@@ -31,8 +31,12 @@ public final class Store extends SQLiteOpenHelper {
         d.execSQL("CREATE INDEX IF NOT EXISTS forecast_points_pending ON forecast_points(m,origin,h) WHERE actual IS NULL");
         d.execSQL("CREATE INDEX IF NOT EXISTS forecasts_pending ON forecasts(m,origin) WHERE actual IS NULL");
     }
+    private void createLineage(SQLiteDatabase d){
+        d.execSQL("CREATE TABLE IF NOT EXISTS bar_lineage(m TEXT NOT NULL,t INTEGER NOT NULL,source TEXT NOT NULL,received_at INTEGER NOT NULL,published_at INTEGER,available_at INTEGER,PRIMARY KEY(m,t)) WITHOUT ROWID");
+        d.execSQL("CREATE TABLE IF NOT EXISTS bar_conflicts(m TEXT NOT NULL,t INTEGER NOT NULL,n INTEGER NOT NULL,last_seen INTEGER NOT NULL,source TEXT NOT NULL,o REAL NOT NULL,h REAL NOT NULL,l REAL NOT NULL,c REAL NOT NULL,v REAL NOT NULL,PRIMARY KEY(m,t)) WITHOUT ROWID");
+    }
     @Override public void onUpgrade(SQLiteDatabase d,int old,int next){
-        if(next==4&&old>=1&&old<=3){if(old==1)createPoints(d);if(old<=2)createFlow(d);createScalp(d);return;}
+        if(next==5&&old>=1&&old<=4){if(old==1)createPoints(d);if(old<=2)createFlow(d);if(old<=3)createScalp(d);createLineage(d);return;}
         throw new IllegalStateException("Missing non-destructive migration "+old+"->"+next);
     }
     public synchronized int writeFlow(Map<String,List<OrderFlow.Sample>> data,long now){
@@ -55,6 +59,8 @@ public final class Store extends SQLiteOpenHelper {
         if(limit<1||limit>200||before<0||afterH<0||afterH>5)throw new IllegalArgumentException("Invalid query bounds");
         String columns,time;switch(table){
             case "bars":columns="t,o,h,l,c,v";time="t";break;
+            case "bar_lineage":columns="t,source,received_at,published_at,available_at";time="t";break;
+            case "bar_conflicts":columns="t,n,last_seen,source,o,h,l,c,v";time="t";break;
             case "flow_minutes":columns="t,available_at,buy,sell,block,base,n,method";time="t";break;
             case "forecast_points":columns="origin,h,anchor,median,lo,hi,actual";time="origin";break;
             case "scalp_points":columns="origin,h,model,created,anchor,median,lo,hi,actual";time="origin";break;
@@ -78,17 +84,62 @@ public final class Store extends SQLiteOpenHelper {
             while(c.moveToNext()){try{Market.Bar b=new Market.Bar(c.getLong(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4),c.getDouble(5));out.put(b.t,b);}catch(IllegalArgumentException ignored){}}
         }return out;
     }
-    public synchronized void write(String id,Collection<Market.Bar> bars){
-        if(bars.isEmpty())return;SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
-        try{for(Market.Bar b:bars){ContentValues v=new ContentValues();v.put("m",id);v.put("t",b.t);v.put("o",b.o);v.put("h",b.h);v.put("l",b.l);v.put("c",b.c);v.put("v",b.v);d.insertWithOnConflict("bars",null,v,SQLiteDatabase.CONFLICT_IGNORE);
+    public enum BarSource { WS_CONFIRMED, REST_HISTORY, REST_RESEARCH }
+    public static final class WriteResult {
+        public final NavigableMap<Long,Market.Bar> canonical;public final int inserted,conflicts;
+        WriteResult(NavigableMap<Long,Market.Bar> c,int n,int conflicts){canonical=Collections.unmodifiableNavigableMap(c);inserted=n;this.conflicts=conflicts;}
+    }
+    /** Compatibility import/test path: unknown lineage is deliberately not synthesized. */
+    public synchronized void write(String id,Collection<Market.Bar> bars){writeInternal(id,bars,null,0,0);}
+    public synchronized WriteResult writeObserved(String id,Collection<Market.Bar> bars,BarSource source,long received,long published){
+        if(source==null||received<=0||published<0||published>received+2000)throw new IllegalArgumentException("Invalid observation");
+        for(Market.Bar b:bars)if(b.t>received-Market.MIN)throw new IllegalArgumentException("Unclosed observed bar");
+        return writeInternal(id,bars,source,received,published);
+    }
+    private static ContentValues barValues(String id,Market.Bar b){ContentValues v=new ContentValues();v.put("m",id);v.put("t",b.t);v.put("o",b.o);v.put("h",b.h);v.put("l",b.l);v.put("c",b.c);v.put("v",b.v);return v;}
+    private static boolean sameBar(Market.Bar a,Market.Bar b){return a.o==b.o&&a.h==b.h&&a.l==b.l&&a.c==b.c&&a.v==b.v;}
+    private WriteResult writeInternal(String id,Collection<Market.Bar> bars,BarSource source,long received,long published){
+        NavigableMap<Long,Market.Bar> canonical=new TreeMap<>();List<Long> observed=new ArrayList<>();int inserted=0,conflicts=0;
+        if(bars.isEmpty())return new WriteResult(canonical,0,0);
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            for(Market.Bar b:bars){
+                ContentValues v=barValues(id,b);
+                if(d.insertWithOnConflict("bars",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1){
+                    inserted++;canonical.put(b.t,b);
+                    if(source!=null){ContentValues meta=new ContentValues();meta.put("m",id);meta.put("t",b.t);meta.put("source",source.name());meta.put("received_at",received);if(published>0)meta.put("published_at",published);d.insertOrThrow("bar_lineage",null,meta);observed.add(b.t);}
+                }else{
+                    Market.Bar saved;
+                    try(Cursor c=d.rawQuery("SELECT o,h,l,c,v FROM bars WHERE m=? AND t=?",new String[]{id,Long.toString(b.t)})){if(!c.moveToFirst())throw new IllegalStateException("Missing canonical bar");saved=new Market.Bar(b.t,c.getDouble(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4));}
+                    canonical.put(b.t,saved);
+                    if(!sameBar(saved,b)&&source!=null){
+                        conflicts++;v.put("last_seen",received);v.put("source",source.name());
+                        d.execSQL("INSERT OR IGNORE INTO bar_conflicts(m,t,n,last_seen,source,o,h,l,c,v) VALUES(?,?,0,?,?,?,?,?,?,?)",new Object[]{id,b.t,received,source.name(),b.o,b.h,b.l,b.c,b.v});
+                        d.execSQL("UPDATE bar_conflicts SET n=n+1,last_seen=?,source=?,o=?,h=?,l=?,c=?,v=? WHERE m=? AND t=?",new Object[]{received,source.name(),b.o,b.h,b.l,b.c,b.v,id,b.t});
+                    }
+                }
             }
             // Resolve only outstanding prospective observations, once per batch, against immutable closed bars.
             d.execSQL("UPDATE forecasts SET actual=(SELECT b.c FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000),actual_at=origin+300000 WHERE m=? AND actual IS NULL AND created<origin+300000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000)",new Object[]{id});
             d.execSQL("UPDATE forecast_points SET actual=(SELECT b.c FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000) WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000)",new Object[]{id});
             d.execSQL("UPDATE scalp_points SET actual=(SELECT b.c FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000) WHERE m=? AND actual IS NULL AND created<origin+h*60000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000)",new Object[]{id});
-            // Only memory window is capped at 4500; local closed history is retained for later research.
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
+        // Timestamp only after successful bar transaction: store-readable, not exchange availability.
+        // Crash before this second transaction leaves NULL and is excluded from point-in-time studies.
+        if(!observed.isEmpty()){
+            long available=System.currentTimeMillis();
+            if(available>=received){d.beginTransaction();try{for(long t:observed)d.execSQL("UPDATE bar_lineage SET available_at=? WHERE m=? AND t=? AND available_at IS NULL",new Object[]{available,id,t});d.setTransactionSuccessful();}finally{d.endTransaction();}}
+        }
+        return new WriteResult(canonical,inserted,conflicts);
+    }
+    /** Only known store-availability at or before decision; legacy/partial metadata excluded. */
+    public synchronized NavigableMap<Long,Market.Bar> loadAsOf(String id,long decision,int cap){
+        if(decision<=0||cap<1||cap>20160)throw new IllegalArgumentException("Invalid as-of bounds");
+        NavigableMap<Long,Market.Bar> out=new TreeMap<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT b.t,b.o,b.h,b.l,b.c,b.v FROM bars b JOIN bar_lineage l ON b.m=l.m AND b.t=l.t WHERE b.m=? AND b.t<=? AND l.available_at<=? AND NOT EXISTS(SELECT 1 FROM bar_conflicts x WHERE x.m=b.m AND x.t=b.t) ORDER BY b.t DESC LIMIT ?",new String[]{id,Long.toString(decision-Market.MIN),Long.toString(decision),Integer.toString(cap)})){
+            while(c.moveToNext()){Market.Bar b=new Market.Bar(c.getLong(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4),c.getDouble(5));out.put(b.t,b);}
+        }return out;
     }
     private static String array(double[] a){JSONArray j=new JSONArray();for(double x:a)try{j.put(x);}catch(Exception e){throw new IllegalArgumentException(e);}return j.toString();}
     public synchronized boolean forecast(String id,Forecast.Result f,long now,double anchor){

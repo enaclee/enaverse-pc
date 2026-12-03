@@ -11,6 +11,6 @@ public class BuildIdentityDeviceTest {
         assertEquals(expected,BuildConfig.SOURCE_SHA);
         assertEquals("debug",BuildConfig.BUILD_TYPE);
         assertTrue(BuildIdentity.report().contains(expected));
-        assertTrue(BuildIdentity.report().contains("рынок v4"));
+        assertTrue(BuildIdentity.report().contains("рынок v5"));
     }
 }

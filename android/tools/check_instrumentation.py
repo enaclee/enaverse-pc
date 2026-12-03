@@ -23,6 +23,7 @@ REQUIRED = {
         "publicationGateAppliesToBothModels",
         "observedOutcomesAreAtomicAndRetainRealTimes",
         "migration5DoesNotInventLegacyOutcomeTimes",
+        "replayUsesOnlyDecisionAvailableBars",
     },
 }
 

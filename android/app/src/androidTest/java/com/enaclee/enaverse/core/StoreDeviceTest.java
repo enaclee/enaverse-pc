@@ -236,6 +236,28 @@ public class StoreDeviceTest{
             }
         }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
     }
+    @Test public void replayUsesOnlyDecisionAvailableBars()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="replay-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long decision=(System.currentTimeMillis()/MIN-10)*MIN+1000,end=decision/MIN*MIN;
+        try(Store s=new Store(c,name)){
+            s.write(id,Arrays.asList(bar(end-MIN,100),bar(end-2*MIN,99),bar(end-3*MIN,98),bar(end-4*MIN,97),bar(end-5*MIN,96),bar(end,999)));
+            SQLiteDatabase db=s.getWritableDatabase();
+            for(int i:new int[]{1,2,4,5}){
+                long t=end-i*MIN,received=t+MIN,available=i==2?decision+1:received;
+                db.execSQL("INSERT INTO bar_lineage(m,t,source,received_at,published_at,available_at) VALUES(?,?,?, ?,NULL,?)",new Object[]{id,t,"WS_CONFIRMED",received,available});
+            }
+            db.execSQL("INSERT INTO bar_conflicts(m,t,n,first_seen,last_seen,source,o,h,l,c,v) VALUES(?,?,1,?,?,?,100,101,99,100,1)",new Object[]{id,end-4*MIN,decision,decision,"REST_HISTORY"});
+            ReplayWindow r=s.replayWindow(id,decision,6);
+            assertEquals(2,r.count(ReplayWindow.Quality.ELIGIBLE));assertEquals(1,r.count(ReplayWindow.Quality.LATE));assertEquals(1,r.count(ReplayWindow.Quality.UNKNOWN_LINEAGE));assertEquals(1,r.count(ReplayWindow.Quality.CONFLICT_KNOWN));assertEquals(1,r.count(ReplayWindow.Quality.MISSING));
+            assertEquals(1,r.contiguousTail());assertEquals(100,r.eligible().lastEntry().getValue().c,0);assertFalse(r.eligible().containsKey(end));
+            db.execSQL("INSERT INTO bar_conflicts(m,t,n,first_seen,last_seen,source,o,h,l,c,v) VALUES(?,?,1,?,?,?,101,102,100,101,1)",new Object[]{id,end-MIN,decision+1,decision+1,"REST_HISTORY"});
+            ReplayWindow again=s.replayWindow(id,decision,6);assertEquals(r.inputSha256,again.inputSha256);
+            assertFalse(s.replayWindow(id,decision+1,6).eligible().containsKey(end-MIN));
+            assertEquals(2,again.json(true).getJSONArray("eligible_rows").length());
+            assertEquals(0,s.replayWindow("spot:BTCUSDT",decision,6).eligible().size());
+            try{s.replayWindow(id,System.currentTimeMillis()+60000,6);fail();}catch(IllegalArgumentException expected){}
+        }finally{c.deleteDatabase(name);}
+    }
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);

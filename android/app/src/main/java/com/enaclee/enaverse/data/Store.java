@@ -11,6 +11,7 @@ import com.enaclee.enaverse.core.Forecast;
 import com.enaclee.enaverse.core.OrderFlow;
 import com.enaclee.enaverse.core.ScalpStudy;
 import com.enaclee.enaverse.core.PredictionGate;
+import com.enaclee.enaverse.core.ReplayWindow;
 public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
     public Store(Context c,String name){super(c,name,null,6);setWriteAheadLoggingEnabled(true);}
@@ -169,6 +170,19 @@ public final class Store extends SQLiteOpenHelper {
             " AND NOT EXISTS(SELECT 1 FROM bar_conflicts x WHERE x.m=b.m AND x.t=b.t)",new Object[]{recorded,id,recorded});
         d.execSQL("UPDATE "+points+" SET actual=(SELECT b.c FROM bars b WHERE b.m="+points+".m AND b.t="+points+".origin+("+points+".h-1)*60000)"+
             " WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM "+outcomes+" o WHERE o.m="+points+".m AND o.origin="+points+".origin AND o.h="+points+".h)",new Object[]{id});
+    }
+    /** Single cursor snapshot over a fixed M1 interval. Never fills gaps or mutates live state. */
+    public synchronized ReplayWindow replayWindow(String id,long decision,int minutes){
+        if(decision>System.currentTimeMillis())throw new IllegalArgumentException("Replay decision is in the future");
+        ReplayWindow.Builder b=new ReplayWindow.Builder(id,decision,minutes);
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT b.t,b.o,b.h,b.l,b.c,b.v,l.source,l.received_at,l.available_at,x.first_seen FROM bars b LEFT JOIN bar_lineage l ON b.m=l.m AND b.t=l.t LEFT JOIN bar_conflicts x ON b.m=x.m AND b.t=x.t WHERE b.m=? AND b.t>=? AND b.t<? ORDER BY b.t",new String[]{id,Long.toString(b.start()),Long.toString(b.end())})){
+            while(c.moveToNext()){
+                if(Thread.currentThread().isInterrupted())throw new IllegalStateException("Replay interrupted");
+                Market.Bar bar=new Market.Bar(c.getLong(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4),c.getDouble(5));
+                b.add(new ReplayWindow.Observation(bar,c.isNull(6)?null:c.getString(6),c.isNull(7)?0:c.getLong(7),c.isNull(8)?0:c.getLong(8)),c.isNull(9)?0:c.getLong(9));
+            }
+        }
+        return b.finish();
     }
     /** Known availability only; conflicts conservatively quarantined at all times. */
     public synchronized NavigableMap<Long,Market.Bar> loadAsOf(String id,long decision,int cap){

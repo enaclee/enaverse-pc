@@ -48,3 +48,5 @@ Run 66 verified 18/18. Evidence archive test extends checksum corruption with re
 Run 67 verified 20/20. L02.3b MemoryCipherTest random envelope, authenticated roundtrip, wrong password, corruption, truncation, short password. AssistantMemoryDeviceTest.encryptedBackupIsProfileScopedAndTransactional tests profile isolation, notes consent, semantic rollback after valid encryption, no overwrite, time/order, other-profile preservation, notes-free restore. Candidate Android CI pending.
 
 L02.3b exact-source local JVM verification 22/22 assertions, blob 025d9ddffd3118820d30def24315716a9b8b8892. Not Android security proof. Picker profile binding added; Android CI required.
+
+Run 68 verified 21/21. L03.1 ReplayWindowTest covers immutable inputs, stable hash after future evidence, quality partition, missing tail, duplicate/outside bounds. StoreDeviceTest.replayUsesOnlyDecisionAvailableBars exercises real SQLite join, exact cutoff, late and unknown rows, conflict before/after, market isolation and future-decision refusal. Candidate CI pending.

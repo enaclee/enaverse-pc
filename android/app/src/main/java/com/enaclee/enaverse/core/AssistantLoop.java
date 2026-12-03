@@ -38,7 +38,7 @@ public final class AssistantLoop {
                 progress.accept(name);
                 try{String raw=call.getString("arguments");if(raw.length()>50000)throw new IllegalArgumentException("Arguments too large");value=tools.execute(ns,name,new JSONObject(raw));if(value==null||value.length()>65000)throw new IllegalArgumentException("Tool output limit");}
                 catch(java.util.concurrent.CancellationException e){throw e;}
-                catch(Exception e){value=new JSONObject().put("ok",false).put("error",e.getClass().getSimpleName()).toString();}
+                catch(Exception e){JSONObject error=new JSONObject().put("ok",false).put("error",e.getClass().getSimpleName());String detail=e.getMessage();if(detail!=null&&(detail.matches("GitHub HTTP [0-9]{3}")||Arrays.asList("Engine stopped","Unknown market","Source read budget","Invalid source selection","Line outside file","Line exceeds read limit","Unknown table","Only one proposal per turn","Read editable file first","Patch must match exactly once","Tool output limit").contains(detail)))error.put("detail",detail);value=error.toString();}
                 input.put(new JSONObject().put("type","function_call_output").put("call_id",call.getString("call_id")).put("output",value));
             }
         }

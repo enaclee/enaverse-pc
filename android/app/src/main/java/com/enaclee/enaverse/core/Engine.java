@@ -63,9 +63,9 @@ public final class Engine implements AutoCloseable {
         changed();
     }
     /** Read-only bounded assistant archive query; do not hold engine monitor during disk I/O. */
-    public org.json.JSONObject assistantRows(String id,String table,long before,int limit)throws org.json.JSONException{
+    public org.json.JSONObject assistantRows(String id,String table,long before,int afterH,int limit)throws org.json.JSONException{
         synchronized(this){if(closed||!feeds.containsKey(id))throw new IllegalArgumentException("Unknown or stopped market");}
-        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.assistantRows(id,table,before,limit);}
+        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.assistantRows(id,table,before,afterH,limit);}
     }
     public synchronized ResearchGraph researchGraph(String id){return !closed&&scalpId.equals(id)?researchGraph:null;}
     public synchronized void listen(Runnable r){if(!closed)listener=r==null?()->{}:r;}

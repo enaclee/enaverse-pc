@@ -71,7 +71,7 @@ public final class RegimeDetector {
     private static double median(double[] a){double[] v=a.clone();Arrays.sort(v);return v.length%2==1?v[v.length/2]:v[v.length/2-1]/2+v[v.length/2]/2;}
     private static double bpsLog(double a,double b){return (Math.log(a)-Math.log(b))*10000;}
     private static double rms(double[] x,int start,int n){double sum=0;for(int i=start;i<start+n;i++)sum+=x[i]*x[i];return Math.sqrt(sum/n);}
-    private static final class Bin{double high=0,low=Double.POSITIVE_INFINITY,close;long known;}
+    private static final class Bin{double high=0,low=Double.POSITIVE_INFINITY,close;}
     private static Reading missing(int h,long close,State state,String reason){return new Reading(h,0,0,close,0,state,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,reason,RegimeCandidates.Result.empty());}
     private static Reading read(ReplayWindow w,NavigableMap<Long,Bar> map,int h,Liquidity liquidity,boolean live){
         int n=h==1?20:8;long width=h*MIN,end=w.end/width*width;
@@ -79,7 +79,6 @@ public final class RegimeDetector {
         long needed=(n+1L)*width;
         if(end-w.start<needed)return missing(h,end,State.UNKNOWN,"history window too short");
         ArrayList<Bin> reverse=new ArrayList<>();
-        long maxKnown=0;
         for(int i=1;i<=n+25;i++){
             long start=end-i*width;if(start<w.start)break;
             Bin b=new Bin();boolean complete=true;
@@ -100,12 +99,12 @@ public final class RegimeDetector {
         double norm=trSum>0?median(Arrays.copyOfRange(ret,first,count))/(trSum/n):0;
         double consistency=sign/(double)n,efficiency=abs>0?Math.abs(sum)/abs:0,vol=rms(ret,first,n);
         // Current volatility is excluded from reference; prior rolling windows end strictly before current close.
-        int refN=Math.min(24,first);double rank=Double.NaN,ratio=Double.NaN;
+        int refN=Math.min(24,first);double rank=Double.NaN,ratio=Double.NaN;boolean flatReference=false;
         if(refN>=12){double[] ref=new double[refN];int less=0,equal=0;for(int j=0;j<refN;j++){ref[j]=rms(ret,first-1-j,n);if(ref[j]<vol)less++;else if(ref[j]==vol)equal++;}
-            rank=(less+.5*equal)/refN;double base=median(ref);ratio=base>0?vol/base:vol==0?1:Double.NaN;
+            rank=(less+.5*equal)/refN;double base=median(ref);flatReference=base==0;ratio=base>0?vol/base:vol==0?1:Double.NaN;
         }
         double typical=median(Arrays.copyOfRange(tr,first,count-1));double expansion=typical>0?tr[count-1]/typical:tr[count-1]==0?1:Double.NaN;
-        boolean shock=(Double.isFinite(rank)&&rank>=.95&&Double.isFinite(ratio)&&ratio>=2.5)||(Double.isFinite(expansion)&&expansion>=3&&Math.abs(ret[count-1])>=2*Math.max(1e-12,medianAbs(ret,first,count-1)));
+        boolean shock=(Double.isFinite(rank)&&rank>=.95&&(Double.isFinite(ratio)&&ratio>=2.5||flatReference&&vol>=5))||(Double.isFinite(expansion)&&expansion>=3&&Math.abs(ret[count-1])>=2*Math.max(1e-12,medianAbs(ret,first,count-1)));
         boolean up=norm>=.25,down=norm<=-.25,pos=consistency>=.5,neg=consistency<=-.5,efficient=efficiency>=.55;
         State raw;String reason;double agreement;
         if(shock){raw=State.VOLATILITY_SHOCK;reason="volatility / last-range expansion rule";agreement=1;}
@@ -114,7 +113,7 @@ public final class RegimeDetector {
         else if(efficiency<=.35&&Math.abs(consistency)<=.35){raw=State.RANGE;reason="low directional efficiency and consistency";agreement=1;}
         else{raw=State.TRANSITION;reason="directional rules disagree";agreement=Math.max((up?1:0)+(pos?1:0),(down?1:0)+(neg?1:0))/3d+(efficient?1/3d:0);}
         // Exact conservative availability for all bins used, including earlier reference windows.
-        maxKnown=w.latestAvailability();
+        long maxKnown=w.latestAvailability();
         RegimeCandidates.Result alternatives=RegimeCandidates.evaluate(ret,first);
         return new Reading(h,n,refN,end,maxKnown,raw,norm,consistency,efficiency,vol,rank,expansion,ratio,agreement,reason,alternatives);
     }
@@ -142,7 +141,11 @@ public final class RegimeDetector {
                 tracks.add(new Track(r,raw,raw,State.UNKNOWN,changed?at:p.knownAt,changed?at:p.confirmedAt,0,changed?r.close:p.confirmedClose,changed?1:p.dwell+(r.close>p.reading.close?1:0),0,changed));continue;
             }
             if(p!=null&&r.close==p.reading.close){
-                tracks.add(new Track(r,p.state,p.confirmed,p.pending,p.knownAt,p.confirmedAt,p.pendingAt,p.confirmedClose,p.dwell,p.pendingCount,false));continue;
+                // No second confirmation from the same closed bin. If availability changed,
+                // hold a transition until a genuinely new completed bin can confirm it.
+                if(r.raw!=p.reading.raw)tracks.add(new Track(r,State.TRANSITION,p.confirmed,r.raw,p.knownAt,p.confirmedAt,at,p.confirmedClose,p.dwell,0,false));
+                else tracks.add(new Track(r,p.state,p.confirmed,p.pending,p.knownAt,p.confirmedAt,p.pendingAt,p.confirmedClose,p.dwell,p.pendingCount,false));
+                continue;
             }
             if(p!=null&&r.close!=p.reading.close+r.minutes*MIN)p=null;
             State confirmed=p==null?State.UNKNOWN:p.confirmed;

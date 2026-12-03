@@ -240,10 +240,15 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Датасеты").setItems(names,(d,i)->{
             final String[] report={null};boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,names[i]);report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;},error->{if(!isDestroyed()){
                 AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(error==null?"Датасет проверен":"Ошибка датасета").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null);
-                if(error==null)dialog.setNeutralButton("Replay",(x,w)->chooseDatasetFrame(names[i]));dialog.show();
+                if(error==null)dialog.setNeutralButton("Replay",(x,w)->chooseDatasetFrame(names[i])).setNegativeButton("Режимы · исследование",(x,w)->studyRegimes(names[i]));dialog.show();
             }});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         }).setNegativeButton("Закрыть",null).show();
+    }
+    private void studyRegimes(String name){
+        final File dir=datasetDirectory();final String[] report={null};
+        boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=RegimeStudy.report(v.dataset,v.sha256);},error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Режимы · исследование":"Исследование недоступно").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+        if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void chooseDatasetFrame(String name){
         EditText at=new EditText(this);at.setSingleLine(true);at.setHint("2026-12-01T12:00:00Z");

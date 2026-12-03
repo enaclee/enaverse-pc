@@ -152,6 +152,7 @@ public final class Engine implements AutoCloseable {
     public synchronized String computeError(){return computeError;}
     public synchronized void connection(String category,String reason){
         if(closed)return;feedEpoch++;flowGraph.clear();flowAt=0;
+        Feed selectedRegime=feeds.get(regimeId);if(selectedRegime!=null&&selectedRegime.market.category.equals(category)){regimeGeneration++;regimeCurrent=null;regimeStatus="Разрыв соединения; новое подтверждение обязательно";}
         for(Feed f:feeds.values())if(f.market.category.equals(category)){f.quote=f.top=null;f.forming=null;f.book.reset();f.topBook.reset();f.profile.reset();f.flow.reset(System.currentTimeMillis());f.chartSeries.reset();f.liquidations.reset();f.derivatives.reset();f.telemetry.disconnected();f.error=reason;f.ack=reason;f.liqAck=reason;}changed();
     }
     public synchronized InstrumentRegistry.View instrument(String id){Feed f=feeds.get(id);return f==null?null:f.instrument.view();}

@@ -87,8 +87,8 @@ public final class CrossFeatures {
         double mean=0,m2=0;int spreads=0;
         for(int i=1;i<=120;i++){double x=ret(maps,selected.id,t-i*MIN,1)-ret(maps,peer,t-i*MIN,1);if(Double.isFinite(x)){spreads++;double d=x-mean;mean+=d/spreads;m2+=d*(x-mean);}}
         double latest=ret(maps,selected.id,t,1)-ret(maps,peer,t,1);
-        double z=spreads>=40&&m2>0&&Double.isFinite(latest)?(latest-mean)/Math.sqrt(m2/(spreads-1)):Double.NaN;
-        v(b,"cross.return_spread_z","z","current paired return spread minus prior mean, divided by prior sample SD",src,"120 previous paired minutes; current excluded",Role.CANDIDATE,z,spreads,40,own.end,known);
+        double spreadZ=spreads>=40&&m2>0&&Double.isFinite(latest)?(latest-mean)/Math.sqrt(m2/(spreads-1)):Double.NaN;
+        v(b,"cross.return_spread_z","z","current paired return spread minus prior mean, divided by prior sample SD",src,"120 previous paired minutes; current excluded",Role.CANDIDATE,spreadZ,spreads,40,own.end,known);
         // Factor residual: OLS fit only earlier observations, current return excluded from fit.
         String btc="linear:BTCUSDT";double sx=0,sy=0,sxx=0,sxy=0;int pairs=0;
         if(!selected.asset.equals("BTC"))for(int i=1;i<=120;i++){double x=ret(maps,btc,t-i*MIN,1),y=ret(maps,selected.id,t-i*MIN,1);if(Double.isFinite(x)&&Double.isFinite(y)){pairs++;sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;}}

@@ -19,7 +19,7 @@ public class FeatureDeviceTest {
             assertTrue(result.values().size()>40);
             assertEquals(result.sha256,result.json().getString("feature_sha256"));assertEquals(engine.markets().size(),result.sourceHashes.size());assertTrue(result.computedAt>0);
             try{engine.features("linear:UNKNOWN");fail();}catch(IllegalArgumentException expected){}
-        }finally{c.deleteDatabase(marketDb);c.deleteDatabase(evidenceDb);}
+        }finally{c.deleteDatabase(marketDb);c.deleteDatabase(evidenceDb);c.deleteDatabase(marketDb+".regime");}
     }
     @Test public void strictFeatureFrameMatchesFrozenReplayAndRejectsFutureInputs()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();

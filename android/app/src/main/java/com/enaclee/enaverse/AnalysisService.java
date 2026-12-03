@@ -21,7 +21,8 @@ public final class AnalysisService extends Service {
         worker.execute(()->{String error=null;try{task.run();}catch(Exception e){error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}final String result=error;new Handler(Looper.getMainLooper()).post(()->{maintenance=false;done.accept(result);});});return true;
     }
     private final LocalBinder binder=new LocalBinder();
-    public static final String CAPTURE_MARKET="capture_market";
+    public static final String CAPTURE_MARKET="capture_market",ARCHIVE_MARKET="archive_market";
+    public String archiveReport(){BybitFeed f=feed;return f==null?"Расширенная история не активна; курсор сохраняется локально":f.archiveReport();}
     private volatile EventRecorder capture;private volatile String captureStatus="Запись событий не запрошена";
     public String captureReport(){EventRecorder r=capture;return r==null?captureStatus:r.report();}
     private volatile Engine engine;private volatile BybitFeed feed;
@@ -46,7 +47,7 @@ public final class AnalysisService extends Service {
         if(maintenance){status="Выполняется резервное копирование";stopSelf();return START_NOT_STICKY;}
         try{startForeground(701,notification());}catch(RuntimeException e){status="Фоновый запуск недоступен: "+e.getClass().getSimpleName();stopSelf();return START_NOT_STICKY;}
         active=true;status="Загрузка локальной истории…";int g=++generation;
-        final String captureMarket=intent.getStringExtra(CAPTURE_MARKET);capture=null;captureStatus="Запись событий не запрошена";
+        final String captureMarket=intent.getStringExtra(CAPTURE_MARKET),archiveMarket=intent.getStringExtra(ARCHIVE_MARKET);capture=null;captureStatus="Запись событий не запрошена";
         worker.execute(()->{
             Engine local=null;BybitFeed network=null;
             try{
@@ -56,10 +57,10 @@ public final class AnalysisService extends Service {
                         recorder=EventRecorder.open(new File(getFilesDir(),"event-captures"),captureMarket);capture=recorder;
                     }catch(Exception ex){captureStatus="Запись не запущена: "+ex.getClass().getSimpleName();}
                 }
-                network=new BybitFeed(local,recorder);
+                network=new BybitFeed(local,recorder,getApplicationContext(),archiveMarket);
                 if(!active||destroyed||g!=generation){network.close();local.close();return;}
                 network.start();
-                synchronized(this){if(!active||destroyed||g!=generation){network.close();local.close();return;}engine=local;feed=network;status="Аналитическое ядро запущено";}
+                synchronized(this){if(!active||destroyed||g!=generation){network.close();local.close();return;}engine=local;feed=network;status="LIVE · Аналитическое ядро запущено";}
             }catch(Exception e){if(network!=null)network.close();if(local!=null)local.close();if(g==generation){String error="Ошибка запуска: "+e.getClass().getSimpleName()+": "+e.getMessage();new Handler(Looper.getMainLooper()).post(()->{if(g==generation){halt();status=error;}});}}
         });
         return START_NOT_STICKY;

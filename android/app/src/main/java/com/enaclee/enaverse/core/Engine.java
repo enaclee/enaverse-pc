@@ -44,6 +44,13 @@ public final class Engine implements AutoCloseable {
     private static String researchPeer(Market m){if(m.asset.equals("GOLD")){if(m.symbol.startsWith("PAXG"))return (m.category.equals("spot")?"linear:":"spot:")+"PAXGUSDT";if(m.category.equals("spot"))return "linear:XAUTUSDT";return "spot:XAUTUSDT";}return (m.category.equals("spot")?"linear:":"spot:")+m.symbol;}
     public synchronized long oldestStored(String id){return closed?0:store.oldest(id);}
     public synchronized void archiveResearch(String id,List<Bar> bars,long received,long published){if(!closed&&feeds.containsKey(id))store.writeObserved(id,bars,Store.BarSource.REST_RESEARCH,received,published);}
+    public synchronized boolean archiveHistoryPage(String id,List<Bar> bars,long received,long published){
+        if(closed||!feeds.containsKey(id))return false;
+        store.writeObserved(id,bars,Store.BarSource.REST_RESEARCH,received,published);return true;
+    }
+    public String historyCoverage(String id,long start,long end){
+        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.historyCoverage(id,start,end);}
+    }
     private void computeScalp(){
         final String id,peer;final long end,generation,now=System.currentTimeMillis();synchronized(this){Feed f=feeds.get(scalpId);if(closed||f==null||f.bars.isEmpty())return;id=scalpId;generation=scalpGeneration;end=f.bars.lastKey();peer=researchPeer(f.market);if(end==scalpEnd&&(now-scalpAttempt<60000||scalpPublished==end+MIN))return;scalpEnd=end;scalpAttempt=now;}
         final NavigableMap<Long,Bar> own,related;

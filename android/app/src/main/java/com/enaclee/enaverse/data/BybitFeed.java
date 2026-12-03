@@ -1,9 +1,12 @@
 package com.enaclee.enaverse.data;
 import com.enaclee.enaverse.core.*;
 import android.os.SystemClock;
+import android.content.Context;
+import android.content.SharedPreferences;
 import okhttp3.*;
 import org.json.*;
 import java.util.*;
+import java.io.IOException;
 import java.util.concurrent.*;
 import static com.enaclee.enaverse.core.Market.*;
 import com.enaclee.enaverse.core.FeedTelemetry.Topic;
@@ -11,7 +14,10 @@ import com.enaclee.enaverse.core.FeedTelemetry.Ack;
 import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
 /** Two public WebSockets; no authentication, no private/trading endpoints. REST limited to history and discovery. */
 public final class BybitFeed implements AutoCloseable {
-    private final Engine core;private final EventRecorder recorder;private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
+    private final Engine core;private final EventRecorder recorder;
+    private final Context archiveContext;private final String archiveMarket;private final SharedPreferences checkpoints;
+    private volatile String archiveStatus="Расширенная история не запрошена";
+    public String archiveReport(){return archiveStatus;}private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(),rest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Channel> channels=new HashMap<>();private volatile boolean closed=false;
     private final class Channel{
@@ -89,7 +95,13 @@ public final class BybitFeed implements AutoCloseable {
         synchronized void stop(){captureControl("STOP_CHANNEL");generation++;opened=false;subscriptions.reset();if(ws!=null)ws.cancel();ws=null;}
     }
     public BybitFeed(Engine core){this(core,null);}
-    public BybitFeed(Engine core,EventRecorder recorder){this.core=core;this.recorder=recorder;channels.put("spot",new Channel("spot"));channels.put("linear",new Channel("linear"));}
+    public BybitFeed(Engine core,EventRecorder recorder){this(core,recorder,null,null);}
+    public BybitFeed(Engine core,EventRecorder recorder,Context context,String archiveMarket){
+        this.core=core;this.recorder=recorder;archiveContext=context;this.archiveMarket=archiveMarket;
+        checkpoints=context==null?null:context.getSharedPreferences("history-checkpoints-v1",Context.MODE_PRIVATE);
+        if(archiveMarket!=null)archiveStatus="Расширенная история: "+archiveMarket+" · ожидает REST";
+        channels.put("spot",new Channel("spot"));channels.put("linear",new Channel("linear"));
+    }
     public void start(){for(Channel c:channels.values())c.connect();timer.scheduleWithFixedDelay(()->{for(Channel c:channels.values())c.pulse();},20,20,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(this::backfill,0,15,TimeUnit.MINUTES);}
     private static double d(JSONObject o,String key)throws JSONException{return Double.parseDouble(o.getString(key));}
     private static Double optional(JSONObject o,String key){if(!o.has(key))return null;try{double x=d(o,key);return Double.isFinite(x)?x:Double.NaN;}catch(Exception e){return Double.NaN;}}
@@ -168,7 +180,7 @@ public final class BybitFeed implements AutoCloseable {
             catch(InterruptedException e){Thread.currentThread().interrupt();return;}
             catch(Exception e){core.rest(m.id,e.getClass().getSimpleName()+": "+e.getMessage());}
         }
-        try{extendResearch();}catch(HttpError ex){core.discovery("История CScalp: "+ex.getMessage());}catch(InterruptedException ex){Thread.currentThread().interrupt();}catch(Exception ex){core.discovery("История CScalp: "+ex.getClass().getSimpleName());}
+        try{extendResearch();extendArchive();}catch(HttpError ex){core.discovery("История CScalp: "+ex.getMessage());if(archiveMarket!=null)archiveStatus="История: "+ex.getMessage()+" · курсор сохранён, повтор через REST цикл";}catch(InterruptedException ex){Thread.currentThread().interrupt();}catch(Exception ex){core.discovery("История CScalp: "+ex.getClass().getSimpleName());if(archiveMarket!=null)archiveStatus="История остановлена до следующего REST цикла: "+ex.getClass().getSimpleName();}
     }
     /** One additional historical page per selected source per REST cycle, bounded to 14 days. */
     private void extendResearch()throws Exception{
@@ -180,6 +192,47 @@ public final class BybitFeed implements AutoCloseable {
             for(int i=0;i<list.length();i++){JSONArray a=list.getJSONArray(i);long t=Long.parseLong(a.getString(0));if(t<floor||t>=oldest)continue;bars.add(new Bar(t,Double.parseDouble(a.getString(1)),Double.parseDouble(a.getString(2)),Double.parseDouble(a.getString(3)),Double.parseDouble(a.getString(4)),Double.parseDouble(a.getString(5))));}
             core.archiveResearch(m.id,bars,received,published);Thread.sleep(250);
         }
+    }
+    /** Opt-in one-market 90-day archive. At most six fixed calendar windows per REST cycle.
+     * Successful empty windows are attempted, not complete. Checkpoint is not market data. */
+    private void extendArchive()throws Exception{
+        if(archiveMarket==null||checkpoints==null||closed)return;
+        Market m=null;for(Market x:core.markets())if(x.id.equals(archiveMarket))m=x;
+        if(m==null){archiveStatus="История: инструмент не активен";return;}
+        InstrumentRegistry.View metadata=core.instrument(m.id);
+        long now=System.currentTimeMillis();
+        if(metadata==null||metadata.spec==null||metadata.fetch!=InstrumentRegistry.Fetch.FOUND||!metadata.spec.fresh(now,SystemClock.elapsedRealtime())){
+            archiveStatus="История: ожидается актуальная спецификация инструмента";return;
+        }
+        String key="plan:"+m.id;String saved=checkpoints.getString(key,null);HistoryPlan plan;
+        if(saved==null){
+            plan=HistoryPlan.start(now,metadata.spec.launch,metadata.spec.delivery);
+            if(!savePlan(key,plan))throw new IOException("Checkpoint unavailable");
+        }else{
+            JSONObject j=new JSONObject(saved);plan=new HistoryPlan(j.getLong("floor"),j.getLong("end"),j.getLong("cursor"));
+            if(metadata.spec.launch>0&&plan.floor<metadata.spec.launch-MIN||metadata.spec.delivery>0&&plan.end>metadata.spec.delivery){
+                archiveStatus="История: сроки инструмента изменились; сохранённый план не продолжен";return;
+            }
+        }
+        for(int page=0;page<6&&!plan.done()&&!closed&&!Thread.currentThread().isInterrupted();page++){
+            if(archiveContext.getFilesDir().getUsableSpace()<256L*1024*1024){archiveStatus="История: недостаточно свободного места, курсор сохранён";return;}
+            Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","1000");p.put("start",Long.toString(plan.pageStart()));p.put("end",Long.toString(plan.pageEndInclusive()));
+            JSONObject response=get("/v5/market/kline",p),result=response.getJSONObject("result");long received=System.currentTimeMillis(),published=response.optLong("time",0);
+            if(!m.category.equals(result.getString("category"))||!m.symbol.equals(result.getString("symbol")))throw new JSONException("History identity mismatch");
+            JSONArray list=result.getJSONArray("list");if(list.length()>HistoryPlan.PAGE_MINUTES)throw new JSONException("History page limit");
+            List<Bar> bars=new ArrayList<>();Set<Long> seen=new HashSet<>();
+            for(int i=0;i<list.length();i++){
+                JSONArray row=list.getJSONArray(i);long t=Long.parseLong(row.getString(0));
+                if(!plan.accepts(t)||!seen.add(t)||t+MIN>received||published>0&&t+MIN>published)throw new JSONException("History window mismatch");
+                bars.add(new Bar(t,Double.parseDouble(row.getString(1)),Double.parseDouble(row.getString(2)),Double.parseDouble(row.getString(3)),Double.parseDouble(row.getString(4)),Double.parseDouble(row.getString(5))));
+            }
+            if(closed||!core.archiveHistoryPage(m.id,bars,received,published))return;
+            HistoryPlan next=plan.advance();if(!savePlan(key,next))throw new IOException("Checkpoint unavailable");plan=next;Thread.sleep(250);
+        }
+        archiveStatus=m.id+" · "+(plan.done()?"Диапазон просмотрен":"Загрузка возобновляема")+" · проверено "+plan.attemptedMinutes()+" / "+plan.totalMinutes()+" календарных минут\n"+core.historyCoverage(m.id,plan.floor,plan.end)+(metadata.spec.launch==0?"\nДата листинга неизвестна":"")+"\nПустой интервал не означает закрытый рынок. Данные REST не считаются доступными в прошлом.";
+    }
+    private boolean savePlan(String key,HistoryPlan p)throws JSONException{
+        return checkpoints.edit().putString(key,new JSONObject().put("floor",p.floor).put("end",p.end).put("cursor",p.cursor).toString()).commit();
     }
     @Override public void close(){closed=true;for(Channel c:channels.values())c.stop();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();}
 }

@@ -13,6 +13,7 @@ import com.enaclee.enaverse.core.ScalpStudy;
 import com.enaclee.enaverse.core.PredictionGate;
 import com.enaclee.enaverse.core.ReplayWindow;
 import com.enaclee.enaverse.core.ResearchDataset;
+import com.enaclee.enaverse.core.HistoryPlan;
 public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
     public Store(Context c,String name){super(c,name,null,6);setWriteAheadLoggingEnabled(true);}
@@ -189,6 +190,15 @@ public final class Store extends SQLiteOpenHelper {
     public synchronized boolean hasArchivedMarket(String id){
         if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}"))return false;
         try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bars WHERE m=? LIMIT 1",new String[]{id})){return c.moveToFirst();}
+    }
+    /** Calendar slot coverage, never proof that every slot should trade. */
+    public synchronized String historyCoverage(String id,long start,long end){
+        if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}")||start<=0||end<=start||start%Market.MIN!=0||end%Market.MIN!=0||end-start>HistoryPlan.DAYS*1440L*Market.MIN)throw new IllegalArgumentException("Invalid coverage range");
+        long total=(end-start)/Market.MIN;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT count(*),coalesce(sum(CASE WHEN l.available_at IS NOT NULL AND l.received_at>=b.t+60000 AND l.available_at>=l.received_at THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN x.first_seen IS NOT NULL THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN x.first_seen IS NULL AND l.available_at IS NOT NULL AND l.received_at>=b.t+60000 AND l.available_at>=l.received_at THEN 1 ELSE 0 END),0) FROM bars b LEFT JOIN bar_lineage l ON b.m=l.m AND b.t=l.t LEFT JOIN bar_conflicts x ON b.m=x.m AND b.t=x.t WHERE b.m=? AND b.t>=? AND b.t<?",new String[]{id,Long.toString(start),Long.toString(end)})){
+            if(!c.moveToFirst())throw new IllegalStateException("Coverage unavailable");
+            return "Календарные M1: "+total+" · сохранено "+c.getLong(0)+" · отсутствует "+(total-c.getLong(0))+" · известная доступность "+c.getLong(1)+" · конфликты "+c.getLong(2)+" · известная доступность без конфликта "+c.getLong(3)+" · время доступности не подтверждено "+(c.getLong(0)-c.getLong(1));
+        }
     }
     /** Freeze current archive rows in one read transaction; no synthetic historical availability. */
     public synchronized ResearchDataset freezeDataset(String id,long start,long end,long trainEnd,long validationEnd,int lookback,int horizon,int embargo,int delay){

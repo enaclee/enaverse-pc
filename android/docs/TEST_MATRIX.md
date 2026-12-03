@@ -70,3 +70,5 @@ Run 71 verified 23/23. L03.2c EventReplayTest tests prefix isolation, missing re
 L03.2c review: independent suffix fingerprint test, ticker delta field provenance, duplicate and future trades, unsupported frame counts; required Android EventCaptureDeviceTest extended to verified prefix reconstruction. Candidate CI pending.
 
 L03.3 DatasetArchiveTest: split boundaries, late feature, future conflict, target separation, rolling coverage vs brute-force, readback/digest and damage. Android integration test pending.
+
+L03.4 HistoryPlanTest covers 129600 calendar minutes across 130 pages, fixed cursor/resume, listing/delivery alignment, boundaries. Network, actual multi-month coverage and physical resource measurement remain unverified. Android integration test pending.

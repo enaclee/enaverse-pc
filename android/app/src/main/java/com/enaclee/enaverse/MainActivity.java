@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714,EXPORT_CAPTURE=715;
     private String pendingCaptureName;
-    private TextView maintenanceStatus,updateStatus,captureStatus;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
+    private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
     private Engine.View lastView;private boolean scalpMode=false;private boolean[] layers={true,true,true,true};private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
@@ -149,6 +149,11 @@ public final class MainActivity extends Activity {
         Button captureArchive=btn("Архив событий · проверка и экспорт");captureArchive.setOnClickListener(v->chooseCapture());captureCard.addView(captureArchive);
         LinearLayout datasets=card("HISTORICAL_RESEARCH · датасеты");
         datasets.addView(text("Фиксированные M1-выборки текущего рынка. Строгая доступность, без обучения и без подмены пропусков.",12,true));
+        archiveStatus=text("Расширенная история не активна",12,true);datasets.addView(archiveStatus);
+        Button archive=btn("Загрузить / продолжить 90 суток M1");archive.setOnClickListener(v->{
+            if(service==null||service.active()||AnalysisService.maintenance()){set(archiveStatus,"Сначала останови анализ.");return;}
+            String id=selected;new AlertDialog.Builder(this).setTitle("История "+id).setMessage("Один выбранный рынок, фиксированный диапазон до 90 суток. До шести страниц за REST цикл (15 минут). Курсор сохраняется после записи; при остановке можно продолжить. Пропуски не заполняются, доступность данных задним числом не меняется.").setNegativeButton("Отмена",null).setPositiveButton("Запустить",(d,w)->startSession(null,id)).show();
+        });datasets.addView(archive);
         Button freeze=btn("Зафиксировать датасет");freeze.setOnClickListener(v->chooseDataset());datasets.addView(freeze);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);
@@ -309,7 +314,8 @@ public final class MainActivity extends Activity {
         set(maintenanceStatus,ok?"Обработка базы…":"Останови анализ и повтори операцию.");
     }
     private void startSession(){startSession(null);}
-    private void startSession(String captureMarket){if(!visible||AnalysisService.maintenance()||service!=null&&service.active())return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{Intent i=new Intent(this,AnalysisService.class);if(captureMarket!=null)i.putExtra(AnalysisService.CAPTURE_MARKET,captureMarket);startForegroundService(i);set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
+    private void startSession(String captureMarket){startSession(captureMarket,null);}
+    private void startSession(String captureMarket,String archiveMarket){if(!visible||AnalysisService.maintenance()||service!=null&&service.active())return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{Intent i=new Intent(this,AnalysisService.class);if(captureMarket!=null)i.putExtra(AnalysisService.CAPTURE_MARKET,captureMarket);if(archiveMarket!=null)i.putExtra(AnalysisService.ARCHIVE_MARKET,archiveMarket);startForegroundService(i);set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
     private void stopSession(){startService(new Intent(this,AnalysisService.class).setAction(AnalysisService.STOP));}
     private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},350);}
     private static String f(double d){return Double.isFinite(d)?String.format(Locale.US,"%.6g",d):"—";}
@@ -361,6 +367,7 @@ public final class MainActivity extends Activity {
     private static String fallback(String id){return id.contains("XAUT")||id.contains("PAXG")||id.contains("XAUUSDT")?"linear:XAUUSDT":"linear:BTCUSDT";}
     private void render(){
         if(captureStatus!=null&&service!=null)set(captureStatus,service.captureReport());
+        if(archiveStatus!=null&&service!=null)set(archiveStatus,service.archiveReport());
         Engine e=engine();if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
         if(!full){String label=service!=null&&service.active()?"Остановить анализ":"Запустить анализ";set(run,label);run.setEnabled(service!=null&&!AnalysisService.maintenance());}
         if(e==null){lastView=null;set(status,service==null?"Подключение к ядру…":service.status());set(price,"—");set(quoteNote,"Анализ остановлен");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo))set(v,"Нет активных данных");return;}

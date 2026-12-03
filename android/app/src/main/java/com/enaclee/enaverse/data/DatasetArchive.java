@@ -20,17 +20,22 @@ public final class DatasetArchive {
     public static String write(ResearchDataset ds,OutputStream out)throws IOException{
         MessageDigest hash=digest();DigestOutputStream stream=new DigestOutputStream(out,hash);DataOutputStream d=new DataOutputStream(stream);
         d.writeInt(MAGIC);d.writeUTF(ResearchDataset.VERSION);d.writeUTF("UTC");d.writeUTF(SOURCE);d.writeUTF(TERMS);d.writeUTF("redistribution-unverified");d.writeUTF("strict-local-observed");
-        d.writeUTF(ds.market);d.writeLong(ds.start);d.writeLong(ds.end);d.writeLong(ds.frozen);d.writeLong(ds.trainEnd);d.writeLong(ds.validationEnd);d.writeInt(ds.lookback);d.writeInt(ds.horizon);d.writeInt(ds.embargo);d.writeInt(ds.rows().size());
+        d.writeUTF(ds.market);d.writeLong(ds.start);d.writeLong(ds.end);d.writeLong(ds.frozen);d.writeLong(ds.trainEnd);d.writeLong(ds.validationEnd);d.writeInt(ds.lookback);d.writeInt(ds.horizon);d.writeInt(ds.embargo);d.writeInt(ds.decisionDelayMs);d.writeInt(ds.rows().size());
         for(ResearchDataset.Row r:ds.rows()){
             Market.Bar b=r.bar;d.writeLong(b.t);d.writeDouble(b.o);d.writeDouble(b.h);d.writeDouble(b.l);d.writeDouble(b.c);d.writeDouble(b.v);d.writeUTF(r.source==null?"":r.source);d.writeLong(r.received);d.writeLong(r.available);d.writeLong(r.conflict);
         }
         stream.on(false);byte[] checksum=hash.digest();d.write(checksum);d.flush();return hex(checksum);
     }
+    private static final class Limited extends FilterInputStream{
+        long n;Limited(InputStream in){super(in);}
+        @Override public int read()throws IOException{int b=in.read();if(b!=-1&&++n>MAX_BYTES)throw new IOException("Dataset byte limit");return b;}
+        @Override public int read(byte[] b,int off,int len)throws IOException{int k=in.read(b,off,(int)Math.min(len,MAX_BYTES-n+1));if(k>0&&(n+=k)>MAX_BYTES)throw new IOException("Dataset byte limit");return k;}
+    }
     public static Verified read(InputStream in)throws IOException{
-        MessageDigest hash=digest();DigestInputStream stream=new DigestInputStream(new BufferedInputStream(in),hash);DataInputStream d=new DataInputStream(stream);
+        MessageDigest hash=digest();DigestInputStream stream=new DigestInputStream(new Limited(new BufferedInputStream(in)),hash);DataInputStream d=new DataInputStream(stream);
         try{
             if(d.readInt()!=MAGIC||!ResearchDataset.VERSION.equals(d.readUTF())||!"UTC".equals(d.readUTF())||!SOURCE.equals(d.readUTF())||!TERMS.equals(d.readUTF())||!"redistribution-unverified".equals(d.readUTF())||!"strict-local-observed".equals(d.readUTF()))throw new IOException("Unknown dataset manifest");
-            String market=d.readUTF();long start=d.readLong(),end=d.readLong(),frozen=d.readLong(),train=d.readLong(),validation=d.readLong();int lookback=d.readInt(),h=d.readInt(),embargo=d.readInt(),n=d.readInt();
+            String market=d.readUTF();long start=d.readLong(),end=d.readLong(),frozen=d.readLong(),train=d.readLong(),validation=d.readLong();int lookback=d.readInt(),h=d.readInt(),embargo=d.readInt(),delay=d.readInt(),n=d.readInt();
             if(n<0||n>ResearchDataset.MAX_MINUTES)throw new IOException("Dataset row limit");
             List<ResearchDataset.Row> rows=new ArrayList<>(n);long previous=0;
             for(int i=0;i<n;i++){
@@ -42,7 +47,7 @@ public final class DatasetArchive {
             }
             stream.on(false);byte[] expected=hash.digest(),stored=new byte[32];d.readFully(stored);
             if(!MessageDigest.isEqual(expected,stored)||d.read()!=-1)throw new IOException("Dataset checksum mismatch");
-            return new Verified(new ResearchDataset(market,start,end,frozen,train,validation,lookback,h,embargo,rows),hex(stored));
+            return new Verified(new ResearchDataset(market,start,end,frozen,train,validation,lookback,h,embargo,delay,rows),hex(stored));
         }catch(IllegalArgumentException ex){throw new IOException("Invalid dataset",ex);}
     }
     public static synchronized File save(File dir,ResearchDataset ds)throws IOException{

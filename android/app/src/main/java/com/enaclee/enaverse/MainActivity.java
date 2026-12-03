@@ -192,18 +192,19 @@ public final class MainActivity extends Activity {
         EditText days=new EditText(this);days.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);days.setText("14");days.setHint("Дней: 1–14");form.addView(days);
         EditText lookback=new EditText(this);lookback.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);lookback.setText("60");lookback.setHint("Lookback минут");form.addView(lookback);
         EditText horizon=new EditText(this);horizon.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);horizon.setText("5");horizon.setHint("Горизонт: 1–5");form.addView(horizon);
+        EditText delay=new EditText(this);delay.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);delay.setText("5000");delay.setHint("Задержка решения, мс (0–30000)");form.addView(delay);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Датасет "+id).setMessage("Последние 1–14 суток. Разделение 60/20/20 по времени, embargo = горизонт, входы и исходы не пересекают границы. Локальная доступность; старые данные могут дать 0 пригодных примеров.").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            int n,l,h;try{n=Integer.parseInt(days.getText().toString());l=Integer.parseInt(lookback.getText().toString());h=Integer.parseInt(horizon.getText().toString());if(n<1||n>14||l<1||l>4500||h<1||h>5||n*1440/5<l+2*h)throw new NumberFormatException();}catch(NumberFormatException e){days.setError("Проверь диапазон и длину разделов");return;}
+            int n,l,h,ms;try{n=Integer.parseInt(days.getText().toString());l=Integer.parseInt(lookback.getText().toString());h=Integer.parseInt(horizon.getText().toString());ms=Integer.parseInt(delay.getText().toString());if(ms<0||ms>30000||n<1||n>14||l<1||l>4500||h<1||h>5||n*1440/5<l+2*h)throw new NumberFormatException();}catch(NumberFormatException e){days.setError("Проверь диапазон и длину разделов");return;}
             long end=System.currentTimeMillis()/MIN*MIN,start=end-n*1440L*MIN,train=start+n*1440L*3/5*MIN,validation=start+n*1440L*4/5*MIN;
-            dialog.dismiss();freezeDataset(id,start,end,train,validation,l,h);
+            dialog.dismiss();freezeDataset(id,start,end,train,validation,l,h,ms);
         }));dialog.show();
     }
-    private void freezeDataset(String id,long start,long end,long train,long validation,int lookback,int horizon){
+    private void freezeDataset(String id,long start,long end,long train,long validation,int lookback,int horizon,int delay){
         final File dir=datasetDirectory();final String[] report={null};final Context app=getApplicationContext();
         boolean ok=AnalysisService.maintain(service,()->{
             try(Store store=new Store(app)){
-                ResearchDataset ds=store.freezeDataset(id,start,end,train,validation,lookback,horizon,horizon);
+                ResearchDataset ds=store.freezeDataset(id,start,end,train,validation,lookback,horizon,horizon,delay);
                 File f=DatasetArchive.save(dir,ds);DatasetArchive.Verified v=DatasetArchive.open(dir,f.getName());
                 report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;
             }

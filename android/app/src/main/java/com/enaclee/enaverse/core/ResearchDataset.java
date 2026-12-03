@@ -5,7 +5,7 @@ import java.security.*;
 /** Frozen single-instrument closed-M1 source, not a trained model or sealed test result.
  * Strict samples use each bar's actual recorded availability, never retrospective candle end. */
 public final class ResearchDataset {
-    public static final String VERSION="observed-m1-dataset-v1";
+    public static final String VERSION="observed-m1-dataset-v2";
     public static final int MAX_MINUTES=20160;
     public enum Partition { TRAIN, VALIDATION, TEST, EXCLUDED }
     public static final class Row {
@@ -20,13 +20,16 @@ public final class ResearchDataset {
     }
     public final String market;
     public final long start,end,frozen,trainEnd,validationEnd;
-    public final int lookback,horizon,embargo;
+    public final int lookback,horizon,embargo,decisionDelayMs;
     private final NavigableMap<Long,Row> rows;
     public ResearchDataset(String market,long start,long end,long frozen,long trainEnd,long validationEnd,int lookback,int horizon,int embargo,Collection<Row> input){
-        if(market==null||!market.matches("(spot|linear):[A-Z0-9-]{2,45}")||start<=0||end<=start||end-start>MAX_MINUTES*Market.MIN||start%Market.MIN!=0||end%Market.MIN!=0||frozen<end||trainEnd%Market.MIN!=0||validationEnd%Market.MIN!=0||trainEnd<=start||validationEnd<=trainEnd||validationEnd>=end||lookback<1||lookback>4500||horizon<1||horizon>5||embargo<horizon||embargo>120)throw new IllegalArgumentException("Invalid dataset specification");
+        this(market,start,end,frozen,trainEnd,validationEnd,lookback,horizon,embargo,0,input);
+    }
+    public ResearchDataset(String market,long start,long end,long frozen,long trainEnd,long validationEnd,int lookback,int horizon,int embargo,int decisionDelayMs,Collection<Row> input){
+        if(market==null||!market.matches("(spot|linear):[A-Z0-9-]{2,45}")||start<=0||end<=start||end-start>MAX_MINUTES*Market.MIN||start%Market.MIN!=0||end%Market.MIN!=0||frozen<end||trainEnd%Market.MIN!=0||validationEnd%Market.MIN!=0||trainEnd<=start||validationEnd<=trainEnd||validationEnd>=end||lookback<1||lookback>4500||horizon<1||horizon>5||embargo<horizon||embargo>120||decisionDelayMs<0||decisionDelayMs>30000)throw new IllegalArgumentException("Invalid dataset specification");
         long needed=(long)(lookback+horizon+embargo)*Market.MIN;
         if(trainEnd-start<needed||validationEnd-trainEnd<needed||end-validationEnd<needed)throw new IllegalArgumentException("Partitions too short");
-        this.market=market;this.start=start;this.end=end;this.frozen=frozen;this.trainEnd=trainEnd;this.validationEnd=validationEnd;this.lookback=lookback;this.horizon=horizon;this.embargo=embargo;
+        this.market=market;this.start=start;this.end=end;this.frozen=frozen;this.trainEnd=trainEnd;this.validationEnd=validationEnd;this.lookback=lookback;this.horizon=horizon;this.embargo=embargo;this.decisionDelayMs=decisionDelayMs;
         TreeMap<Long,Row> copy=new TreeMap<>();
         for(Row r:input){if(r.bar.t<start||r.bar.t>=end||r.received>frozen||r.available>frozen||r.conflict>frozen||copy.put(r.bar.t,r)!=null)throw new IllegalArgumentException("Invalid dataset row");}
         rows=Collections.unmodifiableNavigableMap(copy);
@@ -45,7 +48,22 @@ public final class ResearchDataset {
         TreeMap<Long,Market.Bar> out=new TreeMap<>();
         if(partition(origin)==Partition.EXCLUDED)return Collections.unmodifiableNavigableMap(out);
         for(long t=origin-lookback*Market.MIN;t<origin;t+=Market.MIN){
-            Row r=rows.get(t);if(r==null||r.quality(origin)!=ReplayWindow.Quality.ELIGIBLE){out.clear();break;}out.put(t,r.bar);
+            Row r=rows.get(t);if(r==null||r.quality(origin+decisionDelayMs)!=ReplayWindow.Quality.ELIGIBLE){out.clear();break;}out.put(t,r.bar);
+        }return Collections.unmodifiableNavigableMap(out);
+    }
+    /** Complete UTC-aligned higher-timeframe bars derived only from eligible M1 inputs.
+     * No partial, interpolated or future bars. Not a forecast feature registry (L04). */
+    public NavigableMap<Long,Market.Bar> context(long origin,int minutes){
+        if(minutes!=5&&minutes!=60&&minutes!=240&&minutes!=1440)throw new IllegalArgumentException("Invalid context interval");
+        NavigableMap<Long,Market.Bar> in=inputs(origin);TreeMap<Long,Market.Bar> out=new TreeMap<>();
+        long width=minutes*Market.MIN;
+        if(!in.isEmpty()){
+            long first=in.firstKey(),start=(first+width-1)/width*width;
+            for(long t=start;t+width<=origin;t+=width){
+                double o=0,h=0,l=Double.POSITIVE_INFINITY,c=0,v=0;boolean complete=true;
+                for(long k=t;k<t+width;k+=Market.MIN){Market.Bar b=in.get(k);if(b==null){complete=false;break;}if(k==t)o=b.o;h=Math.max(h,b.h);l=Math.min(l,b.l);c=b.c;v+=b.v;}
+                if(complete&&Double.isFinite(v))out.put(t,new Market.Bar(t,o,h,l,c,v));
+            }
         }return Collections.unmodifiableNavigableMap(out);
     }
     /** Evaluation only: separately accessed label, known by freeze, never passed to inputs. */
@@ -68,9 +86,9 @@ public final class ResearchDataset {
         int n=(int)((end-start)/Market.MIN);int[] diff=new int[n+2];
         for(Row r:rows.values()){
             if(r.quality(frozen)==ReplayWindow.Quality.UNKNOWN_LINEAGE||r.quality(frozen)==ReplayWindow.Quality.INVALID_LINEAGE||r.available<=0)continue;
-            long lo=Math.max(r.bar.t+Market.MIN,r.available);
+            long lo=Math.max(r.bar.t+Market.MIN,r.available-decisionDelayMs);
             long hi=Math.min(end-Market.MIN,r.bar.t+lookback*Market.MIN);
-            if(r.conflict>0)hi=Math.min(hi,r.conflict-1);
+            if(r.conflict>0)hi=Math.min(hi,r.conflict-1-decisionDelayMs);
             if(lo>hi)continue;
             int a=(int)((lo-start+Market.MIN-1)/Market.MIN),b=(int)((hi-start)/Market.MIN);
             if(a<=b){diff[a]++;diff[b+1]--;}
@@ -84,7 +102,7 @@ public final class ResearchDataset {
     public String report(){
         StringBuilder s=new StringBuilder("HISTORICAL_RESEARCH · ").append(VERSION).append("\n").append(market)
             .append("\nUTC: ").append(java.time.Instant.ofEpochMilli(start)).append(" — ").append(java.time.Instant.ofEpochMilli(end))
-            .append("\nЗаморожено: ").append(java.time.Instant.ofEpochMilli(frozen)).append("\nLookback ").append(lookback).append(" · horizon ").append(horizon).append(" · embargo ").append(embargo);
+            .append("\nЗаморожено: ").append(java.time.Instant.ofEpochMilli(frozen)).append("\nLookback ").append(lookback).append(" · horizon ").append(horizon).append(" · embargo ").append(embargo).append(" · задержка решения ").append(decisionDelayMs).append(" мс");
         for(Map.Entry<ReplayWindow.Quality,Integer> e:coverage().entrySet())s.append("\n").append(e.getKey()).append(": ").append(e.getValue());
         for(Map.Entry<Partition,int[]> e:sampleCounts().entrySet()){int[] c=e.getValue();s.append("\n").append(e.getKey()).append(": ").append(c[0]).append(" границ / ").append(c[1]).append(" доступных входов / ").append(c[2]).append(" с исходом");}
         return s.append("\nСтрогая локальная доступность на момент решения. Старый REST-backfill не становится исторически доступным задним числом. Test — фиксированное разделение, не закрытый независимый OOS. Лицензия на распространение не подтверждена.").toString();

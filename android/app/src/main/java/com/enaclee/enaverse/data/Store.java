@@ -191,7 +191,7 @@ public final class Store extends SQLiteOpenHelper {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bars WHERE m=? LIMIT 1",new String[]{id})){return c.moveToFirst();}
     }
     /** Freeze current archive rows in one read transaction; no synthetic historical availability. */
-    public synchronized ResearchDataset freezeDataset(String id,long start,long end,long trainEnd,long validationEnd,int lookback,int horizon,int embargo){
+    public synchronized ResearchDataset freezeDataset(String id,long start,long end,long trainEnd,long validationEnd,int lookback,int horizon,int embargo,int delay){
         long frozen=System.currentTimeMillis();
         if(end>frozen||start<=0||end<=start||end-start>ResearchDataset.MAX_MINUTES*Market.MIN)throw new IllegalArgumentException("Dataset range");
         List<ResearchDataset.Row> rows=new ArrayList<>();
@@ -202,7 +202,7 @@ public final class Store extends SQLiteOpenHelper {
                 Market.Bar b=new Market.Bar(c.getLong(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4),c.getDouble(5));
                 rows.add(new ResearchDataset.Row(b,c.isNull(6)?null:c.getString(6),c.isNull(7)?0:c.getLong(7),c.isNull(8)?0:c.getLong(8),c.isNull(9)?0:c.getLong(9)));
             }
-            ResearchDataset result=new ResearchDataset(id,start,end,frozen,trainEnd,validationEnd,lookback,horizon,embargo,rows);
+            ResearchDataset result=new ResearchDataset(id,start,end,frozen,trainEnd,validationEnd,lookback,horizon,embargo,delay,rows);
             db.setTransactionSuccessful();return result;
         }finally{db.endTransaction();}
     }

@@ -33,16 +33,8 @@ public final class ScalpStudy {
         double[] path=null;if(label){path=new double[H];for(int j=1;j<=H;j++){Bar x=a.get(t+j*MIN);if(x==null)return null;path[j-1]=bps(x.c,last.c)/scale;}}
         return new Sample(t,f,scale,path);
     }
-    private static final class Match{
-        final Sample sample;final double d;
-        Match(Sample s,double d){sample=s;this.d=d;}
-    }
-    private static List<Sample> nearest(List<Sample> train,Sample q){
-        Comparator<Match> cmp=Comparator.comparingDouble((Match m)->m.d).thenComparingLong(m->m.sample.t);
-        PriorityQueue<Match> heap=new PriorityQueue<>(cmp.reversed());
-        for(Sample s:train){double d=0;for(int i=0;i<q.f.length;i++){double diff=q.f[i]-s.f[i];d+=diff*diff;}if(heap.size()<K)heap.add(new Match(s,d));else if(d<heap.peek().d||(d==heap.peek().d&&s.t<heap.peek().sample.t)){heap.poll();heap.add(new Match(s,d));}}
-        List<Match> m=new ArrayList<>(heap);m.sort(cmp);List<Sample> out=new ArrayList<>();for(Match x:m)out.add(x.sample);return out;
-    }
+    private static double[] matrix(List<Sample> samples,int d){double[] v=new double[samples.size()*d];for(int i=0;i<samples.size();i++)System.arraycopy(samples.get(i).f,0,v,i*d,d);return v;}
+    private static List<Sample> matched(List<Sample> train,int[] indices,int row){List<Sample> out=new ArrayList<>(K);for(int j=0;j<K;j++)out.add(train.get(indices[row*K+j]));return out;}
     private static double quantile(double[] a,double q){Arrays.sort(a);double pos=q*(a.length-1);int i=(int)pos;return a[i]+(a[Math.min(i+1,a.length-1)]-a[i])*(pos-i);}
     private static double[] column(List<Sample> a,int h){double[] v=new double[a.size()];for(int i=0;i<a.size();i++)v[i]=a.get(i).path[h];return v;}
     public static Result compute(NavigableMap<Long,Bar> own,NavigableMap<Long,Bar> peer,long now){
@@ -63,11 +55,13 @@ public final class ScalpStudy {
         // Bound mobile validation cost; last 180 chronological, nonoverlapping holdout examples.
         test=new ArrayList<>(test.subList(Math.max(0,test.size()-180),test.size()));
         double baseline=quantile(column(train,H-1),.5),err=0,zero=0,base=0;int hit=0;
-        for(Sample q:test){List<Sample> n=nearest(train,q);double[] col=column(n,H-1);double m=quantile(col,.5),l=quantile(col,.1),h=quantile(col,.9),actual=q.path[H-1];
+        int d=query.f.length;List<Sample> queries=new ArrayList<>(test);queries.add(query);
+        int[] matches=NativeKnn.batch(matrix(train,d),matrix(queries,d),d,K);
+        for(int i=0;i<test.size();i++){Sample q=test.get(i);List<Sample> n=matched(train,matches,i);double[] col=column(n,H-1);double m=quantile(col,.5),l=quantile(col,.1),h=quantile(col,.9),actual=q.path[H-1];
             err+=Math.abs(actual-m)*q.scale;zero+=Math.abs(actual)*q.scale;base+=Math.abs(actual-baseline)*q.scale;if(actual>=l&&actual<=h)hit++;}
         int count=test.size();err/=count;zero/=count;base/=count;double cover=hit/(double)count;
         boolean passed=count>=60&&zero>0&&base>0&&err<.95*Math.min(zero,base)&&cover>=.65&&cover<=.95;
-        List<Sample> n=nearest(train,query);double anchor=own.get(end).c;double[][] paths=new double[n.size()][H];double[] low=new double[H],mid=new double[H],high=new double[H];int up=0,down=0;
+        List<Sample> n=matched(train,matches,test.size());double anchor=own.get(end).c;double[][] paths=new double[n.size()][H];double[] low=new double[H],mid=new double[H],high=new double[H];int up=0,down=0;
         for(int i=0;i<n.size();i++){Sample s=n.get(i);for(int j=0;j<H;j++){paths[i][j]=anchor*Math.exp(s.path[j]*query.scale/10000);if(!positive(paths[i][j]))return none("NUMERIC_RANGE",origin,train.size(),count,usePeer,structure);}if(paths[i][H-1]>anchor)up++;else if(paths[i][H-1]<anchor)down++;}
         for(int j=0;j<H;j++){double[] col=column(n,j);low[j]=anchor*Math.exp(quantile(col,.1)*query.scale/10000);mid[j]=anchor*Math.exp(quantile(col,.5)*query.scale/10000);high[j]=anchor*Math.exp(quantile(col,.9)*query.scale/10000);}
         return new Result(passed?"HISTORICAL_SCREEN_PASSED":"HISTORICAL_REFERENCE_ONLY",origin,anchor,train.size(),count,n.size(),usePeer,passed,err,zero,base,cover,up/(double)n.size(),down/(double)n.size(),paths,low,mid,high,structure);

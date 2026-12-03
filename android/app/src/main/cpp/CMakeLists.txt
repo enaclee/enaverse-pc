@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(enacore_native LANGUAGES CXX)
+add_library(enacore_native SHARED native_knn.cpp)
+target_compile_features(enacore_native PRIVATE cxx_std_17)
+target_compile_options(enacore_native PRIVATE -O3 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off)

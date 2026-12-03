@@ -17,14 +17,17 @@ public final class Forecast {
     private static double terminal(List<Sample> a){double[] v=new double[a.size()];for(int i=0;i<v.length;i++)v[i]=a.get(i).path[H-1];return quantile(v,.5);}
     private static List<Sample> group(List<Sample> a,int k){ArrayList<Sample> out=new ArrayList<>();for(Sample s:a)if(s.key==k)out.add(s);return out;}
     public static Result compute(Map<String,Market> markets,Map<String,NavigableMap<Long,Bar>> hist,Market m,long now,Structure.Result levels){
+        return compute(markets,hist,m,now,levels,new FeatureCache(markets,hist));
+    }
+    static Result compute(Map<String,Market> markets,Map<String,NavigableMap<Long,Bar>> hist,Market m,long now,Structure.Result levels,FeatureCache cache){
         NavigableMap<Long,Bar> h=hist.get(m.id);if(h==null||h.isEmpty())return none("NO_HISTORY",0,0,0,Double.NaN,Double.NaN,Double.NaN);
         long end=h.lastKey();if(now-end-MIN>120000||end+MIN>now)return none("STALE_HISTORY",0,0,0,Double.NaN,Double.NaN,Double.NaN);
-        int key=CrossMarket.bucket(markets,hist,m,end);if(key<0)return none("MISSING_ALIGNED_CONTEXT",0,0,0,Double.NaN,Double.NaN,Double.NaN);
+        int key=cache.bucket(m,end);if(key<0)return none("MISSING_ALIGNED_CONTEXT",0,0,0,Double.NaN,Double.NaN,Double.NaN);
         ArrayList<Sample> all=new ArrayList<>();
         long first=Math.max(h.firstKey()+3*MIN,end-4000*MIN);
         // Fixed UTC grid; forward windows never overlap. No future-derived features.
         for(long t=first+(H*MIN-first%(H*MIN))%(H*MIN);t+H*MIN<=end;t+=H*MIN){
-            int k=CrossMarket.bucket(markets,hist,m,t);if(k<0)continue;
+            int k=cache.bucket(m,t);if(k<0)continue;
             double[] p=new double[H];boolean ok=true;for(int j=1;j<=H;j++){Bar a=h.get(t),b=h.get(t+j*MIN);if(a==null||b==null){ok=false;break;}p[j-1]=bps(b.c,a.c);}
             if(ok)all.add(new Sample(t,k,p));
         }

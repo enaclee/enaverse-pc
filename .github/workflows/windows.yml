@@ -1,7 +1,7 @@
 name: ENAVERSE Android v7
 on:
   push:
-    branches: [android-v7]
+    branches: [android-v7, android-v7-native-agents]
   workflow_dispatch:
     inputs:
       device_tests:
@@ -45,6 +45,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Install pinned NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          MANAGER="$(find "$SDK/cmdline-tools" -type f -path "*/bin/sdkmanager" | sort -V | tail -n 1)"
+          test -x "$MANAGER"
+          if [[ ! -f "$SDK/ndk/28.2.13676358/source.properties" || ! -x "$SDK/cmake/3.22.1/bin/cmake" ]]; then
+            "$MANAGER" --sdk_root="$SDK" "ndk;28.2.13676358" "cmake;3.22.1"
+          fi
       - name: Configure permanent signing (protected repository secrets)
         id: signing
         env:
@@ -125,7 +135,7 @@ jobs:
         if: steps.signing.outputs.signed != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ENAVERSE-7.0.0-alpha06-TEST
+          name: ENAVERSE-7.0.0-alpha07-native-TEST
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -168,7 +178,7 @@ jobs:
           gh release create "$TAG" ENAVERSE-android.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ENAVERSE Android $VERSION" --notes "Signed Android analysis-only build, commit $GITHUB_SHA." --prerelease
 
   device-tests:
-    if: needs.build.outputs.signed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
+    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/android-v7-native-agents' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -181,6 +191,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Install pinned NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          MANAGER="$(find "$SDK/cmdline-tools" -type f -path "*/bin/sdkmanager" | sort -V | tail -n 1)"
+          test -x "$MANAGER"
+          if [[ ! -f "$SDK/ndk/28.2.13676358/source.properties" || ! -x "$SDK/cmake/3.22.1/bin/cmake" ]]; then
+            "$MANAGER" --sdk_root="$SDK" "ndk;28.2.13676358" "cmake;3.22.1"
+          fi
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

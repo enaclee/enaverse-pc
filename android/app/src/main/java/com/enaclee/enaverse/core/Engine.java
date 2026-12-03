@@ -23,6 +23,8 @@ public final class Engine implements AutoCloseable {
     private final Map<String,Feed> feeds=new LinkedHashMap<>();private final Map<String,String> wsNotices=new LinkedHashMap<>();private final Map<String,Long> wsNoticeCounts=new LinkedHashMap<>();
     private final Store store;private final ResearchLedger ledger;private final DeviceBudget deviceBudget;private ResearchGraph researchGraph;private String ledgerReport="Архив: ожидание";private final StageMonitor supervisor=new StageMonitor();private final Map<String,Map<String,Double>> flowGraph=new HashMap<>();private long flowAt=0,flowArchived=0,feedEpoch=0;
     private final AgentCoordinator agents=new AgentCoordinator();
+    private final FeatureStore sharedFeatures=new FeatureStore();
+    private final java.util.concurrent.atomic.AtomicBoolean featureBusy=new java.util.concurrent.atomic.AtomicBoolean();
     private final Map<String,Structure.Result> structures=new HashMap<>();
     private final Map<String,Forecast.Result> forecasts=new HashMap<>();
     private final Map<String,Map<String,CrossMarket.Edge>> correlations=new HashMap<>();
@@ -150,6 +152,37 @@ public final class Engine implements AutoCloseable {
     }
     public synchronized Market.Quote quote(String id,long now){Feed f=feeds.get(id);return f==null?null:freshQuote(f,now);}
     private double breadthFor(Feed f){if(f.bars.isEmpty())return Double.NaN;Map<String,Market> ms=new LinkedHashMap<>();Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();for(Feed item:feeds.values()){ms.put(item.market.id,item.market);hist.put(item.market.id,item.bars);}return CrossMarket.breadth(ms,hist,f.market.asset.equals("GOLD")?"linear:XAUUSDT":"linear:"+f.market.asset+"USDT",f.bars.lastKey());}
+    /** Explicit bounded diagnostic request. Capture live inputs under one short engine lock,
+     * then read strict closed-bar lineage and compute outside the engine monitor. */
+    public FeatureFrame features(String id){
+        if(!featureBusy.compareAndSet(false,true))throw new IllegalStateException("Feature computation already running");
+        try{
+            final long now,elapsed,epoch;final Market selected;final Quote l1,l50;final Book.Depth depth;final Book.Flow ofi;
+            final List<OrderFlow.Candle> flow;final int thresholdN;final double threshold;final VolumeProfile.Result profile;final DerivativeState.Snapshot derivatives;final Liquidations.Result liq;
+            Map<String,CrossFeatures.Live> live=new TreeMap<>();
+            synchronized(this){
+                Feed f=feeds.get(id);if(closed||f==null)throw new IllegalArgumentException("Unknown active market");
+                now=System.currentTimeMillis();elapsed=SystemClock.elapsedRealtime();epoch=feedEpoch;selected=f.market;l1=f.top;l50=f.quote;
+                depth=f.book.depth(now,elapsed);ofi=f.book.flow(now,elapsed);flow=f.flow.snapshot(now,f.bars);thresholdN=f.flow.thresholdSamples();threshold=f.flow.threshold();profile=f.profile.result(now);derivatives=f.derivatives.snapshot(now);liq=f.liquidations.result(now);
+                for(Feed x:feeds.values())live.put(x.market.id,new CrossFeatures.Live(x.market,Quote.prefer(x.quote,x.top,now,elapsed),x.instrument.view()));
+            }
+            Map<String,ReplayWindow> input=new TreeMap<>();
+            synchronized(store){
+                if(closed)throw new IllegalStateException("Engine stopped");
+                for(String m:live.keySet()){
+                    if(Thread.currentThread().isInterrupted())throw new IllegalStateException("Feature computation interrupted");
+                    input.put(m,store.replayWindow(m,now,m.equals(id)?1441:241));
+                }
+            }
+            ReplayWindow own=input.get(id);FeatureFrame bars=sharedFeatures.bars(own);
+            FeatureFrame.Builder out=new FeatureFrame.Builder(id,"LIVE_OBSERVED_WITH_STRICT_M1",now,CrossFeatures.inputHash(input));
+            out.copy(bars);MicroFeatures.add(out,selected,now,elapsed,l1,l50,depth,ofi,flow,thresholdN,threshold,profile,derivatives,liq,own.eligible());
+            CrossFeatures.add(out,selected,input,live,now,elapsed);
+            FeatureFrame result=out.finish();
+            synchronized(this){if(closed||epoch!=feedEpoch||!feeds.containsKey(id))throw new IllegalStateException("Market session changed during feature computation");}
+            return result;
+        }finally{featureBusy.set(false);}
+    }
     public synchronized View view(String id,long now){return view(id,now,60);}
     public synchronized View view(String id,long now,int interval){
         Feed f=feeds.get(id);if(closed||f==null)return null;Forecast.Result fc=forecasts.get(id);

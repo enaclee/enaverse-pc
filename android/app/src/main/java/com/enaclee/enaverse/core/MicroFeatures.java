@@ -27,7 +27,7 @@ public final class MicroFeatures {
         v(b,"book.ofi.normalized","ratio","mean best-queue OFI / average top depth per update",book,"60s; batched updates",Role.CANDIDATE,oq,ofi==null?Double.NaN:ofi.normalizedMean,ofi==null?0:ofi.count,1,0,now);
         double buy=0,sell=0,block=0;int trades=0,n=0,partial=0,bins=0;long end=now/MIN*MIN;
         OrderFlow.Candle latest=null;
-        for(OrderFlow.Candle c:flow)if(c.t>=end-5*MIN&&c.t<end){buy+=c.buy;sell+=c.sell;block+=c.block;trades+=c.count;n++;if(c.aggregatePartial)partial++;if(c.footprintPartial)bins++;if(latest==null||latest.t<c.t)latest=c;}
+        for(OrderFlow.Candle c:flow)if(c.t>=end-5*MIN&&c.t<end){buy+=c.buy;sell+=c.sell;block+=c.block;trades+=c.count;n++;Bar strict=eligible.get(c.t);boolean mismatch=strict==null||Math.abs(c.base-strict.v)>Math.max(1e-8,strict.v*.01);if(c.aggregatePartial||mismatch)partial++;if(c.footprintPartial||mismatch)bins++;if(latest==null||latest.t<c.t)latest=c;}
         String fs="Bybit public trades; price*size native units, block separate; no currency conversion";
         Quality fq=n==0?Quality.MISSING:n<5||partial>0?Quality.PARTIAL:Quality.AVAILABLE;
         v(b,"flow.delta5","price_x_native_qty","sum taker buy minus sell, regular trades",fs,"5 closed UTC minutes, observed",Role.CANDIDATE,fq,buy-sell,n,1,0,now);
@@ -38,7 +38,7 @@ public final class MicroFeatures {
         v(b,"flow.footprint_partial5","minutes","observed minutes with footprint or aggregate uncertainty",fs,"5 closed UTC minutes",Role.DESCRIPTIVE,q(n>0),bins,n,1,0,now);
         v(b,"flow.large_threshold","price_x_native_qty","previous observed regular trade P99, refreshed every 32 trades",fs,"up to 512 trades; local market only",Role.DESCRIPTIVE,q(thresholdN>=128&&Double.isFinite(threshold)),threshold,thresholdN,128,0,now);
         Bar cb=latest==null?null:eligible.get(latest.t);
-        boolean abs=latest!=null&&!latest.aggregatePartial&&cb!=null&&Double.isFinite(latest.imbalance())&&cb.h>cb.l;
+        boolean abs=latest!=null&&!latest.aggregatePartial&&cb!=null&&Math.abs(latest.base-cb.v)<=Math.max(1e-8,cb.v*.01)&&Double.isFinite(latest.imbalance())&&cb.h>cb.l;
         v(b,"flow.absorption_candidate","ratio","abs(taker imbalance)*(1-abs(close-open)/(high-low)); descriptive pattern, not proven absorption",fs+" + eligible M1","latest observed closed minute, reconciled aggregate",Role.CANDIDATE,q(abs),abs?Math.abs(latest.imbalance())*(1-Math.abs(cb.c-cb.o)/(cb.h-cb.l)):Double.NaN,abs?1:0,1,abs?cb.t+MIN:0,now);
         Quality pq=profile==null?Quality.MISSING:profile.partial?Quality.PARTIAL:Quality.AVAILABLE;
         for(String name:new String[]{"poc","val","vah"}){

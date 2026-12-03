@@ -156,6 +156,9 @@ public final class MainActivity extends Activity {
         });datasets.addView(archive);
         Button freeze=btn("Зафиксировать датасет");freeze.setOnClickListener(v->chooseDataset());datasets.addView(freeze);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
+        LinearLayout featureCard=card("Общие признаки · L04");
+        featureCard.addView(text("Исследовательские значения с формулами, источниками и временем доступности. Не торговый сигнал.",12,true));
+        Button featureButton=btn("Рассчитать признаки выбранного рынка");featureButton.setOnClickListener(v->showFeatures(featureButton));featureCard.addView(featureButton);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);
         Button about=btn("О приложении");about.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("О приложении").setMessage(BuildIdentity.report()).setPositiveButton("Закрыть",null).show());diagnostics.addView(about);
         Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?BuildIdentity.report()+"\nАнализ остановлен":e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});diagnostics.addView(copy);
@@ -189,6 +192,14 @@ public final class MainActivity extends Activity {
             Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(i);
         }catch(Exception e){updateMessage("Установка недоступна: "+e.getMessage());}
+    }
+    private void showFeatures(Button button){
+        Engine e=engine();if(e==null){new AlertDialog.Builder(this).setTitle("Признаки").setMessage("Запусти анализ или используй Replay сохранённого датасета.").setPositiveButton("Закрыть",null).show();return;}
+        String id=selected;button.setEnabled(false);
+        snapshots.execute(()->{
+            String report;boolean ok;try{report=e.features(id).report();ok=true;}catch(RuntimeException ex){report="Расчёт недоступен: "+ex.getClass().getSimpleName();ok=false;}
+            final String result=report;final boolean success=ok;ui.post(()->{if(isDestroyed())return;button.setEnabled(true);if(engine()!=e||!selected.equals(id))return;new AlertDialog.Builder(this).setTitle(success?"Признаки · "+id:"Ошибка признаков").setMessage(result).setPositiveButton("Закрыть",null).show();});
+        });
     }
     private File datasetDirectory(){return new File(getFilesDir(),"research-datasets");}
     private void chooseDataset(){

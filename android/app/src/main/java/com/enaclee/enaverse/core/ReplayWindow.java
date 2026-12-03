@@ -58,6 +58,7 @@ public final class ReplayWindow {
     public long availabilitySince(long from){
         long latest=0;for(long t=from;t<end;t+=Market.MIN){Observation o=observations.get(t);if(o==null)return 0;latest=Math.max(latest,o.available);}return latest;
     }
+    public long latestAvailability(){long t=0;for(Observation o:observations.values())t=Math.max(t,o.available);return t;}
     public int count(Quality q){return retrospective.get(q);}
     public int contiguousTail(){int n=0;for(long t=end-Market.MIN;t>=start&&observations.containsKey(t);t-=Market.MIN)n++;return n;}
     private String hash(){

@@ -15,7 +15,7 @@ public class AssistantRuntimeDeviceTest {
             m.addTurn("A","Gold test","visible response");m.addTurn("B","Gold test","private other account");
             AssistantRuntime r=new AssistantRuntime(g,()->null,m,"A","linear:BTCUSDT");
             JSONArray defs=r.definitions();assertEquals(1,defs.length());JSONObject ns=defs.getJSONObject(0);assertEquals("namespace",ns.getString("type"));assertEquals("enaverse",ns.getString("name"));
-            Set<String> expectedTools=new HashSet<>(Arrays.asList("list_files","read_file","search_code","list_markets","get_market_data","get_calculations","list_archived_markets","query_database","replay_m1","inspect_agents","get_system_health","search_memory","check_build","propose_patch"));
+            Set<String> expectedTools=new HashSet<>(Arrays.asList("list_files","read_file","search_code","list_markets","get_market_data","get_features","get_calculations","list_archived_markets","query_database","replay_m1","inspect_agents","get_system_health","search_memory","check_build","propose_patch"));
             JSONArray tools=ns.getJSONArray("tools");Set<String> actualTools=new HashSet<>();
             for(int i=0;i<tools.length();i++){JSONObject tool=tools.getJSONObject(i);assertTrue(actualTools.add(tool.getString("name")));assertTrue(tool.getBoolean("strict"));assertFalse(tool.getJSONObject("parameters").getBoolean("additionalProperties"));}
             assertEquals(expectedTools,actualTools);
@@ -25,6 +25,7 @@ public class AssistantRuntimeDeviceTest {
             try{r.execute("enaverse","propose_patch",new JSONObject().put("path","android/app/src/main/java/Example.java"));fail();}catch(SecurityException expected){}
             try{r.execute("enaverse","replay_m1",new JSONObject().put("market","").put("decision_ms",1000000).put("minutes",10));fail();}catch(IllegalStateException expected){}
             try{r.execute("enaverse","list_archived_markets",new JSONObject().put("after","").put("limit",10));fail();}catch(IllegalStateException expected){}
+            try{r.execute("enaverse","get_features",new JSONObject().put("market",""));fail();}catch(IllegalStateException expected){}
             try{r.execute("enaverse","unknown_tool",new JSONObject());fail();}catch(SecurityException expected){}
             CharSequence formatted=AssistantMarkdown.render("**bold** and `code`");assertEquals("bold and code",formatted.toString());assertEquals(1,((Spanned)formatted).getSpans(0,formatted.length(),StyleSpan.class).length);
         }finally{c.deleteDatabase(name);}

@@ -20,6 +20,15 @@ public class ResearchLedgerDeviceTest {
             byte[] damaged=new String(valid,StandardCharsets.UTF_8).replace("CONFIGURED","CHANGED").getBytes(StandardCharsets.UTF_8);
             try{EvidenceBackup.restoreFrom(dst.getWritableDatabase(),new ByteArrayInputStream(damaged));fail("Damaged archive accepted");}catch(Exception expected){}
             assertEquals(0,dst.count(id));
+            // A correctly rehashed but semantically inconsistent graph must also be rejected.
+            String[] lines=new String(valid,StandardCharsets.UTF_8).split("\n");
+            org.json.JSONArray row=new org.json.JSONArray(lines[1]);
+            org.json.JSONArray graph=new org.json.JSONArray(row.getString(4));graph.getJSONObject(0).put("state","TAMPERED");row.put(4,graph.toString());
+            String body=lines[0]+"\n"+row.toString()+"\n"+lines[2]+"\n";
+            String digest=com.enaclee.enaverse.data.ResearchBackup.hex(java.security.MessageDigest.getInstance("SHA-256").digest(body.getBytes(StandardCharsets.UTF_8)));
+            byte[] forged=(body+new org.json.JSONObject().put("rows",2).put("sha256",digest).toString()+"\n").getBytes(StandardCharsets.UTF_8);
+            try{EvidenceBackup.restoreFrom(dst.getWritableDatabase(),new ByteArrayInputStream(forged));fail("Inconsistent signature accepted");}catch(org.json.JSONException expected){}
+            assertEquals(0,dst.count(id));
             assertEquals(2,EvidenceBackup.restoreFrom(dst.getWritableDatabase(),new ByteArrayInputStream(valid)));
             assertEquals(src.report(id),dst.report(id));
             try{EvidenceBackup.restoreFrom(dst.getWritableDatabase(),new ByteArrayInputStream(valid));fail("Overwrite accepted");}catch(IOException expected){}

@@ -42,3 +42,5 @@ L02.2b local SQLite 3.46.1: 16/16 synthetic assertions on reconstructed producti
 L02.2b device test includes forced SQLite abort in second journal, checks atomic rollback of both families, preserved canonical bar, and retry with original receipt. No new runtime trigger.
 
 L02.3a candidate: ResearchLedgerDeviceTest.evidenceBackupRoundtripAndRejectDamage tests exact history, truncated/damaged rollback, nonempty refusal, post-restore deduplication. MainActivity stopped-analysis maintenance path wired; Android CI pending.
+
+Run 66 verified 18/18. Evidence archive test extends checksum corruption with rehashed inconsistent graph; no CI claim for L02.3a.

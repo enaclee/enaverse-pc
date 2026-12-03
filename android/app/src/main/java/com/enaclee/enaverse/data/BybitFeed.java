@@ -223,16 +223,9 @@ public final class BybitFeed implements AutoCloseable {
         for(int page=0;page<6&&!plan.done()&&!closed&&!Thread.currentThread().isInterrupted();page++){
             if(archiveContext.getFilesDir().getUsableSpace()<256L*1024*1024){archiveStatus="История: недостаточно свободного места, курсор сохранён";return;}
             Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","1000");p.put("start",Long.toString(plan.pageStart()));p.put("end",Long.toString(plan.pageEndInclusive()));
-            JSONObject response=get("/v5/market/kline",p),result=response.getJSONObject("result");long received=System.currentTimeMillis(),published=response.optLong("time",0);
-            if(!m.category.equals(result.getString("category"))||!m.symbol.equals(result.getString("symbol")))throw new JSONException("History identity mismatch");
-            JSONArray list=result.getJSONArray("list");if(list.length()>HistoryPlan.PAGE_MINUTES)throw new JSONException("History page limit");
-            List<Bar> bars=new ArrayList<>();Set<Long> seen=new HashSet<>();
-            for(int i=0;i<list.length();i++){
-                JSONArray row=list.getJSONArray(i);long t=Long.parseLong(row.getString(0));
-                if(!plan.accepts(t)||!seen.add(t)||t+MIN>received||published>0&&t+MIN>published)throw new JSONException("History window mismatch");
-                bars.add(new Bar(t,Double.parseDouble(row.getString(1)),Double.parseDouble(row.getString(2)),Double.parseDouble(row.getString(3)),Double.parseDouble(row.getString(4)),Double.parseDouble(row.getString(5))));
-            }
-            if(closed||!core.archiveHistoryPage(m.id,bars,received,published))return;
+            JSONObject response=get("/v5/market/kline",p);
+            HistoryPage data=HistoryPage.parse(m.category,m.symbol,plan,response,System.currentTimeMillis());
+            if(closed||!core.archiveHistoryPage(m.id,data.bars,data.received,data.published))return;
             HistoryPlan next=plan.advance();if(!savePlan(key,next))throw new IOException("Checkpoint unavailable");plan=next;Thread.sleep(250);
         }
         archiveStatus=m.id+" · "+(plan.done()?"Диапазон просмотрен":"Загрузка возобновляема")+" · проверено "+plan.attemptedMinutes()+" / "+plan.totalMinutes()+" календарных минут\n"+core.historyCoverage(m.id,plan.floor,plan.end)+(metadata.spec.launch==0?"\nДата листинга неизвестна":"")+"\nПустой интервал не означает закрытый рынок. Данные REST не считаются доступными в прошлом.";

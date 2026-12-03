@@ -76,3 +76,5 @@ L03.4 HistoryPlanTest covers 129600 calendar minutes across 130 pages, fixed cur
 Run 73 verified 24/24. Final L03 candidate: required DatasetDeviceTest freeze/roundtrip/late conflict/coverage; randomized 30 scenarios compare optimized sample counts against per-origin reference; no model accuracy claim. Full build and exact APK device tests pending.
 
 L03 optional application markers: unit fixture checks paired marker, prefix before/after marker, old records without marker, invalid unpaired marker. Actual live trace pending.
+
+HistoryPageTest checks real JSON schema parser on synthetic exact/empty/wrong identity/duplicate/out-of-window/future/nonzero retCode fixtures. Cursor is immutable; only caller advances after DB write. Not proof of actual API access.

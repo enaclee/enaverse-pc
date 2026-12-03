@@ -46,3 +46,5 @@ L02.3a candidate: ResearchLedgerDeviceTest.evidenceBackupRoundtripAndRejectDamag
 Run 66 verified 18/18. Evidence archive test extends checksum corruption with rehashed inconsistent graph; no CI claim for L02.3a.
 
 Run 67 verified 20/20. L02.3b MemoryCipherTest random envelope, authenticated roundtrip, wrong password, corruption, truncation, short password. AssistantMemoryDeviceTest.encryptedBackupIsProfileScopedAndTransactional tests profile isolation, notes consent, semantic rollback after valid encryption, no overwrite, time/order, other-profile preservation, notes-free restore. Candidate Android CI pending.
+
+L02.3b exact-source local JVM verification 22/22 assertions, blob 025d9ddffd3118820d30def24315716a9b8b8892. Not Android security proof. Picker profile binding added; Android CI required.

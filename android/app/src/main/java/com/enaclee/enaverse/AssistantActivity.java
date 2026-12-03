@@ -26,7 +26,7 @@ public final class AssistantActivity extends Activity {
     private volatile AnalysisService service;
     private AssistantMemory memory;private AssistantOpenAI client;private final AssistantGitHub github=new AssistantGitHub();private AssistantGitHub.Source source;private boolean patchMode;private TextView sourceLabel;
     private boolean bound,busy,connected,restored,dark=true;
-    private String market="linear:BTCUSDT",profile="external-chatgpt";
+    private String market="linear:BTCUSDT",profile="external-chatgpt",memoryPickerProfile;
     private List<AssistantOpenAI.Model> catalog=Collections.emptyList();
     private AssistantOpenAI.Model model;private String effort=ReasoningSettings.DEFAULT;
     private long oldest=Long.MAX_VALUE;
@@ -42,12 +42,12 @@ public final class AssistantActivity extends Activity {
         @Override public void onServiceDisconnected(ComponentName n){service=null;}
     };
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);dark=getIntent().getBooleanExtra("dark",true);String id=getIntent().getStringExtra("market");if(id!=null)market=id;
+        super.onCreate(b);if(b!=null)memoryPickerProfile=b.getString("memoryPickerProfile");dark=getIntent().getBooleanExtra("dark",true);String id=getIntent().getStringExtra("market");if(id!=null)market=id;
         memory=new AssistantMemory(getApplicationContext());client=new AssistantOpenAI(getApplicationContext());
         build();if(b!=null)question.setText(b.getString("draft",""));
         execute(()->{try{client.restore();}finally{syncAccount();}if(client.connected()){loadLatest();loadModels();}});
     }
-    @Override protected void onSaveInstanceState(Bundle b){b.putString("draft",question.getText().toString());super.onSaveInstanceState(b);}
+    @Override protected void onSaveInstanceState(Bundle b){b.putString("draft",question.getText().toString());b.putString("memoryPickerProfile",memoryPickerProfile);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);}
     @Override protected void onStop(){if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override protected void onDestroy(){client.close();github.close();worker.execute(()->memory.close());worker.shutdown();super.onDestroy();}
@@ -162,7 +162,8 @@ public final class AssistantActivity extends Activity {
             boolean restore=i==2;int request=restore?MEMORY_RESTORE:i==1?MEMORY_EXPORT_SHARED:MEMORY_EXPORT;
             Intent intent=new Intent(restore?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT).setType(restore?"*/*":"application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE);
             if(!restore)intent.putExtra(Intent.EXTRA_TITLE,"ENAVERSE-MEMORY-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".enm");
-            try{startActivityForResult(intent,request);}catch(ActivityNotFoundException e){setStatus("Выбор файлов недоступен");}
+            memoryPickerProfile=profile;
+            try{startActivityForResult(intent,request);}catch(ActivityNotFoundException e){memoryPickerProfile=null;setStatus("Выбор файлов недоступен");}
         }).setNegativeButton("Закрыть",null).show();
     }
     private EditText archivePassword(String hint){
@@ -204,7 +205,13 @@ public final class AssistantActivity extends Activity {
         }));dialog.show();dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
-        if(request==MEMORY_EXPORT||request==MEMORY_EXPORT_SHARED||request==MEMORY_RESTORE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)memoryPassword(data.getData(),request);return;}
+        if(request==MEMORY_EXPORT||request==MEMORY_EXPORT_SHARED||request==MEMORY_RESTORE){
+            String expected=memoryPickerProfile;memoryPickerProfile=null;
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null){
+                if(!connected||!restored||busy||expected==null||!expected.equals(profile))setStatus("Профиль изменился или вход не завершён. Повтори выбор файла.");
+                else memoryPassword(data.getData(),request);
+            }return;
+        }
         if(request!=IMPORT||result!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();execute(()->{try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>4000000)throw new IOException("size");out.write(buf,0,n);}String note=new String(out.toByteArray(),StandardCharsets.UTF_8).trim();if(note.startsWith("[")||note.startsWith("{")){List<ChatExport.Entry> entries=ChatExport.parse(note);ui.post(()->{if(alive())pickChat(entries);});}else{if(note.length()>AssistantMemory.MAX_NOTE)throw new IOException("size");ui.post(()->{if(alive())noteDialog(note,"Импорт текстовой переписки");});}}});}
     private void pickChat(List<ChatExport.Entry> entries){if(entries.isEmpty()){setStatus("Поддерживаемых переписок не найдено. Вставь выбранный текст вручную.");return;}String[] labels=new String[entries.size()];for(int i=0;i<labels.length;i++)labels[i]=entries.get(i).toString();new AlertDialog.Builder(this).setTitle("Выбрать переписку (до 200)").setItems(labels,(d,i)->{ChatExport.Entry e=entries.get(i);noteDialog(e.text,"Импорт: "+e.title+(e.excerpt?" · выдержка":""));}).setNegativeButton("Отмена",null).show();}
     private void clearDialog(){String p=profile;new AlertDialog.Builder(this).setTitle("Удалить локальную память ассистента?").setMessage("Удалятся заметки проекта и история текущего профиля. Рыночные данные и чаты в ChatGPT останутся без изменений.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->execute(()->{memory.clearNotes();memory.clearHistory(p);if(client.connected())loadLatest();ui.post(()->{if(alive())setStatus("Локальная память очищена");});})).show();}

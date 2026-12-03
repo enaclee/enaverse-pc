@@ -116,3 +116,5 @@ L04 final review candidate: EventReplay computes same MicroFeatures from isolate
 L04 aggregate audit in L04_ACCEPTANCE.md. Added complete context end time/RMS, level counts and scalp event metadata, aggregate-only reconciled flow delta, prior-window normalized relative return spread, exact comparable basis fixture, cache bounds/zero denominator tests and required isolated Engine device caller. All code candidate pending final CI. No claim of physical performance, real predictive lift, or legacy model migration.
 
 L04 final manifest review: sorted per-source M1 hashes exposed and included in deterministic feature identity; computed_at separate actual local calculation completion, not hashed or backdated. Run 76 build/unit/native/Lint passed, Android test pending. Final candidate remains unpromoted pending gate.
+
+Run 76: build/unit/native/Lint passed, Android fixture failed due to undersized validation/test partitions (13/12 vs required 14). Fixed fixture to 32/14/14 minutes, origin 30 + horizon 2 exactly within train. Dataset guard unchanged. Final L04 candidate promoted for new CI; no device success claimed yet.

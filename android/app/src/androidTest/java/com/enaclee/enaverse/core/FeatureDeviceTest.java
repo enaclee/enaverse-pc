@@ -30,7 +30,7 @@ public class FeatureDeviceTest {
             for(int i=0;i<60;i++){double price=100*Math.exp(i*.0001);bars.add(new Market.Bar(start+i*m,price,price*1.001,price*.999,price,2));}
             s.write(id,bars);
             for(Market.Bar b:bars)s.getWritableDatabase().execSQL("INSERT INTO bar_lineage(m,t,source,received_at,published_at,available_at) VALUES(?,?,?,?,NULL,?)",new Object[]{id,b.t,"WS_CONFIRMED",b.t+m,b.t+m+1});
-            ResearchDataset ds=s.freezeDataset(id,start,end,start+35*m,start+48*m,10,2,2,5000);
+            ResearchDataset ds=s.freezeDataset(id,start,end,start+32*m,start+46*m,10,2,2,5000);
             ReplayWindow live=s.replayWindow(id,origin+5000,10),frozen=ds.frame(origin);
             FeatureFrame a=FeatureStore.compute(live),b=FeatureStore.compute(frozen);
             assertEquals(a.sha256,b.sha256);assertEquals(1,a.get("return.1").number,1e-8);

@@ -9,7 +9,7 @@ public final class FeatureCache {
     public FeatureCache(Map<String,Market> m,Map<String,NavigableMap<Long,Market.Bar>> h){markets=m;history=h;}
     private Map<String,Double> at(long t){
         Map<String,Double> f=returns.get(t);if(f!=null){hits++;return f;}misses++;
-        f=new HashMap<>();for(Market m:markets.values())f.put(m.id,CrossMarket.ret(history.get(m.id),t,3));
+        f=new HashMap<>();for(Map.Entry<String,NavigableMap<Long,Market.Bar>> e:history.entrySet())f.put(e.getKey(),CrossMarket.ret(e.getValue(),t,3));
         if(returns.size()>=4096)returns.remove(returns.keySet().iterator().next());
         returns.put(t,f);return f;
     }

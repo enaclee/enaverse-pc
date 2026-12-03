@@ -46,7 +46,7 @@ public final class ScalpStudy {
         Sample query=sample(own,peer,end,usePeer,false);if(query==null)return none("MISSING_CONTEXT",origin,0,0,usePeer,structure);
         List<Sample> all=new ArrayList<>();long first=Math.max(own.firstKey()+20*MIN,end-MAX_BARS*MIN);
         long grid=H*MIN;
-        for(long t=first+(grid-first%grid)%grid;t+H*MIN<=end;t+=grid){Sample s=sample(own,peer,t,usePeer,true);if(s!=null)all.add(s);}
+        for(long t=first+(grid-first%grid)%grid;t+H*MIN<=end;t+=grid){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();Sample s=sample(own,peer,t,usePeer,true);if(s!=null)all.add(s);}
         if(all.size()<160)return none("INSUFFICIENT_HISTORY",origin,all.size(),0,usePeer,structure);
         long cut=all.get((int)(all.size()*.7)).t;
         List<Sample> train=new ArrayList<>(),test=new ArrayList<>();

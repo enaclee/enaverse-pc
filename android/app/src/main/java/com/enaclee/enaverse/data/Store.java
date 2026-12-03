@@ -97,6 +97,13 @@ public final class Store extends SQLiteOpenHelper {
             d.setTransactionSuccessful();return true;
         }finally{d.endTransaction();}
     }
+    /** Read-only bounded prospective observations; no schema or journal changes. */
+    public synchronized List<com.enaclee.enaverse.core.ResearchExperience.Row> scalpExperience(String id){
+        List<com.enaclee.enaverse.core.ResearchExperience.Row> out=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT model,origin,h,created,anchor,median,lo,hi,actual FROM scalp_points WHERE m=? AND actual IS NOT NULL ORDER BY origin DESC,h LIMIT 5000",new String[]{id})){
+            while(c.moveToNext())out.add(new com.enaclee.enaverse.core.ResearchExperience.Row(c.getString(0),c.getLong(1),c.getInt(2),c.getLong(3),c.getDouble(4),c.getDouble(5),c.getDouble(6),c.getDouble(7),c.getDouble(8)));
+        }return out;
+    }
     public synchronized String scalpScore(String id){
         StringBuilder s=new StringBuilder();try(Cursor c=getReadableDatabase().rawQuery("SELECT model,count(*),avg(abs(actual-median)/anchor*10000),avg(abs(actual-anchor)/anchor*10000),avg(CASE WHEN actual BETWEEN lo AND hi THEN 1.0 ELSE 0.0 END) FROM scalp_points WHERE m=? AND h=5 AND actual IS NOT NULL GROUP BY model ORDER BY model",new String[]{id})){
             while(c.moveToNext())s.append(String.format(Locale.US,"%s · n=%d · MAE %.2f / базовая %.2f б.п. · покрытие %.1f%%\n",c.getString(0).endsWith("-peer")?"Со связанным рынком":"Только актив",c.getInt(1),c.getDouble(2),c.getDouble(3),100*c.getDouble(4)));

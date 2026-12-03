@@ -33,7 +33,7 @@ public final class Store extends SQLiteOpenHelper {
     }
     private void createLineage(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS bar_lineage(m TEXT NOT NULL,t INTEGER NOT NULL,source TEXT NOT NULL,received_at INTEGER NOT NULL,published_at INTEGER,available_at INTEGER,PRIMARY KEY(m,t)) WITHOUT ROWID");
-        d.execSQL("CREATE TABLE IF NOT EXISTS bar_conflicts(m TEXT NOT NULL,t INTEGER NOT NULL,n INTEGER NOT NULL,last_seen INTEGER NOT NULL,source TEXT NOT NULL,o REAL NOT NULL,h REAL NOT NULL,l REAL NOT NULL,c REAL NOT NULL,v REAL NOT NULL,PRIMARY KEY(m,t)) WITHOUT ROWID");
+        d.execSQL("CREATE TABLE IF NOT EXISTS bar_conflicts(m TEXT NOT NULL,t INTEGER NOT NULL,n INTEGER NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,source TEXT NOT NULL,o REAL NOT NULL,h REAL NOT NULL,l REAL NOT NULL,c REAL NOT NULL,v REAL NOT NULL,PRIMARY KEY(m,t)) WITHOUT ROWID");
     }
     @Override public void onUpgrade(SQLiteDatabase d,int old,int next){
         if(next==5&&old>=1&&old<=4){if(old==1)createPoints(d);if(old<=2)createFlow(d);if(old<=3)createScalp(d);createLineage(d);return;}
@@ -60,7 +60,7 @@ public final class Store extends SQLiteOpenHelper {
         String columns,time;switch(table){
             case "bars":columns="t,o,h,l,c,v";time="t";break;
             case "bar_lineage":columns="t,source,received_at,published_at,available_at";time="t";break;
-            case "bar_conflicts":columns="t,n,last_seen,source,o,h,l,c,v";time="t";break;
+            case "bar_conflicts":columns="t,n,first_seen,last_seen,source,o,h,l,c,v";time="t";break;
             case "flow_minutes":columns="t,available_at,buy,sell,block,base,n,method";time="t";break;
             case "forecast_points":columns="origin,h,anchor,median,lo,hi,actual";time="origin";break;
             case "scalp_points":columns="origin,h,model,created,anchor,median,lo,hi,actual";time="origin";break;
@@ -113,9 +113,9 @@ public final class Store extends SQLiteOpenHelper {
                     try(Cursor c=d.rawQuery("SELECT o,h,l,c,v FROM bars WHERE m=? AND t=?",new String[]{id,Long.toString(b.t)})){if(!c.moveToFirst())throw new IllegalStateException("Missing canonical bar");saved=new Market.Bar(b.t,c.getDouble(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4));}
                     canonical.put(b.t,saved);
                     if(!sameBar(saved,b)&&source!=null){
-                        conflicts++;v.put("last_seen",received);v.put("source",source.name());
-                        d.execSQL("INSERT OR IGNORE INTO bar_conflicts(m,t,n,last_seen,source,o,h,l,c,v) VALUES(?,?,0,?,?,?,?,?,?,?)",new Object[]{id,b.t,received,source.name(),b.o,b.h,b.l,b.c,b.v});
-                        d.execSQL("UPDATE bar_conflicts SET n=n+1,last_seen=?,source=?,o=?,h=?,l=?,c=?,v=? WHERE m=? AND t=?",new Object[]{received,source.name(),b.o,b.h,b.l,b.c,b.v,id,b.t});
+                        conflicts++;
+                        d.execSQL("INSERT OR IGNORE INTO bar_conflicts(m,t,n,first_seen,last_seen,source,o,h,l,c,v) VALUES(?,?,0,?,?,?,?,?,?,?,?)",new Object[]{id,b.t,received,received,source.name(),b.o,b.h,b.l,b.c,b.v});
+                        d.execSQL("UPDATE bar_conflicts SET n=n+1,last_seen=max(last_seen,?),source=CASE WHEN ?>=last_seen THEN ? ELSE source END,o=CASE WHEN ?>=last_seen THEN ? ELSE o END,h=CASE WHEN ?>=last_seen THEN ? ELSE h END,l=CASE WHEN ?>=last_seen THEN ? ELSE l END,c=CASE WHEN ?>=last_seen THEN ? ELSE c END,v=CASE WHEN ?>=last_seen THEN ? ELSE v END WHERE m=? AND t=?",new Object[]{received,received,source.name(),received,b.o,received,b.h,received,b.l,received,b.c,received,b.v,id,b.t});
                     }
                 }
             }
@@ -133,7 +133,7 @@ public final class Store extends SQLiteOpenHelper {
         }
         return new WriteResult(canonical,inserted,conflicts);
     }
-    /** Only known store-availability at or before decision; legacy/partial metadata excluded. */
+    /** Known availability only; conflicts conservatively quarantined at all times. */
     public synchronized NavigableMap<Long,Market.Bar> loadAsOf(String id,long decision,int cap){
         if(decision<=0||cap<1||cap>20160)throw new IllegalArgumentException("Invalid as-of bounds");
         NavigableMap<Long,Market.Bar> out=new TreeMap<>();

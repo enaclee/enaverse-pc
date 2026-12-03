@@ -132,7 +132,10 @@ public class StoreDeviceTest{
             Store.WriteResult conflict=s.writeObserved(id,Collections.singletonList(bar(t,999)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
             assertEquals(1,conflict.conflicts);assertEquals(100,conflict.canonical.get(t).c,0);assertTrue(s.loadAsOf(id,System.currentTimeMillis(),10).isEmpty());
             assertEquals(0,s.writeObserved(id,Collections.singletonList(bar(t,100)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0).conflicts);
-            assertEquals(1,s.assistantRows(id,"bar_conflicts",0,0,10).getJSONArray("rows").getJSONArray(0).getInt(1));
+            org.json.JSONArray row=s.assistantRows(id,"bar_conflicts",0,0,10).getJSONArray("rows").getJSONArray(0);assertEquals(1,row.getInt(1));assertEquals(row.getLong(2),row.getLong(3));
+            assertEquals(1,s.writeObserved(id,Collections.singletonList(bar(t,998)),Store.BarSource.REST_HISTORY,row.getLong(2)-1,0).conflicts);
+            row=s.assistantRows(id,"bar_conflicts",0,0,10).getJSONArray("rows").getJSONArray(0);assertEquals(2,row.getInt(1));assertEquals(999,row.getDouble(8),0);assertEquals(row.getLong(2),row.getLong(3));
+            try{s.writeObserved(id,Collections.singletonList(bar((now/MIN+1)*MIN,100)),Store.BarSource.WS_CONFIRMED,now,0);fail("Future candle accepted");}catch(IllegalArgumentException expected){}
             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();assertEquals(4,com.enaclee.enaverse.data.ResearchBackup.exportTo(s.getWritableDatabase(),out));
             assertEquals(4,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(restored.getWritableDatabase(),new java.io.ByteArrayInputStream(out.toByteArray())));
             assertEquals(100,restored.load(id).get(t).c,0);assertEquals(1,restored.assistantRows(id,"bar_lineage",0,0,10).getJSONArray("rows").length());assertTrue(restored.loadAsOf(id,System.currentTimeMillis(),10).isEmpty());

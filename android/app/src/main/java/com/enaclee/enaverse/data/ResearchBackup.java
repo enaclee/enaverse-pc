@@ -19,7 +19,7 @@ public final class ResearchBackup {
         {"flow_minutes","m","t","available_at","buy","sell","block","base","n","method"},
         {"scalp_points","m","origin","h","model","created","anchor","median","lo","hi","actual"},
         {"bar_lineage","m","t","source","received_at","published_at","available_at"},
-        {"bar_conflicts","m","t","n","last_seen","source","o","h","l","c","v"}
+        {"bar_conflicts","m","t","n","first_seen","last_seen","source","o","h","l","c","v"}
     };
     public static String hex(byte[] data){StringBuilder s=new StringBuilder();for(byte b:data)s.append(String.format(Locale.US,"%02x",b&255));return s.toString();}
     private static void writeLine(OutputStream out,MessageDigest sha,String line)throws IOException{
@@ -108,10 +108,10 @@ public final class ResearchBackup {
                 if(!a.isNull(6)){long at=integer(a,6);if(at<received||at>System.currentTimeMillis()+Market.MIN)throw new JSONException("Invalid availability");v.put("available_at",at);}break;
             }
             case 6:{
-                long n=integer(a,3),seen=integer(a,4);String source=string(a,5);Store.BarSource.valueOf(source);
-                if(n<=0||seen<stamp+Market.MIN||seen>System.currentTimeMillis()+Market.MIN)throw new JSONException("Invalid conflict");
-                Market.Bar other=new Market.Bar(stamp,positive(a,6),positive(a,7),positive(a,8),positive(a,9),nonnegative(a,10));
-                v.put("n",n);v.put("last_seen",seen);v.put("source",source);v.put("o",other.o);v.put("h",other.h);v.put("l",other.l);v.put("c",other.c);v.put("v",other.v);break;
+                long n=integer(a,3),first=integer(a,4),seen=integer(a,5);String source=string(a,6);Store.BarSource.valueOf(source);
+                if(n<=0||first<stamp+Market.MIN||seen<first||seen>System.currentTimeMillis()+Market.MIN)throw new JSONException("Invalid conflict");
+                Market.Bar other=new Market.Bar(stamp,positive(a,7),positive(a,8),positive(a,9),positive(a,10),nonnegative(a,11));
+                v.put("n",n);v.put("first_seen",first);v.put("last_seen",seen);v.put("source",source);v.put("o",other.o);v.put("h",other.h);v.put("l",other.l);v.put("c",other.c);v.put("v",other.v);break;
             }
             default:throw new JSONException("Invalid table");
         }return v;

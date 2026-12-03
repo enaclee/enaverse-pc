@@ -16,11 +16,12 @@ public final class AssistantOpenAI implements AutoCloseable {
     private final AssistantVault vault;
     private final OkHttpClient http=new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).connectTimeout(15,TimeUnit.SECONDS).readTimeout(120,TimeUnit.SECONDS).callTimeout(180,TimeUnit.SECONDS).build();
     private volatile boolean closed=false;private volatile ServerSocket listener;private volatile Call call;
-    private JSONObject session;private List<Model> catalog=Collections.emptyList();
+    private volatile JSONObject session;private List<Model> catalog=Collections.emptyList();private volatile Socket accepted;
     public AssistantOpenAI(Context c){vault=new AssistantVault(c);}
     public static final class Model{public final String id,name;Model(String i,String n){id=i;name=n;}@Override public String toString(){return name;}}
     private void check(){if(closed||Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();}
     public void restore()throws Exception{check();session=vault.read();}
+    private synchronized void persist(JSONObject next)throws Exception{check();vault.write(next);session=next;}
     public boolean connected(){return session!=null&&!session.optString("access_token").isEmpty()&&AssistantOAuthProtocol.planScope(session.optString("scope"));}
     public String label(){if(session==null)return "Не подключён";return session.optString("email","Сохранённый аккаунт")+(connected()?" · план ChatGPT":" · требуется вход");}
     public String profile()throws Exception{return session==null?"external-chatgpt":AssistantOAuthProtocol.profile(session.getString("client_id"),session.getString("sub"));}
@@ -30,7 +31,7 @@ public final class AssistantOpenAI implements AutoCloseable {
     private static String loopback(int port){return new URIBuilder(port).uri;}
     // Loopback is inbound only, the Android app never makes cleartext network requests.
     private static final class URIBuilder{final String uri;URIBuilder(int port){uri="http://127.0.0.1:"+port+"/auth/callback";}}
-    private static String readLine(InputStream in,int max)throws IOException{ByteArrayOutputStream b=new ByteArrayOutputStream();while(b.size()<max){int x=in.read();if(x<0)throw new EOFException();if(x=='\n')return new String(b.toByteArray(),StandardCharsets.US_ASCII).trim();b.write(x);}throw new IOException("Callback line too large");}
+    private static String readLine(Socket socket,int max)throws IOException{InputStream in=socket.getInputStream();long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);ByteArrayOutputStream b=new ByteArrayOutputStream();while(b.size()<max){long left=TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime());if(left<=0)throw new SocketTimeoutException();socket.setSoTimeout((int)Math.max(1,left));int x=in.read();if(x<0)throw new EOFException();if(x=='\n')return new String(b.toByteArray(),StandardCharsets.US_ASCII).trim();b.write(x);}throw new IOException("Callback line too large");}
     private static void reply(Socket socket,boolean ok)throws IOException{byte[] body=(ok?"Authorization received. Return to ENAVERSE.":"Invalid callback. Return to ENAVERSE.").getBytes(StandardCharsets.UTF_8);OutputStream out=socket.getOutputStream();out.write(("HTTP/1.1 "+(ok?"200 OK":"400 Bad Request")+"\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: "+body.length+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.write(body);out.flush();}
     public void signIn(Consumer<String> openBrowser)throws Exception{
         check();String state=AssistantOAuthProtocol.random(32),nonce=AssistantOAuthProtocol.random(32),verifier=AssistantOAuthProtocol.random(64);
@@ -39,7 +40,7 @@ public final class AssistantOpenAI implements AutoCloseable {
             HttpUrl.Builder auth=HttpUrl.get(AUTH+"/api/accounts/authorize").newBuilder().addQueryParameter("client_id",oldClient).addQueryParameter("ext_agent_host_id",vault.host()).addQueryParameter("response_type","code").addQueryParameter("redirect_uri",redirect).addQueryParameter("scope",AssistantOAuthProtocol.SCOPE).addQueryParameter("resource",RESOURCE).addQueryParameter("state",state).addQueryParameter("nonce",nonce).addQueryParameter("code_challenge_method","S256").addQueryParameter("code_challenge",AssistantOAuthProtocol.challenge(verifier));
             if(initial)auth.addQueryParameter("agent_name_hint","ENAVERSE");
             openBrowser.accept(auth.build().toString());long deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(3);String code=null,client=null;
-            while(System.nanoTime()<deadline){check();try(Socket socket=server.accept()){socket.setSoTimeout(2000);try{String line=readLine(socket.getInputStream(),16384);String[] p=line.split(" ");if(p.length!=3||!"GET".equals(p[0])||!p[1].startsWith("/auth/callback?")){reply(socket,false);continue;}Uri query=Uri.parse(redirect+p[1].substring("/auth/callback".length()));if(query.getQueryParameters("state").size()!=1||!AssistantOAuthProtocol.equal(state,query.getQueryParameter("state"))){reply(socket,false);continue;}if(query.getQueryParameter("error")!=null){reply(socket,false);throw new SecurityException("Authorization denied");}if(query.getQueryParameters("code").size()!=1){reply(socket,false);continue;}code=query.getQueryParameter("code");client=query.getQueryParameter("client_id");if(!initial){if(client!=null&&!oldClient.equals(client))throw new SecurityException("Unexpected registration");client=oldClient;}if(client==null||!client.matches("oaiapp_[A-Za-z0-9_-]{1,200}")||code==null||code.isEmpty()||code.length()>8192)throw new SecurityException("Invalid registration");reply(socket,true);break;}catch(SocketTimeoutException|EOFException ignored){}}
+            while(System.nanoTime()<deadline){check();try(Socket socket=server.accept()){accepted=socket;check();try{String line=readLine(socket,16384);String[] p=line.split(" ");if(p.length!=3||!"GET".equals(p[0])||!p[1].startsWith("/auth/callback?")){reply(socket,false);continue;}Uri query=Uri.parse(redirect+p[1].substring("/auth/callback".length()));if(query.getQueryParameters("state").size()!=1||!AssistantOAuthProtocol.equal(state,query.getQueryParameter("state"))){reply(socket,false);continue;}if(query.getQueryParameter("error")!=null){reply(socket,false);throw new SecurityException("Authorization denied");}if(query.getQueryParameters("code").size()!=1){reply(socket,false);continue;}code=query.getQueryParameter("code");client=query.getQueryParameter("client_id");if(!initial){if(client!=null&&!oldClient.equals(client))throw new SecurityException("Unexpected registration");client=oldClient;}if(client==null||!client.matches("oaiapp_[A-Za-z0-9_-]{1,200}")||code==null||code.isEmpty()||code.length()>8192)throw new SecurityException("Invalid registration");reply(socket,true);break;}catch(SocketTimeoutException|EOFException ignored){}finally{accepted=null;}}
                 catch(SocketTimeoutException ignored){}
             }
             if(code==null||client==null)throw new IOException("Authorization timed out");check();
@@ -47,7 +48,7 @@ public final class AssistantOpenAI implements AutoCloseable {
             JSONObject keys=json(new Request.Builder().url(AUTH+"/.well-known/jwks.json").build());JSONObject identity=AssistantOAuthProtocol.verify(tokens.getString("id_token"),keys,client,nonce,System.currentTimeMillis()/1000);
             String subject=identity.getString("sub");if(!initial&&!subject.equals(session.getString("sub")))throw new SecurityException("Different account; registration unchanged");
             JSONObject next=new JSONObject().put("client_id",client).put("sub",subject).put("email",identity.optBoolean("email_verified",false)?identity.optString("email","Сохранённый аккаунт"):"Сохранённый аккаунт");
-            applyTokens(next,tokens,false);check();vault.write(next);session=next;catalog=Collections.emptyList();
+            if(AssistantOAuthProtocol.planScope(tokens.optString("scope")))applyTokens(next,tokens,false);persist(next);catalog=Collections.emptyList();
         }finally{listener=null;}
     }
     private static void applyTokens(JSONObject target,JSONObject tokens,boolean refresh)throws Exception{
@@ -60,7 +61,7 @@ public final class AssistantOpenAI implements AutoCloseable {
     private String access()throws Exception{check();if(!connected())throw new SecurityException("Sign in required");
         if(System.currentTimeMillis()+60000>=session.getLong("expires_at")){
             JSONObject next=new JSONObject(session.toString());JSONObject t=token(new FormBody.Builder().add("grant_type","refresh_token").add("client_id",next.getString("client_id")).add("refresh_token",next.getString("refresh_token")).add("resource",RESOURCE).build());
-            applyTokens(next,t,true);check();vault.write(next);session=next;
+            applyTokens(next,t,true);persist(next);
         }return session.getString("access_token");
     }
     public List<Model> models()throws Exception{JSONObject data=json(new Request.Builder().url(RESOURCE+"/models").header("Authorization","Bearer "+access()).build());JSONArray a=data.getJSONArray("models");List<Model> out=new ArrayList<>();Set<String> seen=new HashSet<>();for(int i=0;i<a.length()&&out.size()<100;i++){JSONObject m=a.getJSONObject(i);String id=m.optString("slug"),name=m.optString("display_name");if("list".equals(m.optString("visibility"))&&!id.isEmpty()&&!name.isEmpty()&&seen.add(id))out.add(new Model(id,name));}catalog=Collections.unmodifiableList(out);return catalog;}
@@ -77,8 +78,8 @@ public final class AssistantOpenAI implements AutoCloseable {
         try{String refresh=session.optString("refresh_token");if(refresh.isEmpty())revoked=true;else{
             JSONObject discovery=json(new Request.Builder().url(AUTH+"/.well-known/openid-configuration").build());HttpUrl endpoint=HttpUrl.get(discovery.getString("revocation_endpoint"));if(!"https".equals(endpoint.scheme())||!"auth.openai.com".equals(endpoint.host())||endpoint.port()!=443||!endpoint.username().isEmpty()||!endpoint.password().isEmpty())throw new SecurityException("Unexpected revocation endpoint");
             try(Response r=perform(new Request.Builder().url(endpoint).post(new FormBody.Builder().add("token",refresh).add("token_type_hint","refresh_token").add("client_id",session.getString("client_id")).build()).build())){revoked=r.code()==200;}finally{call=null;}
-        }}catch(Exception ignored){}finally{JSONObject saved=new JSONObject().put("client_id",session.getString("client_id")).put("sub",session.getString("sub")).put("email",session.optString("email"));vault.write(saved);session=saved;catalog=Collections.emptyList();}
+        }}catch(Exception ignored){}finally{JSONObject saved=new JSONObject().put("client_id",session.getString("client_id")).put("sub",session.getString("sub")).put("email",session.optString("email"));persist(saved);catalog=Collections.emptyList();}
         return revoked;
     }
-    @Override public void close(){closed=true;Call c=call;if(c!=null)c.cancel();ServerSocket s=listener;if(s!=null)try{s.close();}catch(IOException ignored){}http.dispatcher().cancelAll();}
+    @Override public synchronized void close(){closed=true;Call c=call;if(c!=null)c.cancel();Socket a=accepted;if(a!=null)try{a.close();}catch(IOException ignored){}ServerSocket s=listener;if(s!=null)try{s.close();}catch(IOException ignored){}http.dispatcher().cancelAll();}
 }

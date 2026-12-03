@@ -15,14 +15,14 @@ public final class BybitFeed implements AutoCloseable {
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(),rest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Channel> channels=new HashMap<>();private volatile boolean closed=false;
     private final class Channel{
-        final String category;volatile WebSocket ws;volatile long last=0;int generation=0,attempt=0;boolean pending=false,opened=false;long openedAt=0;final Map<String,Long> repair=new HashMap<>();final SubscriptionTracker subscriptions=new SubscriptionTracker();final Set<String> initialRequests=new HashSet<>();
+        final String category;volatile WebSocket ws;volatile long last=0;int generation=0,attempt=0;boolean pending=false,opened=false;long openedAt=0;final FeedRepairPolicy repair=new FeedRepairPolicy();final SubscriptionTracker subscriptions=new SubscriptionTracker();final Set<String> initialRequests=new HashSet<>();
         Channel(String c){category=c;}
         synchronized boolean current(int g){return !closed&&g==generation;}
         synchronized void connect(){
             if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();initialRequests.clear();int g=++generation;last=SystemClock.elapsedRealtime();core.connection(category,"Соединение…");
             ws=client.newWebSocket(new Request.Builder().url("wss://stream.bybit.com/v5/public/"+category).build(),new WebSocketListener(){
                 @Override public void onOpen(WebSocket s,Response r){
-                    synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.clear();
+                    synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.reset();
                         for(Market m:core.markets())if(m.category.equals(category))subscribe(s,m);
                     }
                 }
@@ -58,18 +58,20 @@ public final class BybitFeed implements AutoCloseable {
         }
         synchronized void add(Market m){if(opened&&ws!=null&&!closed)subscribe(ws,m);}
         synchronized void remove(Market m){
-            repair.remove(m.id+":1");repair.remove(m.id+":50");subscriptions.remove(m.id);initialRequests.remove(m.id);if(!opened||ws==null||closed)return;
+            subscriptions.remove(m.id);initialRequests.remove(m.id);if(!opened||ws==null||closed)return;
             try{List<Topic> list=mainTopics();if(category.equals("linear"))list.add(Topic.LIQUIDATIONS);ws.send(new JSONObject().put("op","unsubscribe").put("args",topics(m,list)).toString());}catch(JSONException ignored){}
         }
         private void repairBooks(long now,long elapsed){
             if(!opened||elapsed-openedAt<30000||ws==null)return;
-            int attempts=0;
+            List<String> active=new ArrayList<>();Set<String> eligible=new HashSet<>();Map<String,Market> marketByKey=new HashMap<>();
             for(Market m:core.markets())if(m.category.equals(category))for(int depth:new int[]{1,50}){
-                String key=m.id+":"+depth;Long previous=repair.get(key);
-                Topic topic=depth==1?Topic.L1:Topic.L50;
-                if(subscriptions.pending(m.id,topic)||core.quoteAge(m.id,depth,now,elapsed)<=30000||previous!=null&&elapsed-previous<120000)continue;
-                if(attempts++>=2)return;repair.put(key,elapsed);
-                JSONArray topics=new JSONArray().put("orderbook."+depth+"."+m.symbol);
+                String key=m.id+":"+depth;Topic topic=depth==1?Topic.L1:Topic.L50;
+                active.add(key);marketByKey.put(key,m);
+                if(!subscriptions.pending(m.id,topic)&&core.quoteAge(m.id,depth,now,elapsed)>30000)eligible.add(key);
+            }
+            for(String key:repair.select(active,eligible,elapsed,2)){
+                Market m=marketByKey.get(key);int depth=key.endsWith(":1")?1:50;Topic topic=depth==1?Topic.L1:Topic.L50;
+                JSONArray topics=new JSONArray().put(topic.prefix+m.symbol);
                 try{core.resetBook(m.id,depth);
                     if(!ws.send(new JSONObject().put("op","unsubscribe").put("args",topics).toString())||!sendSubscription(ws,m,Collections.singletonList(topic))){retry(generation,"WS repair send failed");return;}
                 }catch(JSONException ex){core.error(m.id,"Ошибка повторной подписки L"+depth);}

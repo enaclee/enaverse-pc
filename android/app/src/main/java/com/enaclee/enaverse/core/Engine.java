@@ -147,7 +147,7 @@ public final class Engine implements AutoCloseable {
         for(int i=0;i<list.size();i++)for(int j=i+1;j<list.size();j++){
             if(closed||Thread.currentThread().isInterrupted())return;Market m=list.get(i),n=list.get(j);NavigableMap<Long,Bar> a=hist.get(m.id),b=hist.get(n.id);if(a.isEmpty()||b.isEmpty())continue;
             long end=Math.min(a.lastKey(),b.lastKey());if(now-end-MIN>120000)continue;
-            CrossMarket.Edge edge=supervisor.run(StageMonitor.Task.CROSS,()->CrossMarket.edge(a,b,end));if(edge!=null){cc.get(m.id).put(n.id,edge);cc.get(n.id).put(m.id,edge.reverse());}
+            CrossMarket.Edge edge=supervisor.run(StageMonitor.Task.CROSS,()->cache.edge(m.id,n.id,end));if(edge!=null){cc.get(m.id).put(n.id,edge);cc.get(n.id).put(m.id,edge.reverse());}
         }
         synchronized(this){
             if(closed||epoch!=feedEpoch)return;cacheReport=cache.report();qualityReport=DataQuality.report(quality);structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);activities.clear();activities.putAll(aa);frames.clear();frames.putAll(tf);retests.clear();retests.putAll(rt);computed=rev;computeError="";computeMs=(System.nanoTime()-started)/1000000;computeCount++;lastComputedAt=System.currentTimeMillis();

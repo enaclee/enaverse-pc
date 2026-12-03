@@ -9,7 +9,31 @@ public final class FeatureCache {
         final Map<String,Double> values=new HashMap<>(),references=new HashMap<>();
         final Map<String,Integer> votes=new HashMap<>();int n,sign;
     }
-    private long hits,misses;
+    private long hits,misses,edgeHits,edgeMisses;
+    // At most 512 timestamps per source; one snapshot only.
+    private final Map<String,LinkedHashMap<Long,Double>> oneMinute=new HashMap<>();
+    private double one(String id,long t){
+        LinkedHashMap<Long,Double> values=oneMinute.computeIfAbsent(id,k->new LinkedHashMap<>());
+        Double r=values.get(t);if(r!=null){edgeHits++;return r;}
+        edgeMisses++;double x=CrossMarket.ret(history.get(id),t,1);
+        if(values.size()>=512)values.remove(values.keySet().iterator().next());
+        values.put(t,x);return x;
+    }
+    public double correlation(String a,String b,long end,int lag){
+        if(!history.containsKey(a)||!history.containsKey(b))return Double.NaN;
+        double sx=0,sy=0,sxx=0,syy=0,sxy=0;int n=0;
+        for(int i=0;i<120;i++){long t=end-i*Market.MIN;long tx=t-Math.max(0,lag)*Market.MIN,ty=t+Math.min(0,lag)*Market.MIN;
+            double x=one(a,tx),y=one(b,ty);if(!Double.isFinite(x)||!Double.isFinite(y))continue;n++;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;
+        }
+        double den=Math.sqrt(Math.max(0,(n*sxx-sx*sx)*(n*syy-sy*sy)));
+        return n>=40&&den>0?Math.max(-1,Math.min(1,(n*sxy-sx*sy)/den)):Double.NaN;
+    }
+    public CrossMarket.Edge edge(String a,String b,long end){
+        double zero=correlation(a,b,end,0);if(!Double.isFinite(zero))return null;
+        double best=zero;int lag=0;
+        for(int k=-3;k<=3;k++){if(k==0)continue;double r=correlation(a,b,end,k);if(Double.isFinite(r)&&Math.abs(r)>Math.abs(best)+1e-10){best=r;lag=k;}}
+        return new CrossMarket.Edge(zero,best,lag);
+    }
     public FeatureCache(Map<String,Market> m,Map<String,NavigableMap<Long,Market.Bar>> h){markets=m;history=h;}
     private Frame at(long t){
         Frame f=returns.get(t);if(f!=null){hits++;return f;}misses++;
@@ -34,5 +58,5 @@ public final class FeatureCache {
         if(n<4||!Double.isFinite(own)||!Double.isFinite(peer))return -1;
         double breadth=sign/(double)n;return (own>=0?4:0)|(own-peer>=0?2:0)|(breadth>=0?1:0);
     }
-    public String report(){return "Feature cache · hits="+hits+" · misses="+misses+" · rows="+returns.size()+" · shared reference/votes";}
+    public String report(){return "Feature cache · hits="+hits+" · misses="+misses+" · rows="+returns.size()+" · shared reference/votes · edge hits="+edgeHits+" · edge misses="+edgeMisses;}
 }

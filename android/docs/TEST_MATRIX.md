@@ -74,3 +74,5 @@ L03.3 DatasetArchiveTest: split boundaries, late feature, future conflict, targe
 L03.4 HistoryPlanTest covers 129600 calendar minutes across 130 pages, fixed cursor/resume, listing/delivery alignment, boundaries. Network, actual multi-month coverage and physical resource measurement remain unverified. Android integration test pending.
 
 Run 73 verified 24/24. Final L03 candidate: required DatasetDeviceTest freeze/roundtrip/late conflict/coverage; randomized 30 scenarios compare optimized sample counts against per-origin reference; no model accuracy claim. Full build and exact APK device tests pending.
+
+L03 optional application markers: unit fixture checks paired marker, prefix before/after marker, old records without marker, invalid unpaired marker. Actual live trace pending.

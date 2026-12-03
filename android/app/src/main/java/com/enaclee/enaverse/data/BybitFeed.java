@@ -32,7 +32,12 @@ public final class BybitFeed implements AutoCloseable {
                         for(Market m:core.markets())if(m.category.equals(category))subscribe(s,m);
                     }
                 }
-                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{JSONObject event=new JSONObject(raw);if(recorder!=null&&recorder.matches(category,event.optString("topic")))recorder.offer(utc,elapsed,g,"FRAME",raw);if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,utc,elapsed);else message(category,event,utc,elapsed);}catch(Exception e){captureControl("PARSE_OR_PROCESS_ERROR");core.wsNotice(category,"Ошибка сообщения: "+e.getClass().getSimpleName());}}}
+                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{JSONObject event=new JSONObject(raw);long frame=recorder!=null&&recorder.matches(category,event.optString("topic"))?recorder.offer(utc,elapsed,g,"FRAME",raw):0;
+                    if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,utc,elapsed);
+                    else{
+                        FeedTelemetry.Batch outcome=message(category,event,utc,elapsed);
+                        if(frame>0&&outcome!=null)recorder.offer(System.currentTimeMillis(),SystemClock.elapsedRealtime(),g,"APPLY_RESULT",frame+" "+outcome.applied+" "+outcome.ignored+" "+outcome.rejected+" "+(outcome.malformed?1:0)+" "+(outcome.processingFailure?1:0));
+                    }}catch(Exception e){captureControl("PARSE_OR_PROCESS_ERROR");core.wsNotice(category,"Ошибка сообщения: "+e.getClass().getSimpleName());}}}
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
                 @Override public void onClosing(WebSocket s,int code,String reason){s.close(code,reason);}
@@ -106,10 +111,10 @@ public final class BybitFeed implements AutoCloseable {
     private static double d(JSONObject o,String key)throws JSONException{return Double.parseDouble(o.getString(key));}
     private static Double optional(JSONObject o,String key){if(!o.has(key))return null;try{double x=d(o,key);return Double.isFinite(x)?x:Double.NaN;}catch(Exception e){return Double.NaN;}}
     private static double[][] levels(JSONArray a)throws JSONException{double[][] out=new double[a.length()][2];for(int i=0;i<a.length();i++){JSONArray r=a.getJSONArray(i);out[i][0]=Double.parseDouble(r.getString(0));out[i][1]=Double.parseDouble(r.getString(1));}return out;}
-    private void message(String category,JSONObject j,long now,long elapsed)throws JSONException{
-        String topic=j.optString("topic","");if(topic.isEmpty())return;
+    private FeedTelemetry.Batch message(String category,JSONObject j,long now,long elapsed)throws JSONException{
+        String topic=j.optString("topic","");if(topic.isEmpty())return null;
         String symbol=topic.substring(topic.lastIndexOf('.')+1),id=category+":"+symbol;
-        Topic kind=Topic.parse(topic,symbol);if(kind==null){core.wsNotice(category,"Неизвестный тип публичного сообщения");return;}
+        Topic kind=Topic.parse(topic,symbol);if(kind==null){core.wsNotice(category,"Неизвестный тип публичного сообщения");return null;}
         FeedTelemetry.Batch batch=new FeedTelemetry.Batch();long published=j.optLong("ts",0);
         try{
             switch(kind){
@@ -126,6 +131,7 @@ public final class BybitFeed implements AutoCloseable {
         }catch(JSONException|IllegalArgumentException e){batch.malformed=true;core.error(id,"Ошибка формата "+kind+": "+e.getClass().getSimpleName());}
         catch(RuntimeException e){batch.processingFailure=true;core.error(id,"Ошибка обработки "+kind+": "+e.getClass().getSimpleName());}
         finally{core.feedMessage(id,kind,published,now,elapsed,SystemClock.elapsedRealtime(),batch);}
+        return batch;
     }
     private static final class HttpError extends Exception{final int code;HttpError(int c){super("HTTP "+c);code=c;}}
     private JSONObject get(String path,Map<String,String> params)throws Exception{

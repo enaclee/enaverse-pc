@@ -13,7 +13,7 @@ public final class EventReplay {
     public static final String VERSION="enc1-prefix-v2";
     public static final class Result {
         public final String market,archiveSha256,inputSha256;
-        public final long sequence,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames;
+        public final long sequence,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames,applicationResults,recordedApplied,recordedIgnored,recordedRejected,applicationErrors;
         public final int generation;
         public final Market.Quote l1,l50,quote;
         public final DerivativeState.Snapshot derivatives;
@@ -23,7 +23,7 @@ public final class EventReplay {
         public final Liquidations.Result liquidations;
         Result(State s,String hash){
             market=s.market;archiveSha256=hash;inputSha256=s.inputHash();sequence=s.cutoff;utc=s.utc;elapsed=s.elapsed;generation=s.generation;
-            frames=s.frames;applied=s.applied;ignored=s.ignored;rejected=s.rejected;gaps=s.gaps;resets=s.resets;tradeRows=s.tradeRows;unsupportedFrames=s.unsupportedFrames;
+            frames=s.frames;applied=s.applied;ignored=s.ignored;rejected=s.rejected;gaps=s.gaps;resets=s.resets;tradeRows=s.tradeRows;unsupportedFrames=s.unsupportedFrames;applicationResults=s.applicationResults;recordedApplied=s.recordedApplied;recordedIgnored=s.recordedIgnored;recordedRejected=s.recordedRejected;applicationErrors=s.applicationErrors;
             l1=fresh(s.q1,utc,elapsed);l50=fresh(s.q50,utc,elapsed);quote=Market.Quote.prefer(l50,l1,utc,elapsed);
             derivatives=s.derivatives.snapshot(utc);
             closedBars=Collections.unmodifiableNavigableMap(new TreeMap<>(s.bars));candleConflicts=s.candleConflicts;liquidations=s.liq.result(utc);
@@ -38,6 +38,8 @@ public final class EventReplay {
             StringBuilder s=new StringBuilder(market).append("\n").append(VERSION).append(" · запись №").append(sequence).append(" · ").append(java.time.Instant.ofEpochMilli(utc))
                 .append("\nL1: ").append(quoteText(l1)).append("\nL50: ").append(quoteText(l50))
                 .append("\nКадров до границы: ").append(frames).append(" · обработано строк/снимков: ").append(applied).append(" · пропущено обработчиком: ").append(ignored).append(" · отклонено: ").append(rejected)
+                .append("\nОтметки завершения live-обработки: ").append(applicationResults).append(" / ").append(frames)
+                .append(" · live applied/ignored/rejected: ").append(recordedApplied).append("/").append(recordedIgnored).append("/").append(recordedRejected).append(" · ошибок ").append(applicationErrors)
                 .append("\nКадров неподдерживаемых типов: ").append(unsupportedFrames)
                 .append("\nПропуски записи до границы: ").append(gaps).append(" · сбросы состояния: ").append(resets)
                 .append("\nСделок принято с начала префикса: ").append(tradeRows)
@@ -46,11 +48,11 @@ public final class EventReplay {
             s.append("\nЗакрытых M1 текущего сегмента: ").append(closedBars.size()).append(" · конфликтов: ").append(candleConflicts);
             if(liquidations!=null)s.append("\nЛиквидации, частичный наблюдаемый поток (price × size): ").append(liquidations.count).append(" · Buy ").append(liquidations.longs).append(" / Sell ").append(liquidations.shorts);
             else s.append("\nЛиквидации: нет наблюдений");
-            return s.append("\nТолько сохранённые события до выбранной записи. Не доказана полнота биржевого потока, исходное применение ядром или единицы контракта. Ликвидации не имеют гарантированного уникального ID; возможны дубликаты.\nSHA-256 архива: ").append(archiveSha256).append("\nSHA-256 входного префикса: ").append(inputSha256).toString();
+            return s.append("\nТолько сохранённые входные события до выбранной записи. Отметки live-обработки — диагностические, не доказательство точного снимка модели. Replay использует входы по получению, не точное время публикации результата ядра. Не доказана полнота биржевого потока или единицы контракта. Ликвидации не имеют гарантированного уникального ID; возможны дубликаты.\nSHA-256 архива: ").append(archiveSha256).append("\nSHA-256 входного префикса: ").append(inputSha256).toString();
         }
     }
     private static final class State implements EventCaptureReader.Observer {
-        final long cutoff;String market,symbol;long previous,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames;int generation=-1;boolean found;
+        final long cutoff;String market,symbol;long previous,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames,applicationResults,recordedApplied,recordedIgnored,recordedRejected,applicationErrors;int generation=-1;boolean found;
         final TopBook top=new TopBook();final Book book=new Book();final OrderFlow flow=new OrderFlow();final DerivativeState derivatives=new DerivativeState();
         Market.Quote q1,q50;
         final Liquidations liq=new Liquidations();
@@ -84,6 +86,12 @@ public final class EventReplay {
                 switch(kind){
                     case "CONNECT":case "OPEN":case "DISCONNECT":case "REFRESH":case "STOP_CHANNEL":case "MARKET_REMOVED":case "PARSE_OR_PROCESS_ERROR":reset(received);break;
                     case "BOOK_RESET":resetBook("1".equals(raw));break;
+                    case "APPLY_RESULT":{
+                        EventCaptureReader.ApplicationResult a=EventCaptureReader.ApplicationResult.parse(raw,seq-1);
+                        applicationResults++;recordedApplied+=a.applied;recordedIgnored+=a.ignored;recordedRejected+=a.rejected;
+                        if(a.malformed||a.failure)applicationErrors++;
+                        break;
+                    }
                     default:break;
                 }return;
             }

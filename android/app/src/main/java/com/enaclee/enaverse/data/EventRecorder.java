@@ -46,11 +46,11 @@ public final class EventRecorder implements AutoCloseable {
     }
     public boolean category(String category){return market.startsWith(category+":");}
     /** Never performs disk IO or waits for queue space. Drop counts describe recorder only. */
-    public synchronized void offer(long utc,long elapsed,int generation,String kind,String raw){
-        if(!accepting)return;
+    public synchronized long offer(long utc,long elapsed,int generation,String kind,String raw){
+        if(!accepting)return 0;
         long seq=++offered;
-        if(raw==null||kind==null||kind.length()>32||utc<=0||elapsed<0||generation<0||raw.length()>MAX_CHARS||queue.size()>=QUEUE_COUNT||chars+raw.length()>QUEUE_CHARS){dropped++;return;}
-        queue.addLast(new Entry(seq,utc,elapsed,generation,kind,raw));chars+=raw.length();notifyAll();
+        if(raw==null||kind==null||kind.length()>32||utc<=0||elapsed<0||generation<0||raw.length()>MAX_CHARS||queue.size()>=QUEUE_COUNT||chars+raw.length()>QUEUE_CHARS){dropped++;return 0;}
+        queue.addLast(new Entry(seq,utc,elapsed,generation,kind,raw));chars+=raw.length();notifyAll();return seq;
     }
     private synchronized Entry next()throws InterruptedException{
         while(queue.isEmpty()&&accepting)wait();

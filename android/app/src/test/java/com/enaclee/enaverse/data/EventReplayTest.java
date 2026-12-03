@@ -51,6 +51,23 @@ public class EventReplayTest {
             assertEquals(1,result.tradeRows);assertEquals(202,result.buyNotional,0);assertEquals(0,result.unsupportedFrames);assertEquals(1,result.rejected);
         }finally{for(File f:dir.listFiles())f.delete();dir.delete();}
     }
+    @Test public void liveApplicationEvidenceIsSeparateAndPrefixBounded()throws Exception{
+        File dir=Files.createTempDirectory("prefix-application").toFile();
+        try{
+            EventRecorder r=new EventRecorder(dir,"linear:BTCUSDT",65536,false);
+            long frame=r.offer(T,1,1,"FRAME",book("snapshot",1,100));assertEquals(1,frame);
+            r.offer(T+1,2,1,"APPLY_RESULT",frame+" 1 0 0 0 0");r.close();
+            assertEquals(0,replay(dir,1).applicationResults);
+            EventReplay.Result b=replay(dir,2);assertEquals(1,b.applicationResults);assertEquals(1,b.recordedApplied);assertNotNull(b.l50);
+            assertEquals(1,EventCaptureReader.verifyFile(dir,dir.listFiles()[0].getName()).applicationResults);
+            File bad=Files.createTempDirectory("unpaired-application").toFile();
+            try{
+                EventRecorder x=new EventRecorder(bad,"linear:BTCUSDT",65536,false);
+                x.offer(T,1,1,"APPLY_RESULT","1 1 0 0 0 0");x.close();
+                try{replay(bad,1);fail("Unpaired live result accepted");}catch(IOException expected){}
+            }finally{for(File f:bad.listFiles())f.delete();bad.delete();}
+        }finally{for(File f:dir.listFiles())f.delete();dir.delete();}
+    }
     @Test public void confirmedCandlesAndLiquidationsArePrefixBounded()throws Exception{
         File dir=Files.createTempDirectory("prefix-m1-liq").toFile();
         try{

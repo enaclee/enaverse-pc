@@ -11,3 +11,6 @@ D05: CODE_READY — DerivativeState wired BybitFeed -> Engine.View -> MainActivi
 
 ## Verified checkpoint L00
 Run [59](https://github.com/enaclee/enaverse-pc/actions/runs/47144049986) at a81af58678e1383deb200d600dbc353feb4d4158: build and exact-artifact device-tests succeeded; signed publish skipped. L00 DEVICE_VERIFIED (x86_64 emulator), not model validation. L01.1 review: allow symbol omission on ticker delta, reject conflicting symbol; funding display retains five decimal places of percent instead of rounding small observations to zero. Candidate CI must pass separately. Run identity is Git HEAD, not guessed future commit. No DB or stable-branch changes.
+
+## L01.2 candidate checkpoint
+D06 CODE_READY: Quote/TopBook/Book and BybitFeed use separate exchange clocks, sequence and local monotonic receipt; independent bounded L1/L50 repair, unchanged 5s freshness. Four unit fixtures in QuoteClockTest cover heartbeat, stale after wall correction, reorder, service restart, flow basis and cross-depth selection. D04 still not attributed: no physical trace. D08 metadata registry still pending; D05 L01.1 run 60 pending at preparation. No dependent L02/model modifications. Candidate must pass CI before next dependent layer. No schema migration.

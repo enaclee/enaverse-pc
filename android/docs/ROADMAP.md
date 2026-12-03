@@ -3,7 +3,7 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 | Layer | Scope | State |
 |---|---|---|
 | L00 | Baseline / provenance | DEVICE_VERIFIED — run 59, no physical ARM claim |
-| L01 | Feed reliability | IN_PROGRESS — L01.1 independent ticker fields |
+| L01 | Feed reliability | IN_PROGRESS — L01.1 ticker fields / L01.2 order-book clocks and bounded repair |
 | L02 | Data lineage / storage | NOT_STARTED |
 | L03 | Capture / replay | NOT_STARTED |
 | L04 | Shared features | NOT_STARTED |

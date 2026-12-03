@@ -14,3 +14,5 @@ Commands: python3 android/tools/audit.py; python3 android/tools/check_baseline.p
 L01.1: DerivativeStateTest (3 tests): missing delta field, invalid numeric input, out-of-order sequence/time, snapshot missing fields, disconnect, distinct TTL, JSON null on stale. Actual caller path: BybitFeed.message -> Engine.ticker -> View -> UI and AssistantContext. CI pending. No claim of live trace verification.
 
 L00 candidate run 59: full build, Lint, ABI/zip alignment and exact APK emulator test successful, including installed SHA. Signed release skipped. Manual instrumentation requires expected_sha argument for CI identity assertion.
+
+L01.2: QuoteClockTest (4 fixtures), existing CoreTest book/OFI and ScalpTest quote freshness retained. Actual path: BybitFeed.message -> Engine.topBook/book -> TopBook/Book -> Quote.prefer/age -> MainActivity, MarketChart and AssistantContext. Clock and sequence fixtures are synthetic, not captured market evidence. CI pending.

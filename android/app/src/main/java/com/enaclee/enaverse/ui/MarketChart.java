@@ -113,14 +113,14 @@ public final class MarketChart extends View{
         List<ChartSeries.Candle> all=new ArrayList<>();for(ChartSeries.Candle b:source)if(b.t+width>first&&b.t<end)all.add(b);
         final long start=first,span=Math.max(width,end-first);chartFirst=start;chartSpan=span;chartLeft=left;chartRight=split;axisStart=right;plotTop=top;plotBottom=bottom;
         if(all.isEmpty()){text(c,"В этом окне нет свечей",left,top+18*d,12*d,soft());return;}
-        long now=System.currentTimeMillis();boolean fresh=s.quote!=null&&s.quote.fresh(now)&&s.barsFresh(now);
+        long now=System.currentTimeMillis();boolean fresh=s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&s.barsFresh(now);
         Forecast.Result f=s.forecast;ScalpStudy.Result sr=s.scalp;
         boolean candidate=panel&&fresh&&sr!=null&&sr.available()&&s.scalpJournaled&&now>=sr.origin&&now<sr.origin+ScalpStudy.H*MIN;
         boolean actualForecast=panel&&fresh&&!candidate&&f!=null&&f.available()&&now>=f.origin&&now<f.origin+Forecast.H*MIN;
         boolean analog=panel&&fresh&&!actualForecast&&sr!=null&&sr.available()&&now>=sr.origin&&(candidate||now<sr.origin+2*MIN);
         double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
         for(ChartSeries.Candle b:all){low=Math.min(low,b.l);high=Math.max(high,b.h);}
-        if(live&&s.quote!=null&&s.quote.fresh(now)){low=Math.min(low,s.quote.bid);high=Math.max(high,s.quote.ask);}
+        if(live&&s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())){low=Math.min(low,s.quote.bid);high=Math.max(high,s.quote.ask);}
         if(actualForecast)for(int j=0;j<Forecast.H;j++){low=finiteMin(low,f.low[j]);high=finiteMax(high,f.high[j]);}
         if(analog)for(int j=0;j<ScalpStudy.H;j++){low=finiteMin(low,sr.low[j]);high=finiteMax(high,sr.high[j]);}
         double center=(low+high)/2,range=Math.max((high-low)*1.12,center*.00008)*priceScale;
@@ -145,7 +145,7 @@ public final class MarketChart extends View{
         if(flowLayer){int drawn=0;for(int i=s.flow.size()-1;i>=0&&drawn<30;i--){OrderFlow.Candle row=s.flow.get(i);if(row.t+MIN<=start||row.t>=end)continue;OrderFlow.Marker best=null;for(OrderFlow.Marker m:row.markers)if(m.time>=start&&m.time<end&&(best==null||m.notional>best.notional))best=m;if(best==null)continue;float xx=x.apply(best.time),yy=y.apply(best.price);if(yy<top||yy>bottom)continue;float r=(float)Math.min(4.5*d,(1.6+Math.log1p(best.notional/best.threshold)*.8)*d);p.setColor(best.buy?0xb022a06b:0xb0d45e5e);c.drawCircle(xx,yy,r,p);drawn++;}}
         if(st!=null){int labels=0;float lastLabel=Float.POSITIVE_INFINITY;for(int i=st.events.size()-1;i>=0;i--){ScalpStructure.Event ev=st.events.get(i);if(ev.at<start||ev.at>end)continue;float xx=x.apply(ev.at),yy=y.apply(ev.price);if(yy<top||yy>bottom)continue;int col=ev.direction>0?green:red;p.setColor(col);c.drawCircle(xx,yy,2.4f*d,p);if(labels<5&&lastLabel-xx>48*d){float tx=Math.max(left+2*d,Math.min(split-95*d,xx-25*d));float ty=Math.max(top+11*d,Math.min(bottom-3*d,yy+(ev.direction>0?13:-5)*d));text(c,ev.label,tx,ty,9*d,col);lastLabel=xx;labels++;}}}
         c.restore();
-        if(live&&s.quote!=null&&s.quote.fresh(now)){float yy=y.apply(s.quote.mid());if(yy>=top&&yy<=bottom){line(c,left,yy,right,yy,soft(),1,true);p.setColor(ink());c.drawRect(right,yy-8*d,w,yy+8*d,p);text(c,fmt(s.quote.mid()),right+3*d,yy+3*d,10*d,dark?Color.BLACK:Color.WHITE);}}
+        if(live&&s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())){float yy=y.apply(s.quote.mid());if(yy>=top&&yy<=bottom){line(c,left,yy,right,yy,soft(),1,true);p.setColor(ink());c.drawRect(right,yy-8*d,w,yy+8*d,p);text(c,fmt(s.quote.mid()),right+3*d,yy+3*d,10*d,dark?Color.BLACK:Color.WHITE);}}
         if(panel){
             line(c,split,top,split,bottom,soft(),1,true);
             c.save();c.clipRect(split,top,right,bottom);

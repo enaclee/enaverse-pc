@@ -9,7 +9,7 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | D03 | P0 | L02 | Uniform publication invariant | NOT_STARTED |
 | D04 | P0 | L01 | Freshness incident needs real trace | BLOCKED for historical incident attribution; instrument diagnostics planned |
 | D05 | P0 | L01 | Per-field derivative freshness | CODE_READY — DerivativeState + JSON/GUI integration, CI pending |
-| D06 | P0 | L01 | Separate publish/matching timestamps, sequence | NOT_STARTED |
+| D06 | P0 | L01 | Separate publish/matching timestamps, sequence | CODE_READY — quote clock, sequence and repair fixtures; CI pending |
 | D07 | P1 | L02 | Conflicting duplicate candles | NOT_STARTED |
 | D08 | P1 | L01 | Instrument registry/status | NOT_STARTED |
 | D09 | P1 | L03 | History coverage | NOT_STARTED |

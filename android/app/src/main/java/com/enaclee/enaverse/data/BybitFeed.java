@@ -1,5 +1,6 @@
 package com.enaclee.enaverse.data;
 import com.enaclee.enaverse.core.*;
+import android.os.SystemClock;
 import okhttp3.*;
 import org.json.*;
 import java.util.*;
@@ -15,14 +16,14 @@ public final class BybitFeed implements AutoCloseable {
         Channel(String c){category=c;}
         synchronized boolean current(int g){return !closed&&g==generation;}
         synchronized void connect(){
-            if(closed||ws!=null)return;pending=false;opened=false;int g=++generation;last=System.currentTimeMillis();core.connection(category,"Соединение…");
+            if(closed||ws!=null)return;pending=false;opened=false;int g=++generation;last=SystemClock.elapsedRealtime();core.connection(category,"Соединение…");
             ws=client.newWebSocket(new Request.Builder().url("wss://stream.bybit.com/v5/public/"+category).build(),new WebSocketListener(){
                 @Override public void onOpen(WebSocket s,Response r){
-                    synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=System.currentTimeMillis();repair.clear();
+                    synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.clear();
                         for(Market m:core.markets())if(m.category.equals(category))subscribe(s,m);
                     }
                 }
-                @Override public void onMessage(WebSocket s,String raw){synchronized(Channel.this){if(!current(g))return;last=System.currentTimeMillis();try{message(category,new JSONObject(raw),last);}catch(Exception e){core.discovery("Ошибка сообщения "+category+": "+e.getClass().getSimpleName());}}}
+                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{message(category,new JSONObject(raw),utc,elapsed);}catch(Exception e){core.discovery("Ошибка сообщения "+category+": "+e.getClass().getSimpleName());}}}
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()));}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
                 @Override public void onClosing(WebSocket s,int code,String reason){s.close(code,reason);}
@@ -37,20 +38,26 @@ public final class BybitFeed implements AutoCloseable {
         }
         synchronized void add(Market m){if(opened&&ws!=null&&!closed)subscribe(ws,m);}
         synchronized void remove(Market m){
-            repair.remove(m.id);if(!opened||ws==null||closed)return;
+            repair.remove(m.id+":1");repair.remove(m.id+":50");if(!opened||ws==null||closed)return;
             try{JSONArray a=topics(m);if(category.equals("linear"))a.put("allLiquidation."+m.symbol);ws.send(new JSONObject().put("op","unsubscribe").put("args",a).toString());}catch(JSONException ignored){}
         }
-        private void repairBooks(long now){
-            if(!opened||now-openedAt<30000||ws==null)return;
-            for(Market m:core.markets())if(m.category.equals(category)&&core.quoteAge(m.id,now)>30000&&now-repair.getOrDefault(m.id,0L)>=120000){
-                repair.put(m.id,now);JSONArray a=new JSONArray().put("orderbook.1."+m.symbol).put("orderbook.50."+m.symbol);
-                try{core.resetBook(m.id);ws.send(new JSONObject().put("op","unsubscribe").put("args",a).toString());ws.send(new JSONObject().put("op","subscribe").put("req_id","book:"+m.id).put("args",a).toString());}catch(JSONException ex){core.error(m.id,"Ошибка повторной подписки");}
+        private void repairBooks(long now,long elapsed){
+            if(!opened||elapsed-openedAt<30000||ws==null)return;
+            int attempts=0;
+            for(Market m:core.markets())if(m.category.equals(category))for(int depth:new int[]{1,50}){
+                String key=m.id+":"+depth;Long previous=repair.get(key);
+                if(core.quoteAge(m.id,depth,now,elapsed)<=30000||previous!=null&&elapsed-previous<120000)continue;
+                if(attempts++>=2)return;repair.put(key,elapsed);
+                JSONArray topics=new JSONArray().put("orderbook."+depth+"."+m.symbol);
+                try{core.resetBook(m.id,depth);
+                    if(!ws.send(new JSONObject().put("op","unsubscribe").put("args",topics).toString())||!ws.send(new JSONObject().put("op","subscribe").put("req_id","book:"+depth+":"+m.id).put("args",topics).toString())){retry(generation,"WS repair send failed");return;}
+                }catch(JSONException ex){core.error(m.id,"Ошибка повторной подписки L"+depth);}
             }
         }
         synchronized void retry(int g,String why){
-            if(!current(g)||pending)return;generation++;opened=false;WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60,1L<<Math.min(6,attempt++));timer.schedule(this::connect,delay,TimeUnit.SECONDS);
+            if(!current(g)||pending)return;generation++;opened=false;WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,delay,TimeUnit.MILLISECONDS);
         }
-        synchronized void pulse(){if(closed)return;if(category.equals("linear"))for(Market m:core.expireDated(System.currentTimeMillis()))remove(m);if(ws!=null){if(System.currentTimeMillis()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis());}}
+        synchronized void pulse(){if(closed)return;if(category.equals("linear"))for(Market m:core.expireDated(System.currentTimeMillis()))remove(m);if(ws!=null){if(SystemClock.elapsedRealtime()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis(),SystemClock.elapsedRealtime());}}
         synchronized void refresh(){if(closed)return;generation++;if(ws!=null)ws.cancel();ws=null;connect();}
         synchronized void stop(){generation++;opened=false;if(ws!=null)ws.cancel();ws=null;}
     }
@@ -59,15 +66,17 @@ public final class BybitFeed implements AutoCloseable {
     private static double d(JSONObject o,String key)throws JSONException{return Double.parseDouble(o.getString(key));}
     private static Double optional(JSONObject o,String key){if(!o.has(key))return null;try{double x=d(o,key);return Double.isFinite(x)?x:Double.NaN;}catch(Exception e){return Double.NaN;}}
     private static double[][] levels(JSONArray a)throws JSONException{double[][] out=new double[a.length()][2];for(int i=0;i<a.length();i++){JSONArray r=a.getJSONArray(i);out[i][0]=Double.parseDouble(r.getString(0));out[i][1]=Double.parseDouble(r.getString(1));}return out;}
-    private void message(String category,JSONObject j,long now)throws JSONException{
+    private void message(String category,JSONObject j,long now,long elapsed)throws JSONException{
         String topic=j.optString("topic","");
-        if(topic.isEmpty()){if("subscribe".equals(j.optString("op"))){String id=j.optString("req_id");if(id.startsWith("liq:")){if(j.optBoolean("success"))core.liquidationReady(id.substring(4),now);else core.liquidationError(id.substring(4),"Отказ liquidation: "+j.optString("ret_msg"));}else if(id.startsWith("book:"))core.error(id.substring(5),j.optBoolean("success")?"Ожидание нового стакана":"Отказ стакана: "+j.optString("ret_msg"));else core.ack(id,j.optBoolean("success")?"Подписка подтверждена":"Отказ WS: "+j.optString("ret_msg"));}return;}
+        if(topic.isEmpty()){if("subscribe".equals(j.optString("op"))){String id=j.optString("req_id");if(id.startsWith("liq:")){if(j.optBoolean("success"))core.liquidationReady(id.substring(4),now);else core.liquidationError(id.substring(4),"Отказ liquidation: "+j.optString("ret_msg"));}else if(id.startsWith("book:1:")||id.startsWith("book:50:")){int split=id.indexOf(':',5);core.error(id.substring(split+1),j.optBoolean("success")?"Ожидание нового L"+id.substring(5,split):"Отказ стакана L"+id.substring(5,split)+": "+j.optString("ret_msg"));}else core.ack(id,j.optBoolean("success")?"Подписка подтверждена":"Отказ WS: "+j.optString("ret_msg"));}return;}
         String symbol=topic.substring(topic.lastIndexOf('.')+1),id=category+":"+symbol;
         try{
             if(topic.startsWith("orderbook.1.")){
-                JSONObject a=j.getJSONObject("data");if("snapshot".equals(j.optString("type")))core.topBook(id,j.getLong("ts"),now,levels(a.getJSONArray("b")),levels(a.getJSONArray("a")));
+                JSONObject a=j.getJSONObject("data");if(!"snapshot".equals(j.optString("type"))||!symbol.equals(a.getString("s")))throw new JSONException("Invalid L1 envelope");
+                core.topBook(id,a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a")));
             }else if(topic.startsWith("orderbook.50.")){
-                JSONObject a=j.getJSONObject("data");core.book(id,"snapshot".equals(j.optString("type")),a.getLong("u"),j.optLong("cts",j.getLong("ts")),now,levels(a.getJSONArray("b")),levels(a.getJSONArray("a")));
+                JSONObject a=j.getJSONObject("data");String type=j.getString("type");if(!symbol.equals(a.getString("s"))||!("snapshot".equals(type)||"delta".equals(type)))throw new JSONException("Invalid L50 envelope");
+                core.book(id,"snapshot".equals(type),a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a")));
             }else if(topic.startsWith("kline.1.")){
                 JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);core.candle(id,new Bar(x.getLong("start"),d(x,"open"),d(x,"high"),d(x,"low"),d(x,"close"),d(x,"volume")),x.getBoolean("confirm"),now);}
             }else if(topic.startsWith("publicTrade.")){

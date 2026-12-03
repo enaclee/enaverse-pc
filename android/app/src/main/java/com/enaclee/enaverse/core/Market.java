@@ -34,14 +34,39 @@ public final class Market {
         }
     }
     public static final class Quote {
-        public final long event,received;public final double bid,ask,imbalance;public final int depth;
+        /** event is the legacy alias for exchange publication time, identical for L1 and L50. */
+        public final long event,publishedAt,matchingAt,received,receivedElapsed,sequence,updateId,sequenceResetAt;
+        public final double bid,ask,imbalance;public final int depth;
+        public static final long TTL_MS=5000;
         public Quote(long event,long received,double bid,double ask,double imbalance){this(event,received,bid,ask,imbalance,50);}
         public Quote(long event,long received,double bid,double ask,double imbalance,int depth){
-            if(event<=0||received<=0||event>received+2000||!positive(bid)||!positive(ask)||ask<bid||!Double.isFinite(imbalance)||Math.abs(imbalance)>1)throw new IllegalArgumentException("quote");
-            if(depth!=1&&depth!=50)throw new IllegalArgumentException("depth");this.depth=depth;this.event=event;this.received=received;this.bid=bid;this.ask=ask;this.imbalance=imbalance;
+            this(event,0,received,0,0,0,0,bid,ask,imbalance,depth);
         }
-        public double mid(){return (bid+ask)/2;}
-        public boolean fresh(long now){return now>=received&&now-received<=5000&&now-event>=-2000&&now-event<=5000;}
+        public Quote(long published,long matching,long received,long elapsed,long sequence,long updateId,long resetAt,double bid,double ask,double imbalance,int depth){
+            if(published<=0||received<=0||published-received>2000||matching<0||matching>0&&matching-published>2000||elapsed<0||sequence<0||updateId<0||resetAt<0||resetAt>published||!positive(bid)||!positive(ask)||ask<bid||!Double.isFinite(imbalance)||Math.abs(imbalance)>1)throw new IllegalArgumentException("quote");
+            if(depth!=1&&depth!=50)throw new IllegalArgumentException("depth");
+            this.depth=depth;event=publishedAt=published;matchingAt=matching;this.received=received;receivedElapsed=elapsed;this.sequence=sequence;this.updateId=updateId;sequenceResetAt=resetAt;this.bid=bid;this.ask=ask;this.imbalance=imbalance;
+        }
+        public double mid(){return bid+(ask-bid)/2;}
+        /** Wall time guards exchange time; monotonic time guards local age even after clock correction. */
+        public boolean fresh(long now){return fresh(now,-1);}
+        public boolean fresh(long now,long elapsedNow){return age(now,elapsedNow)<=TTL_MS;}
+        public long age(long now,long elapsedNow){
+            if(now<received||publishedAt-now>2000)return Long.MAX_VALUE;
+            long age=Math.max(now-received,Math.max(0,now-publishedAt));
+            if(receivedElapsed>0&&elapsedNow>=0){if(elapsedNow<receivedElapsed)return Long.MAX_VALUE;age=Math.max(age,elapsedNow-receivedElapsed);}
+            return age;
+        }
+        /** Bybit cross-sequence is comparable across depths within the same uninterrupted sequence generation.
+         * After an observed reset, conservatively use publication time until subscription reset. */
+        public static Quote prefer(Quote depth50,Quote depth1,long now,long elapsed){
+            boolean a=depth50!=null&&depth50.fresh(now,elapsed),b=depth1!=null&&depth1.fresh(now,elapsed);
+            if(!a)return b?depth1:null;if(!b)return depth50;
+            if(depth50.sequence>0&&depth1.sequence>0&&depth50.sequenceResetAt==0&&depth1.sequenceResetAt==0&&depth50.sequence!=depth1.sequence)
+                return depth50.sequence>depth1.sequence?depth50:depth1;
+            if(depth50.bid==depth1.bid&&depth50.ask==depth1.ask&&depth50.sequence>0&&depth50.sequence==depth1.sequence)return depth50;
+            return depth50.publishedAt>depth1.publishedAt?depth50:depth1;
+        }
     }
     public static boolean positive(double v){return Double.isFinite(v)&&v>0;}
     public static double bps(double a,double b){return Math.log(a/b)*10000;}

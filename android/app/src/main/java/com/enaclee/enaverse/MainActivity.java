@@ -7,6 +7,7 @@ import com.enaclee.enaverse.data.Store;
 import com.enaclee.enaverse.data.ResearchBackup;
 import com.enaclee.enaverse.data.ResearchLedger;
 import com.enaclee.enaverse.data.EvidenceBackup;
+import com.enaclee.enaverse.data.EventCaptureReader;
 import com.enaclee.enaverse.data.AppUpdater;
 import androidx.core.content.FileProvider;
 import android.os.*;
@@ -27,8 +28,9 @@ import static com.enaclee.enaverse.core.Market.*;
 
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714;
-    private TextView maintenanceStatus,updateStatus;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
+    private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714,EXPORT_CAPTURE=715;
+    private String pendingCaptureName;
+    private TextView maintenanceStatus,updateStatus,captureStatus;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
     private Engine.View lastView;private boolean scalpMode=false;private boolean[] layers={true,true,true,true};private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
@@ -44,10 +46,10 @@ public final class MainActivity extends Activity {
     };
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);selected=getPreferences(MODE_PRIVATE).getString("market","linear:BTCUSDT");interval=getPreferences(MODE_PRIVATE).getInt("interval",60);if(!ChartSeries.valid(interval))interval=60;scalpMode=getPreferences(MODE_PRIVATE).getBoolean("cscalp",false)&&interval==60;
-        if(b!=null){selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedSelection=b.getLong("selection",-1);}
+        if(b!=null){pendingCaptureName=b.getString("pendingCaptureName");selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedSelection=b.getLong("selection",-1);}
         if(!ChartSeries.valid(interval))interval=60;build();setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     }
-    @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
+    @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("pendingCaptureName",pendingCaptureName);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
     @Override protected void onStop(){visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override protected void onDestroy(){snapshots.shutdownNow();super.onDestroy();}
@@ -136,6 +138,13 @@ public final class MainActivity extends Activity {
         maintenance.addView(text("Архив состояний гипотез хранится отдельно. Переписки ассистента в эти файлы не входят.",12,true));
         Button exportEvidence=btn("Сохранить архив гипотез");exportEvidence.setOnClickListener(v->chooseBackup(false,true));maintenance.addView(exportEvidence);
         Button importEvidence=btn("Восстановить архив гипотез");importEvidence.setOnClickListener(v->chooseBackup(true,true));maintenance.addView(importEvidence);
+        LinearLayout captureCard=card("Запись рыночных событий");
+        captureStatus=text("Запись выключена. Выбери рынок и останови анализ перед запуском записи.",12,true);captureCard.addView(captureStatus);
+        Button captureButton=btn("Запустить анализ с записью выбранного рынка");captureButton.setOnClickListener(v->{
+            if(service==null||service.active()||AnalysisService.maintenance()){set(captureStatus,"Сначала останови анализ.");return;}
+            final String id=selected;new AlertDialog.Builder(this).setTitle("Запись "+id).setMessage("Только публичные WebSocket-события этого рынка. До 32 МиБ за сессию, до 128 МиБ суммарно. При заполнении запись остановится, анализ продолжится. Старые файлы не удаляются. Проверка и экспорт доступны в архиве событий после остановки анализа.").setNegativeButton("Отмена",null).setPositiveButton("Запустить",(d,w)->startSession(id)).show();
+        });captureCard.addView(captureButton);
+        Button captureArchive=btn("Архив событий · проверка и экспорт");captureArchive.setOnClickListener(v->chooseCapture());captureCard.addView(captureArchive);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);
         Button about=btn("О приложении");about.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("О приложении").setMessage(BuildIdentity.report()).setPositiveButton("Закрыть",null).show());diagnostics.addView(about);
         Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?BuildIdentity.report()+"\nАнализ остановлен":e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});diagnostics.addView(copy);
@@ -170,6 +179,42 @@ public final class MainActivity extends Activity {
             startActivity(i);
         }catch(Exception e){updateMessage("Установка недоступна: "+e.getMessage());}
     }
+    private File captureDirectory(){return new File(getFilesDir(),"event-captures");}
+    private void chooseCapture(){
+        if(service==null||service.active()||AnalysisService.maintenance()){set(captureStatus,"Сначала останови анализ.");return;}
+        File[] entries=captureDirectory().listFiles((dir,name)->name.matches("capture-[A-Za-z0-9_-]{1,80}\\.enc"));
+        if(entries==null||entries.length==0){new AlertDialog.Builder(this).setTitle("Архив событий").setMessage("Записей пока нет.").setPositiveButton("Закрыть",null).show();return;}
+        Arrays.sort(entries,Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));
+        String[] labels=new String[Math.min(entries.length,512)];
+        for(int i=0;i<labels.length;i++)labels[i]=entries[i].getName()+" · "+entries[i].length()+" байт";
+        new AlertDialog.Builder(this).setTitle("Архив событий ("+labels.length+" из "+entries.length+")").setItems(labels,(d,i)->verifyCapture(entries[i].getName())).setNegativeButton("Закрыть",null).show();
+    }
+    private void verifyCapture(String name){
+        final EventCaptureReader.Summary[] summary={null};final File dir=captureDirectory();
+        boolean ok=AnalysisService.maintain(service,()->summary[0]=EventCaptureReader.verifyFile(dir,name),error->{
+            if(isDestroyed())return;
+            if(error!=null){new AlertDialog.Builder(this).setTitle("Запись не подтверждена").setMessage(error+"\nФайл сохранён без изменений.").setPositiveButton("Закрыть",null).show();return;}
+            new AlertDialog.Builder(this).setTitle("Запись проверена").setMessage(summary[0].report()).setNegativeButton("Закрыть",null).setPositiveButton("Экспорт",(d,w)->{
+                pendingCaptureName=name;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name);
+                try{startActivityForResult(i,EXPORT_CAPTURE);}catch(ActivityNotFoundException e){pendingCaptureName=null;set(captureStatus,"Выбор файла недоступен");}
+            }).show();
+        });
+        if(!ok)set(captureStatus,"Останови анализ и повтори проверку.");
+    }
+    private void exportCapture(Uri uri,String name,int attempt){
+        if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->exportCapture(uri,name,attempt+1),150);return;}
+        if(isDestroyed())return;
+        final Context app=getApplicationContext();final File dir=captureDirectory();
+        boolean ok=AnalysisService.maintain(service,()->{
+            File f=EventCaptureReader.resolve(dir,name);
+            // Reverify after document picker; the private completed file has no writer.
+            EventCaptureReader.verifyFile(dir,name);
+            try(InputStream in=new FileInputStream(f);OutputStream out=app.getContentResolver().openOutputStream(uri,"wt")){
+                if(out==null)throw new IOException("Файл недоступен");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);out.flush();
+            }
+        },error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Запись экспортирована":"Ошибка экспорта").setMessage(error==null?"Исходный файл сохранён.":"Экспорт не подтверждён: "+error).setPositiveButton("Закрыть",null).show();});
+        if(!ok)set(captureStatus,"Останови анализ и повтори экспорт.");
+    }
     private void chooseBackup(boolean restore){chooseBackup(restore,false);}
     private void chooseBackup(boolean restore,boolean evidence){
         if(service==null||service.active()||AnalysisService.maintenance()){set(maintenanceStatus,"Сначала останови анализ.");return;}
@@ -177,7 +222,7 @@ public final class MainActivity extends Activity {
         if(restore)new AlertDialog.Builder(this).setTitle(evidence?"Восстановление архива гипотез":"Восстановление истории").setMessage("Только в пустую соответствующую базу. Существующие записи не перезаписываются. После восстановления можно запустить анализ.").setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->open.run()).show();else open.run();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
+        super.onActivityResult(request,result,data);if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
         Uri uri=data.getData();boolean restore=request==IMPORT_BACKUP||request==IMPORT_EVIDENCE,evidence=request==EXPORT_EVIDENCE||request==IMPORT_EVIDENCE;
         // The document picker may pause binding. Schedule once after the service connection resumes.
         ui.post(()->performBackup(uri,restore,evidence,0));
@@ -200,7 +245,8 @@ public final class MainActivity extends Activity {
         },error->{if(!isDestroyed()){String msg=error==null?(restore?"Восстановлено":"Сохранено")+" записей: "+rows[0]:"Ошибка: "+error;set(maintenanceStatus,msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();render();}});
         set(maintenanceStatus,ok?"Обработка базы…":"Останови анализ и повтори операцию.");
     }
-    private void startSession(){if(!visible||AnalysisService.maintenance())return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{startForegroundService(new Intent(this,AnalysisService.class));set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
+    private void startSession(){startSession(null);}
+    private void startSession(String captureMarket){if(!visible||AnalysisService.maintenance()||service!=null&&service.active())return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{Intent i=new Intent(this,AnalysisService.class);if(captureMarket!=null)i.putExtra(AnalysisService.CAPTURE_MARKET,captureMarket);startForegroundService(i);set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
     private void stopSession(){startService(new Intent(this,AnalysisService.class).setAction(AnalysisService.STOP));}
     private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},350);}
     private static String f(double d){return Double.isFinite(d)?String.format(Locale.US,"%.6g",d):"—";}
@@ -251,6 +297,7 @@ public final class MainActivity extends Activity {
     }
     private static String fallback(String id){return id.contains("XAUT")||id.contains("PAXG")||id.contains("XAUUSDT")?"linear:XAUUSDT":"linear:BTCUSDT";}
     private void render(){
+        if(captureStatus!=null&&service!=null)set(captureStatus,service.captureReport());
         Engine e=engine();if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
         if(!full){String label=service!=null&&service.active()?"Остановить анализ":"Запустить анализ";set(run,label);run.setEnabled(service!=null&&!AnalysisService.maintenance());}
         if(e==null){lastView=null;set(status,service==null?"Подключение к ядру…":service.status());set(price,"—");set(quoteNote,"Анализ остановлен");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo))set(v,"Нет активных данных");return;}

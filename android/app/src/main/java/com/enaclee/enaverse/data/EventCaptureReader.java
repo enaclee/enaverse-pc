@@ -1,0 +1,83 @@
+package com.enaclee.enaverse.data;
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.*;
+import java.security.*;
+import java.util.*;
+import org.json.*;
+import com.enaclee.enaverse.core.FeedTelemetry;
+/** Bounded archive verification only. No replay or live engine mutation. */
+public final class EventCaptureReader {
+    private static final int MAX_RAW=4*65536;
+    private static final Set<String> KINDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("CONNECT","OPEN","FRAME","SUB_REQUEST","SUB_RESULT","BOOK_RESET","DISCONNECT","REFRESH","STOP_CHANNEL","MARKET_REMOVED","PARSE_OR_PROCESS_ERROR")));
+    private EventCaptureReader(){}
+    public static final class Summary {
+        public final String market,reason,sha256;
+        public final long created,offered,written,dropped,frames,firstReceipt,lastReceipt,bytes;
+        Summary(String m,String r,String hash,long created,long offered,long written,long dropped,long frames,long first,long last,long bytes){
+            market=m;reason=r;sha256=hash;this.created=created;this.offered=offered;this.written=written;this.dropped=dropped;this.frames=frames;firstReceipt=first;lastReceipt=last;this.bytes=bytes;
+        }
+        public String report(){
+            return market+" · "+reason+"\nПубличных сообщений: "+frames+" · служебных событий: "+(written-frames)+"\nЗаписано: "+written+" / "+offered+" · пропущено рекордером: "+dropped+"\nРазмер: "+bytes+" байт\nSHA-256: "+sha256+"\nЦелостность файла подтверждена; полнота биржевого потока и принятие данных ядром не доказаны.";
+        }
+    }
+    private static final class Bounded extends FilterInputStream{
+        long n;long limit=EventRecorder.SESSION_BYTES;
+        Bounded(InputStream in){super(in);}
+        @Override public int read()throws IOException{int b=in.read();if(b!=-1&&++n>limit)throw new IOException("Capture exceeds declared limit");return b;}
+        @Override public int read(byte[] b,int off,int len)throws IOException{
+            if(len==0)return 0;int got=in.read(b,off,(int)Math.min(len,limit-n+1));if(got>0&& (n+=got)>limit)throw new IOException("Capture exceeds declared limit");return got;
+        }
+    }
+    private static String hex(byte[] b){StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.ROOT,"%02x",x&255));return s.toString();}
+    public static Summary verify(InputStream source)throws IOException{
+        Bounded bounded=new Bounded(new BufferedInputStream(source,65536));
+        try{
+            MessageDigest hash=MessageDigest.getInstance("SHA-256");DigestInputStream digest=new DigestInputStream(bounded,hash);DataInputStream d=new DataInputStream(digest);
+            if(d.readInt()!=EventRecorder.MAGIC)throw new IOException("Unknown capture format");
+            String market=d.readUTF();long created=d.readLong(),limit=d.readLong();
+            if(!market.matches("(spot|linear):[A-Z0-9-]{2,45}")||created<=0||limit<1024||limit>EventRecorder.SESSION_BYTES)throw new IOException("Invalid capture header");
+            bounded.limit=limit;
+            String symbol=market.substring(market.indexOf(':')+1);
+            long count=0,frames=0,previous=0,first=0,last=0;
+            int generation=-1;
+            for(;;){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Capture verification interrupted");
+                int tag=d.readUnsignedByte();
+                if(tag==EventRecorder.FOOTER){
+                    long offered=d.readLong(),written=d.readLong(),lost=d.readLong();String reason=d.readUTF();
+                    if(offered<0||written!=count||lost<0||offered<written||offered-written!=lost||previous>offered||!("STOPPED".equals(reason)||"LIMIT".equals(reason)))throw new IOException("Invalid capture totals");
+                    digest.on(false);byte[] expected=hash.digest(),stored=new byte[32];d.readFully(stored);
+                    if(!MessageDigest.isEqual(expected,stored)||d.read()!=-1)throw new IOException("Capture checksum or trailing data mismatch");
+                    return new Summary(market,reason,hex(stored),created,offered,written,lost,frames,first,last,bounded.n);
+                }
+                if(tag!=EventRecorder.RECORD)throw new IOException("Invalid capture record tag");
+                long seq=d.readLong(),utc=d.readLong(),elapsed=d.readLong();int g=d.readInt();String kind=d.readUTF();int size=d.readInt();
+                if(seq<=previous||utc<=0||elapsed<0||g<0||g<generation||!KINDS.contains(kind)||size<0||size>MAX_RAW||size>limit-bounded.n)throw new IOException("Invalid capture record");
+                byte[] payload=new byte[size];d.readFully(payload);
+                String raw=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(payload)).toString();
+                if(raw.length()>65536)throw new IOException("Capture text exceeds bound");
+                if("FRAME".equals(kind)){
+                    JSONObject event=new JSONObject(raw);FeedTelemetry.Topic topic=FeedTelemetry.Topic.parse(event.optString("topic"),symbol);
+                    if(topic==null||market.startsWith("spot:")&&(topic==FeedTelemetry.Topic.TICKER||topic==FeedTelemetry.Topic.LIQUIDATIONS))throw new IOException("Frame outside capture market scope");
+                    frames++;
+                }else if("BOOK_RESET".equals(kind)){
+                    if(!"1".equals(raw)&&!"50".equals(raw))throw new IOException("Invalid book reset");
+                }else if(!"SUB_REQUEST".equals(kind)&&!"SUB_RESULT".equals(kind)&&!raw.isEmpty())throw new IOException("Unexpected control payload");
+                if(count==0)first=utc;last=utc;count++;previous=seq;generation=g;
+            }
+        }catch(EOFException e){throw new IOException("Incomplete capture",e);}
+        catch(GeneralSecurityException|JSONException e){throw new IOException("Invalid capture data",e);}
+    }
+    public static File resolve(File dir,String name)throws IOException{
+        if(name==null||!name.matches("capture-[A-Za-z0-9_-]{1,80}\\.enc"))throw new IOException("Invalid capture filename");
+        File f=new File(dir,name);
+        if(!f.isFile()||!f.getCanonicalFile().equals(new File(dir.getCanonicalFile(),name)))throw new IOException("Capture unavailable");
+        if(EventRecorder.isWriting(f))throw new IOException("Capture writer still active");
+        if(f.length()>EventRecorder.SESSION_BYTES)throw new IOException("Capture exceeds file limit");
+        return f;
+    }
+    public static Summary verifyFile(File dir,String name)throws IOException{
+        File f=resolve(dir,name);try(InputStream in=new FileInputStream(f)){return verify(in);}
+    }
+}

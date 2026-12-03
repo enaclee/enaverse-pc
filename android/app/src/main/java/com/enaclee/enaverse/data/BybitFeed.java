@@ -11,7 +11,7 @@ import com.enaclee.enaverse.core.FeedTelemetry.Ack;
 import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
 /** Two public WebSockets; no authentication, no private/trading endpoints. REST limited to history and discovery. */
 public final class BybitFeed implements AutoCloseable {
-    private final Engine core;private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
+    private final Engine core;private final EventRecorder recorder;private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(),rest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Channel> channels=new HashMap<>();private volatile boolean closed=false;
     private final class Channel{
@@ -19,27 +19,30 @@ public final class BybitFeed implements AutoCloseable {
         Channel(String c){category=c;}
         synchronized boolean current(int g){return !closed&&g==generation;}
         synchronized void connect(){
-            if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();initialRequests.clear();int g=++generation;last=SystemClock.elapsedRealtime();core.connection(category,"Соединение…");
+            if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();initialRequests.clear();int g=++generation;last=SystemClock.elapsedRealtime();captureControl("CONNECT");core.connection(category,"Соединение…");
             ws=client.newWebSocket(new Request.Builder().url("wss://stream.bybit.com/v5/public/"+category).build(),new WebSocketListener(){
                 @Override public void onOpen(WebSocket s,Response r){
-                    synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.reset();
+                    synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.reset();captureControl("OPEN");
                         for(Market m:core.markets())if(m.category.equals(category))subscribe(s,m);
                     }
                 }
-                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{JSONObject event=new JSONObject(raw);if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,utc,elapsed);else message(category,event,utc,elapsed);}catch(Exception e){core.wsNotice(category,"Ошибка сообщения: "+e.getClass().getSimpleName());}}}
+                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{JSONObject event=new JSONObject(raw);if(recorder!=null&&recorder.matches(category,event.optString("topic")))recorder.offer(utc,elapsed,g,"FRAME",raw);if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,utc,elapsed);else message(category,event,utc,elapsed);}catch(Exception e){captureControl("PARSE_OR_PROCESS_ERROR");core.wsNotice(category,"Ошибка сообщения: "+e.getClass().getSimpleName());}}}
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
                 @Override public void onClosing(WebSocket s,int code,String reason){s.close(code,reason);}
             });
         }
+        void captureControl(String kind){if(recorder!=null&&recorder.category(category))recorder.offer(System.currentTimeMillis(),SystemClock.elapsedRealtime(),generation,kind,"");}
         List<Topic> mainTopics(){List<Topic> a=new ArrayList<>(Arrays.asList(Topic.L1,Topic.L50,Topic.TRADES,Topic.M1));if(category.equals("linear"))a.add(Topic.TICKER);return a;}
         JSONArray topics(Market m,List<Topic> list){JSONArray a=new JSONArray();for(Topic t:list)a.put(t.prefix+m.symbol);return a;}
         boolean sendSubscription(WebSocket socket,Market m,List<Topic> list){
             long now=SystemClock.elapsedRealtime();SubscriptionTracker.Request r=subscriptions.begin(m.id,list,now);core.subscriptionRequested(m.id,list,now);
+            if(recorder!=null&&recorder.market().equals(m.id))recorder.offer(System.currentTimeMillis(),now,generation,"SUB_REQUEST",list.toString());
             boolean sent=false;try{sent=socket.send(new JSONObject().put("op","subscribe").put("req_id",r.id).put("args",topics(m,list)).toString());return sent;}
             catch(JSONException ignored){return false;}finally{if(!sent){subscriptions.finish(r.id);complete(r,Ack.SEND_FAILED,System.currentTimeMillis(),SystemClock.elapsedRealtime(),"send failed");}}
         }
         void complete(SubscriptionTracker.Request r,Ack result,long utc,long elapsed,String reason){
+            if(recorder!=null&&recorder.market().equals(r.market))recorder.offer(utc,elapsed,generation,"SUB_RESULT",r.topics.toString()+" "+result.name());
             core.subscriptionResult(r.market,r.topics,result,elapsed);
             if(r.topics.contains(Topic.LIQUIDATIONS)){if(result==Ack.CONFIRMED)core.liquidationReady(r.market,utc);else if(result==Ack.REFUSED||result==Ack.SEND_FAILED)core.liquidationError(r.market,"Liquidation: "+result);else core.liquidationStatus(r.market,"Liquidation: "+result+" (данные и ACK независимы)");}
             else if(r.topics.size()>1)core.ack(r.market,result==Ack.CONFIRMED?"Подписка подтверждена":"Подписка: "+result+" "+reason);
@@ -58,7 +61,7 @@ public final class BybitFeed implements AutoCloseable {
         }
         synchronized void add(Market m){if(opened&&ws!=null&&!closed)subscribe(ws,m);}
         synchronized void remove(Market m){
-            subscriptions.remove(m.id);initialRequests.remove(m.id);if(!opened||ws==null||closed)return;
+            subscriptions.remove(m.id);initialRequests.remove(m.id);if(recorder!=null&&recorder.market().equals(m.id))recorder.offer(System.currentTimeMillis(),SystemClock.elapsedRealtime(),generation,"MARKET_REMOVED","");if(!opened||ws==null||closed)return;
             try{List<Topic> list=mainTopics();if(category.equals("linear"))list.add(Topic.LIQUIDATIONS);ws.send(new JSONObject().put("op","unsubscribe").put("args",topics(m,list)).toString());}catch(JSONException ignored){}
         }
         private void repairBooks(long now,long elapsed){
@@ -72,20 +75,21 @@ public final class BybitFeed implements AutoCloseable {
             for(String key:repair.select(active,eligible,elapsed,2)){
                 Market m=marketByKey.get(key);int depth=key.endsWith(":1")?1:50;Topic topic=depth==1?Topic.L1:Topic.L50;
                 JSONArray topics=new JSONArray().put(topic.prefix+m.symbol);
-                try{core.resetBook(m.id,depth);
+                try{if(recorder!=null&&recorder.market().equals(m.id))recorder.offer(now,elapsed,generation,"BOOK_RESET",Integer.toString(depth));core.resetBook(m.id,depth);
                     if(!ws.send(new JSONObject().put("op","unsubscribe").put("args",topics).toString())||!sendSubscription(ws,m,Collections.singletonList(topic))){retry(generation,"WS repair send failed");return;}
                 }catch(JSONException ex){core.error(m.id,"Ошибка повторной подписки L"+depth);}
             }
         }
         synchronized void retry(int g,String why){retry(g,why,0);}
         synchronized void retry(int g,String why,long minimumDelayMs){
-            if(!current(g)||pending)return;generation++;opened=false;subscriptions.reset();WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,Math.max(delay,minimumDelayMs),TimeUnit.MILLISECONDS);
+            if(!current(g)||pending)return;captureControl("DISCONNECT");generation++;opened=false;subscriptions.reset();WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,Math.max(delay,minimumDelayMs),TimeUnit.MILLISECONDS);
         }
         synchronized void pulse(){if(closed)return;long elapsed=SystemClock.elapsedRealtime();for(SubscriptionTracker.Request expired:subscriptions.expire(elapsed))complete(expired,Ack.TIMEOUT,System.currentTimeMillis(),elapsed,"");if(category.equals("linear"))for(Market m:core.expireDated(System.currentTimeMillis()))remove(m);if(ws!=null){if(SystemClock.elapsedRealtime()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis(),SystemClock.elapsedRealtime());}}
-        synchronized void refresh(){if(closed)return;generation++;if(ws!=null)ws.cancel();ws=null;connect();}
-        synchronized void stop(){generation++;opened=false;subscriptions.reset();if(ws!=null)ws.cancel();ws=null;}
+        synchronized void refresh(){if(closed)return;captureControl("REFRESH");generation++;if(ws!=null)ws.cancel();ws=null;connect();}
+        synchronized void stop(){captureControl("STOP_CHANNEL");generation++;opened=false;subscriptions.reset();if(ws!=null)ws.cancel();ws=null;}
     }
-    public BybitFeed(Engine core){this.core=core;channels.put("spot",new Channel("spot"));channels.put("linear",new Channel("linear"));}
+    public BybitFeed(Engine core){this(core,null);}
+    public BybitFeed(Engine core,EventRecorder recorder){this.core=core;this.recorder=recorder;channels.put("spot",new Channel("spot"));channels.put("linear",new Channel("linear"));}
     public void start(){for(Channel c:channels.values())c.connect();timer.scheduleWithFixedDelay(()->{for(Channel c:channels.values())c.pulse();},20,20,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(this::backfill,0,15,TimeUnit.MINUTES);}
     private static double d(JSONObject o,String key)throws JSONException{return Double.parseDouble(o.getString(key));}
     private static Double optional(JSONObject o,String key){if(!o.has(key))return null;try{double x=d(o,key);return Double.isFinite(x)?x:Double.NaN;}catch(Exception e){return Double.NaN;}}
@@ -177,5 +181,5 @@ public final class BybitFeed implements AutoCloseable {
             core.archiveResearch(m.id,bars,received,published);Thread.sleep(250);
         }
     }
-    @Override public void close(){closed=true;for(Channel c:channels.values())c.stop();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();}
+    @Override public void close(){closed=true;for(Channel c:channels.values())c.stop();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();}
 }

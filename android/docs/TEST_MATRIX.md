@@ -55,4 +55,10 @@ L03.1 device fixture also checks stored inactive market catalog, lexical cursor 
 
 L03.1 local verification: 59/59 exact-source JVM assertions (compile-only JSON stubs, no JSON execution) and 10/10 SQLite synthetic checks (reference predicates; not Android). Query plan uses PK on each of three joined tables. Android CI still required for new layer.
 
-Run 70: 22/23 device tests, failed stale tool count. Replay fixture passed. Exact allowlist and stopped-engine argument regression added; retry pending.
+Run 69 verified 22/22. L03.2a EventRecorderTest verifies selected topic scope, file bound, increasing offer sequence, exact UTF8 payload, terminal count conservation and SHA256. These are JVM fixtures; Android physical resource cost, service/UI integration and reader tests pending.
+
+L03.2a third fixture: oversized raw frame creates explicit gap 1,3 and footer counts 3/2/1. Hash covers footer metadata as well as payload. Candidate CI pending.
+
+L03.2a exact-source standalone JVM: 60 synthetic scenarios, 3240 assertions passed, two exact source blob IDs in PROJECT_STATE. No Android resource or exchange completeness claim. Run 70 build passed; device gate pending.
+
+Run 70: replay SQLite passed; assistant stale count caused one failure. Retry 71 checks exact allowlist. EventCaptureReaderTest fixtures: actual writer roundtrip, oversized gap, truncated/appended/corrupted bytes, rehashed inconsistent footer, wrong market with valid checksum, path rejection. Full CI pending.

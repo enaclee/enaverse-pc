@@ -4,6 +4,8 @@ import android.content.*;
 import android.os.*;
 import com.enaclee.enaverse.core.Engine;
 import com.enaclee.enaverse.data.BybitFeed;
+import com.enaclee.enaverse.data.EventRecorder;
+import java.io.File;
 import java.util.concurrent.*;
 /** User-started foreground market analysis. No automatic reboot/restart, no wake-lock. */
 public final class AnalysisService extends Service {
@@ -19,6 +21,9 @@ public final class AnalysisService extends Service {
         worker.execute(()->{String error=null;try{task.run();}catch(Exception e){error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}final String result=error;new Handler(Looper.getMainLooper()).post(()->{maintenance=false;done.accept(result);});});return true;
     }
     private final LocalBinder binder=new LocalBinder();
+    public static final String CAPTURE_MARKET="capture_market";
+    private volatile EventRecorder capture;private volatile String captureStatus="Запись событий не запрошена";
+    public String captureReport(){EventRecorder r=capture;return r==null?captureStatus:r.report();}
     private volatile Engine engine;private volatile BybitFeed feed;
     private volatile boolean active=false, destroyed=false;
     private volatile String status="Остановлено";
@@ -41,10 +46,17 @@ public final class AnalysisService extends Service {
         if(maintenance){status="Выполняется резервное копирование";stopSelf();return START_NOT_STICKY;}
         try{startForeground(701,notification());}catch(RuntimeException e){status="Фоновый запуск недоступен: "+e.getClass().getSimpleName();stopSelf();return START_NOT_STICKY;}
         active=true;status="Загрузка локальной истории…";int g=++generation;
+        final String captureMarket=intent.getStringExtra(CAPTURE_MARKET);capture=null;captureStatus="Запись событий не запрошена";
         worker.execute(()->{
             Engine local=null;BybitFeed network=null;
             try{
-                local=new Engine(getApplicationContext());network=new BybitFeed(local);
+                local=new Engine(getApplicationContext());EventRecorder recorder=null;
+                if(captureMarket!=null){
+                    try{boolean known=false;for(com.enaclee.enaverse.core.Market m:local.markets())if(m.id.equals(captureMarket))known=true;if(!known)throw new IllegalArgumentException("Unknown active market");
+                        recorder=EventRecorder.open(new File(getFilesDir(),"event-captures"),captureMarket);capture=recorder;
+                    }catch(Exception ex){captureStatus="Запись не запущена: "+ex.getClass().getSimpleName();}
+                }
+                network=new BybitFeed(local,recorder);
                 if(!active||destroyed||g!=generation){network.close();local.close();return;}
                 network.start();
                 synchronized(this){if(!active||destroyed||g!=generation){network.close();local.close();return;}engine=local;feed=network;status="Аналитическое ядро запущено";}

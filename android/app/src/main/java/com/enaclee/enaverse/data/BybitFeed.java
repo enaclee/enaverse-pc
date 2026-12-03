@@ -126,7 +126,7 @@ public final class BybitFeed implements AutoCloseable {
             if(oldest<=0||oldest<=floor)continue;
             Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","1000");p.put("end",Long.toString(oldest-1));
             JSONArray list=get("/v5/market/kline",p).getJSONObject("result").getJSONArray("list");List<Bar> bars=new ArrayList<>();
-            for(int i=0;i<list.length();i++){JSONArray a=list.getJSONArray(i);long t=Long.parseLong(a.getString(0));if(t<floor||t>=oldest)continue;bars.add(new Bar(t,Double.parseDouble(a.getString(1)),Double.parseDouble(a.getString(2)),Double.parseDouble(a.getString(3)),Double.parseDouble(a.getString(4)),Double.parseDouble(a.getString(5)),Double.parseDouble(a.getString(6))));}
+            for(int i=0;i<list.length();i++){JSONArray a=list.getJSONArray(i);long t=Long.parseLong(a.getString(0));if(t<floor||t>=oldest)continue;bars.add(new Bar(t,Double.parseDouble(a.getString(1)),Double.parseDouble(a.getString(2)),Double.parseDouble(a.getString(3)),Double.parseDouble(a.getString(4)),Double.parseDouble(a.getString(5))));}
             core.archiveResearch(m.id,bars);Thread.sleep(250);
         }
     }

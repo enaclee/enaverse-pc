@@ -26,7 +26,7 @@ public final class FeatureStore {
     }
     private static double median(double[] a){Arrays.sort(a);return a.length%2==1?a[a.length/2]:a[a.length/2-1]/2+a[a.length/2]/2;}
     public static FeatureFrame compute(ReplayWindow w){
-        Builder b=new Builder(w.market,"STRICT_M1",w.decision,w.inputSha256);
+        Builder b=new Builder(w.market,"STRICT_M1",w.decision,w.inputSha256);b.sourceHash(w.market,w.inputSha256);
         NavigableMap<Long,Bar> map=w.eligible();int n=w.contiguousTail();List<Bar> a=n==0?Collections.emptyList():Structure.tail(map,n);
         Bar last=n>0?a.get(n-1):null;
         for(int h:new int[]{1,3,5,15,30,60,240}){

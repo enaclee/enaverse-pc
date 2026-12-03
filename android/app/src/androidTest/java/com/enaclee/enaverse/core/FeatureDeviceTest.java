@@ -17,7 +17,7 @@ public class FeatureDeviceTest {
             assertEquals(101.5,result.get("book.l1.microprice").number,1e-10);
             assertEquals(FeatureFrame.Quality.MISSING,result.get("return.1").quality);
             assertTrue(result.values().size()>40);
-            assertEquals(result.sha256,result.json().getString("feature_sha256"));
+            assertEquals(result.sha256,result.json().getString("feature_sha256"));assertEquals(engine.markets().size(),result.sourceHashes.size());assertTrue(result.computedAt>0);
             try{engine.features("linear:UNKNOWN");fail();}catch(IllegalArgumentException expected){}
         }finally{c.deleteDatabase(marketDb);c.deleteDatabase(evidenceDb);}
     }
@@ -36,7 +36,7 @@ public class FeatureDeviceTest {
             assertEquals(a.sha256,b.sha256);assertEquals(1,a.get("return.1").number,1e-8);
             assertEquals(FeatureFrame.Quality.MISSING,a.get("return.240").quality);
             assertEquals(origin+1,a.get("return.1").availableAt);
-            JSONObject json=a.json();assertEquals(FeatureFrame.VERSION,json.getString("version"));
+            JSONObject json=a.json();assertEquals(FeatureFrame.VERSION,json.getString("version"));assertEquals(live.inputSha256,json.getJSONObject("source_m1_hashes").getString(id));assertTrue(json.getLong("computed_at_ms")>0);
             JSONArray values=json.getJSONArray("features");boolean found=false;
             for(int i=0;i<values.length();i++){JSONObject v=values.getJSONObject(i);assertFalse(v.getString("unit").isEmpty());assertFalse(v.getString("source").isEmpty());assertFalse(v.getString("formula").isEmpty());if(v.getString("id").equals("return.240")){assertTrue(v.isNull("value"));found=true;}}
             assertTrue(found);

@@ -177,7 +177,8 @@ public final class Engine implements AutoCloseable {
             }
             ReplayWindow own=input.get(id);FeatureFrame bars=sharedFeatures.bars(own);
             FeatureFrame.Builder out=new FeatureFrame.Builder(id,"LIVE_OBSERVED_WITH_STRICT_M1",now,CrossFeatures.inputHash(input));
-            out.copy(bars);MicroFeatures.add(out,selected,now,elapsed,l1,l50,depth,ofi,flow,thresholdN,threshold,profile,derivatives,liq,own.eligible());
+            out.copy(bars);for(Map.Entry<String,ReplayWindow> x:input.entrySet())out.sourceHash(x.getKey(),x.getValue().inputSha256);
+            MicroFeatures.add(out,selected,now,elapsed,l1,l50,depth,ofi,flow,thresholdN,threshold,profile,derivatives,liq,own.eligible());
             CrossFeatures.add(out,selected,input,live,now,elapsed);
             FeatureFrame result=out.finish();
             synchronized(this){if(closed||epoch!=feedEpoch||!feeds.containsKey(id))throw new IllegalStateException("Market session changed during feature computation");}

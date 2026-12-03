@@ -13,3 +13,5 @@ Scope: M09, D05, D10, I04. Base 6c796d2, run 75 passed 25/25 Android tests. New 
 | Limits | Selected 2880 M1, each other 241, <=32 active markets; single in-flight explicit feature request, compute outside engine monitor, epoch recheck, bounded feature/cache outputs | Physical Android timing/memory/thermal and broader agent refactoring L11 |
 
 Unit/device fixtures cover manual formulas, zero denominators, missing gaps, future mutation, extreme values, cache capacity, exact comparable basis, same asset group, derivative timestamps, footprint cap, replay suffix independence, actual SQLite lineage and isolated Engine caller. Final CI pending; do not mark whole L04 DEVICE_VERIFIED until latest exact APK gate. No production release or external live-data validation.
+
+Final manifest review: per-market strict M1 input hashes exposed in sorted immutable map and included in feature hash. Actual calculation completion UTC is separate from as-of/source availability and intentionally excluded from deterministic content hash. Replay computation today never proves original publication. First aggregate run 76 passed build/unit/native/Lint; emulator pending at checkpoint.

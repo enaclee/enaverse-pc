@@ -52,3 +52,5 @@ L02.3b exact-source local JVM verification 22/22 assertions, blob 025d9ddffd3118
 Run 68 verified 21/21. L03.1 ReplayWindowTest covers immutable inputs, stable hash after future evidence, quality partition, missing tail, duplicate/outside bounds. StoreDeviceTest.replayUsesOnlyDecisionAvailableBars exercises real SQLite join, exact cutoff, late and unknown rows, conflict before/after, market isolation and future-decision refusal. Candidate CI pending.
 
 L03.1 device fixture also checks stored inactive market catalog, lexical cursor and retained historical rows. Candidate CI pending.
+
+L03.1 local verification: 59/59 exact-source JVM assertions (compile-only JSON stubs, no JSON execution) and 10/10 SQLite synthetic checks (reference predicates; not Android). Query plan uses PK on each of three joined tables. Android CI still required for new layer.

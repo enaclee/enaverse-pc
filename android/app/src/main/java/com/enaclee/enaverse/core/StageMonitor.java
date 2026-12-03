@@ -8,7 +8,7 @@ public final class StageMonitor {
     public enum Task {
         QUALITY(Agent.DATA,"data-quality"), STRUCTURE(Agent.MARKET,"structure"), LEVELS(Agent.MARKET,"level-study"),
         FRAMES(Agent.MARKET,"timeframes"), RETEST(Agent.MARKET,"retest"), ACTIVITY(Agent.MARKET,"price-activity"),
-        CROSS(Agent.MARKET,"cross-market"), FLOW(Agent.MARKET,"cross-flow"),
+        CROSS(Agent.MARKET,"cross-market"), FLOW(Agent.MARKET,"cross-flow"), REGIME(Agent.RESEARCH,"observed-regime"),
         SCALP(Agent.RESEARCH,"cscalp"), MICRO(Agent.RESEARCH,"micro-research"), LAG(Agent.RESEARCH,"lead-lag-hypothesis"),
         FORECAST(Agent.VALIDATION,"forecast"), EXPERIENCE(Agent.VALIDATION,"experience"), GRAPH(Agent.MEMORY,"evidence-graph"), LEDGER(Agent.MEMORY,"research-ledger");
         final Agent agent;final String key;Task(Agent agent,String key){this.agent=agent;this.key=key;}

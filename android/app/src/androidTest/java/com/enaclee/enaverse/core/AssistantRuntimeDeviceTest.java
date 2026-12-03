@@ -15,7 +15,7 @@ public class AssistantRuntimeDeviceTest {
             m.addTurn("A","Gold test","visible response");m.addTurn("B","Gold test","private other account");
             AssistantRuntime r=new AssistantRuntime(g,()->null,m,"A","linear:BTCUSDT");
             JSONArray defs=r.definitions();assertEquals(1,defs.length());JSONObject ns=defs.getJSONObject(0);assertEquals("namespace",ns.getString("type"));assertEquals("enaverse",ns.getString("name"));
-            Set<String> expectedTools=new HashSet<>(Arrays.asList("list_files","read_file","search_code","list_markets","get_market_data","get_features","get_calculations","list_archived_markets","query_database","replay_m1","inspect_agents","get_system_health","search_memory","check_build","propose_patch"));
+            Set<String> expectedTools=new HashSet<>(Arrays.asList("list_files","read_file","search_code","list_markets","get_market_data","get_regime","get_features","get_calculations","list_archived_markets","query_database","replay_m1","inspect_agents","get_system_health","search_memory","check_build","propose_patch"));
             JSONArray tools=ns.getJSONArray("tools");Set<String> actualTools=new HashSet<>();
             for(int i=0;i<tools.length();i++){JSONObject tool=tools.getJSONObject(i);assertTrue(actualTools.add(tool.getString("name")));assertTrue(tool.getBoolean("strict"));assertFalse(tool.getJSONObject("parameters").getBoolean("additionalProperties"));}
             assertEquals(expectedTools,actualTools);

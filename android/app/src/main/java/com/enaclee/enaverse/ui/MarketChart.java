@@ -144,6 +144,16 @@ public final class MarketChart extends View{
         if(selectedMinute>=start&&selectedMinute<end){p.setColor(0x225689ce);c.drawRect(x.apply(selectedMinute),top,x.apply(selectedMinute+width),bottom,p);}
         if(flowLayer){int drawn=0;for(int i=s.flow.size()-1;i>=0&&drawn<30;i--){OrderFlow.Candle row=s.flow.get(i);if(row.t+MIN<=start||row.t>=end)continue;OrderFlow.Marker best=null;for(OrderFlow.Marker m:row.markers)if(m.time>=start&&m.time<end&&(best==null||m.notional>best.notional))best=m;if(best==null)continue;float xx=x.apply(best.time),yy=y.apply(best.price);if(yy<top||yy>bottom)continue;float r=(float)Math.min(4.5*d,(1.6+Math.log1p(best.notional/best.threshold)*.8)*d);p.setColor(best.buy?0xb022a06b:0xb0d45e5e);c.drawCircle(xx,yy,r,p);drawn++;}}
         if(st!=null){int labels=0;float lastLabel=Float.POSITIVE_INFINITY;for(int i=st.events.size()-1;i>=0;i--){ScalpStructure.Event ev=st.events.get(i);if(ev.at<start||ev.at>end)continue;float xx=x.apply(ev.at),yy=y.apply(ev.price);if(yy<top||yy>bottom)continue;int col=ev.direction>0?green:red;p.setColor(col);c.drawCircle(xx,yy,2.4f*d,p);if(labels<5&&lastLabel-xx>48*d){float tx=Math.max(left+2*d,Math.min(split-95*d,xx-25*d));float ty=Math.max(top+11*d,Math.min(bottom-3*d,yy+(ev.direction>0?13:-5)*d));text(c,ev.label,tx,ty,9*d,col);lastLabel=xx;labels++;}}}
+        if(structureLayer&&interval>=60){
+            int drawn=0;float lastX=Float.POSITIVE_INFINITY;
+            for(int i=s.regimeMarkers.size()-1;i>=0&&drawn<5;i--){
+                com.enaclee.enaverse.data.RegimeJournal.Marker mark=s.regimeMarkers.get(i);
+                if(mark.minutes!=1||mark.confirmedAt<start||mark.confirmedAt>=end||mark.state==RegimeDetector.State.UNKNOWN||mark.state==RegimeDetector.State.ILLQ_OR_DATA_GAP)continue;
+                float xx=x.apply(mark.confirmedAt);if(lastX-xx<45*d)continue;
+                int col=mark.state==RegimeDetector.State.TREND_UP?green:mark.state==RegimeDetector.State.TREND_DOWN?red:blue;
+                line(c,xx,top,xx,top+14*d,col,1,true);text(c,RegimeDetector.label(mark.state),Math.max(left,Math.min(split-85*d,xx+2*d)),top+10*d,9*d,col);lastX=xx;drawn++;
+            }
+        }
         c.restore();
         if(live&&s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())){float yy=y.apply(s.quote.mid());if(yy>=top&&yy<=bottom){line(c,left,yy,right,yy,soft(),1,true);p.setColor(ink());c.drawRect(right,yy-8*d,w,yy+8*d,p);text(c,fmt(s.quote.mid()),right+3*d,yy+3*d,10*d,dark?Color.BLACK:Color.WHITE);}}
         if(panel){

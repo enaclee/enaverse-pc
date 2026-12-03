@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import com.enaclee.enaverse.data.Store;
 import com.enaclee.enaverse.data.ResearchLedger;
+import com.enaclee.enaverse.data.RegimeJournal;
 import static com.enaclee.enaverse.core.Market.*;
 import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
 /** Single synchronized writer for market state. Expensive snapshot computation off the socket and UI threads. */
@@ -16,14 +17,21 @@ public final class Engine implements AutoCloseable {
         Feed(Market m,NavigableMap<Long,Bar> b){market=m;bars=b;telemetry=new FeedTelemetry("linear".equals(m.category));}
     }
     public static final class View {
+        public final RegimeDetector.Snapshot regime;
+        public final List<RegimeJournal.Marker> regimeMarkers;
+        public final String regimeStatus;
         public final ScalpStudy.Result scalp;public final FlowResearch.Result micro;public final double breadth;public final boolean scalpJournaled;public final String scalpScore;public final List<ChartSeries.Candle> chartCandles;public final List<OrderFlow.Candle> flow;public final double largeThreshold,flowNextReturn;public final Book.Flow bookFlow;public final Map<String,Double> flowLinks;public final long flowAt;public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final DerivativeState.Snapshot derivatives;public final List<FeedTelemetry.Observation> feedHealth;public final InstrumentRegistry.View instrument;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;public final Liquidations.Result liquidations;public final PriceActivity.Result priceActivity;public final List<MarketContext.Frame> frames;public final MarketContext.Retest retest;
-        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest,Map<String,Double> flowLinks,long flowAt,int interval,ScalpStudy.Result scalp,FlowResearch.Result micro,double breadth,boolean journaled,String scalpScore){this.scalpJournaled=journaled;this.scalpScore=scalpScore;this.scalp=scalp;this.micro=micro;this.breadth=breadth;market=f.market;chartCandles=interval<60?f.chartSeries.seconds(interval,now):ChartSeries.minutes(f.bars,f.forming,interval,now);flow=f.flow.snapshot(now,f.bars);largeThreshold=f.flow.threshold();bookFlow=f.book.flow(now,SystemClock.elapsedRealtime());flowNextReturn=OrderFlow.nextReturnCorrelation(flow,f.bars,now);quote=freshQuote(f,now);bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;instrument=f.instrument.view();feedHealth=f.telemetry.snapshot(SystemClock.elapsedRealtime());derivatives=f.derivatives.snapshot(now);mark=derivatives.get(DerivativeState.Field.MARK).value;index=derivatives.get(DerivativeState.Field.INDEX).value;funding=derivatives.get(DerivativeState.Field.FUNDING).value;oi=derivatives.get(DerivativeState.Field.OPEN_INTEREST).value;derivTime=derivatives.lastPublishedAt;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;this.flowLinks=flowLinks;this.flowAt=flowAt;}
+        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest,Map<String,Double> flowLinks,long flowAt,int interval,ScalpStudy.Result scalp,FlowResearch.Result micro,double breadth,boolean journaled,String scalpScore,RegimeDetector.Snapshot regime,List<RegimeJournal.Marker> regimeMarkers,String regimeStatus){this.regime=regime;this.regimeMarkers=regimeMarkers;this.regimeStatus=regimeStatus;this.scalpJournaled=journaled;this.scalpScore=scalpScore;this.scalp=scalp;this.micro=micro;this.breadth=breadth;market=f.market;chartCandles=interval<60?f.chartSeries.seconds(interval,now):ChartSeries.minutes(f.bars,f.forming,interval,now);flow=f.flow.snapshot(now,f.bars);largeThreshold=f.flow.threshold();bookFlow=f.book.flow(now,SystemClock.elapsedRealtime());flowNextReturn=OrderFlow.nextReturnCorrelation(flow,f.bars,now);quote=freshQuote(f,now);bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;instrument=f.instrument.view();feedHealth=f.telemetry.snapshot(SystemClock.elapsedRealtime());derivatives=f.derivatives.snapshot(now);mark=derivatives.get(DerivativeState.Field.MARK).value;index=derivatives.get(DerivativeState.Field.INDEX).value;funding=derivatives.get(DerivativeState.Field.FUNDING).value;oi=derivatives.get(DerivativeState.Field.OPEN_INTEREST).value;derivTime=derivatives.lastPublishedAt;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;this.flowLinks=flowLinks;this.flowAt=flowAt;}
         public boolean barsFresh(long now){return !bars.isEmpty()&&now-bars.get(bars.size()-1).t-MIN<=120000&&now>=bars.get(bars.size()-1).t+MIN;}
     }
     private final Map<String,Feed> feeds=new LinkedHashMap<>();private final Map<String,String> wsNotices=new LinkedHashMap<>();private final Map<String,Long> wsNoticeCounts=new LinkedHashMap<>();
     private final Store store;private final ResearchLedger ledger;private final DeviceBudget deviceBudget;private ResearchGraph researchGraph;private String ledgerReport="Архив: ожидание";private final StageMonitor supervisor=new StageMonitor();private final Map<String,Map<String,Double>> flowGraph=new HashMap<>();private long flowAt=0,flowArchived=0,feedEpoch=0;
     private final AgentCoordinator agents=new AgentCoordinator();
     private final FeatureStore sharedFeatures=new FeatureStore();
+    private final RegimeJournal regimeJournal;
+    private String regimeId="",regimeStatus="Ожидание выбранного рынка";private long regimeGeneration,regimeAttempt=-1;
+    private RegimeDetector.Snapshot regimeCurrent;
+    private List<RegimeJournal.Marker> regimeMarkers=Collections.emptyList();
     private final java.util.concurrent.atomic.AtomicBoolean featureBusy=new java.util.concurrent.atomic.AtomicBoolean();
     private final Map<String,Structure.Result> structures=new HashMap<>();
     private final Map<String,Forecast.Result> forecasts=new HashMap<>();
@@ -36,11 +44,45 @@ public final class Engine implements AutoCloseable {
     private Runnable listener=()->{};
     public Engine(Context c){this(c,"enacore7.db","research-evidence.db");}
     Engine(Context c,String marketDb,String evidenceDb){
-        store=new Store(c.getApplicationContext(),marketDb);ledger=new ResearchLedger(c.getApplicationContext(),evidenceDb);deviceBudget=new DeviceBudget(c.getApplicationContext());
+        store=new Store(c.getApplicationContext(),marketDb);ledger=new ResearchLedger(c.getApplicationContext(),evidenceDb);regimeJournal=new RegimeJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?"regime-observed.db":marketDb+".regime");deviceBudget=new DeviceBudget(c.getApplicationContext());
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
-            ()->{try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}},
+            ()->{try{computeRegime();}catch(Exception ex){synchronized(this){if(!closed)regimeStatus="Режим: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}changed();}try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}},
             ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}},deviceBudget::sample);
+    }
+    public synchronized void requestRegime(String id){
+        String next=id!=null&&feeds.containsKey(id)?id:"";
+        if(!next.equals(regimeId)){regimeId=next;regimeGeneration++;regimeAttempt=-1;regimeCurrent=null;regimeMarkers=Collections.emptyList();regimeStatus="Ожидание нового наблюдения";}
+    }
+    private void computeRegime()throws org.json.JSONException{
+        final String id;final long now,origin,generation,epoch;final double spread;final RegimeDetector.Snapshot prior;
+        synchronized(this){
+            Feed f=feeds.get(regimeId);if(closed||f==null)return;
+            now=System.currentTimeMillis();origin=now/MIN*MIN;
+            // Do not fill missed minutes or repeatedly count the same completed bar.
+            if(now-origin<5000||now-origin>30000||regimeAttempt>=origin)return;
+            regimeAttempt=origin;id=regimeId;generation=regimeGeneration;epoch=feedEpoch;prior=regimeCurrent;
+            Quote q=freshQuote(f,now);spread=q==null||q.publishedAt>now||f.instrument.view().blocksResearch(now)?Double.NaN:(q.ask-q.bid)/q.mid()*10000;
+        }
+        ReplayWindow input;
+        synchronized(store){if(closed)return;input=store.replayWindow(id,now,RegimeDetector.LOOKBACK);}
+        RegimeDetector.Observation observed=supervisor.run(StageMonitor.Task.REGIME,()->RegimeDetector.observe(input,spread,true));
+        if(observed==null)return;
+        long at=System.currentTimeMillis();
+        if(at<now||at>=origin+MIN||Thread.currentThread().isInterrupted())return;
+        RegimeDetector.Snapshot next=RegimeDetector.advance(prior,observed,at,"LIVE_OBSERVED");
+        synchronized(this){
+            if(closed||generation!=regimeGeneration||epoch!=feedEpoch||!id.equals(regimeId)||!feeds.containsKey(id))return;
+            boolean saved=regimeJournal.append(next);
+            regimeMarkers=regimeJournal.markers(id);
+            if(saved){regimeCurrent=next;regimeStatus="OBSERVED_STATE · запись сохранена";}
+            else{regimeCurrent=null;regimeStatus="Повторная или более ранняя минута; архив не изменён";}
+        }changed();
+    }
+    public synchronized org.json.JSONObject regimeState(String id,long now)throws org.json.JSONException{
+        if(closed||!feeds.containsKey(id))throw new IllegalArgumentException("Unknown active market");
+        RegimeDetector.Snapshot s=id.equals(regimeId)?regimeCurrent:null;
+        return new org.json.JSONObject().put("status",s==null?"NOT_OBSERVED":now<s.publishedAt||now-s.publishedAt>2*MIN?"STALE":"OBSERVED_STATE").put("market",id).put("snapshot",s==null?org.json.JSONObject.NULL:s.json()).put("note","Selected-market minute observations only; no new observation is manufactured by reading");
     }
     public synchronized void requestScalp(String id){String next=id!=null&&feeds.containsKey(id)?id:"";if(!next.equals(scalpId)){scalpGeneration++;scalpId=next;scalpResult=null;microResult=null;scalpPublished=-1;scalpScore="0 оценённых прогнозов CScalp";scalpAttempt=0;scalpEnd=-1;experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}
     public synchronized List<Market> researchMarkets(){List<Market> out=new ArrayList<>();Feed f=feeds.get(scalpId);if(f!=null){out.add(f.market);Feed peer=feeds.get(researchPeer(f.market));if(peer!=null)out.add(peer.market);}return out;}
@@ -189,7 +231,7 @@ public final class Engine implements AutoCloseable {
     public synchronized View view(String id,long now,int interval){
         Feed f=feeds.get(id);if(closed||f==null)return null;Forecast.Result fc=forecasts.get(id);
         if(fc!=null&&fc.available()&&(f.instrument.view().blocksResearch(now)||!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||freshQuote(f,now)==null||f.bars.isEmpty()||now-f.bars.lastKey()-MIN>120000))fc=fc.withheld("NOT_CURRENT_OR_NOT_JOURNALED");
-        return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id),frames.getOrDefault(id,Collections.emptyList()),retests.get(id),flowGraph.getOrDefault(id,Collections.emptyMap()),flowAt,interval,id.equals(scalpId)&&scalpResult!=null&&!f.bars.isEmpty()&&scalpResult.origin==f.bars.lastKey()+MIN?scalpResult:null,id.equals(scalpId)?microResult:null,breadthFor(f),id.equals(scalpId)&&scalpResult!=null&&scalpPublished==scalpResult.origin&&now>=scalpPublished&&now<scalpPublished+ScalpStudy.H*MIN&&!f.instrument.view().blocksResearch(now)&&freshQuote(f,now)!=null,id.equals(scalpId)?scalpScore:"");
+        return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id),frames.getOrDefault(id,Collections.emptyList()),retests.get(id),flowGraph.getOrDefault(id,Collections.emptyMap()),flowAt,interval,id.equals(scalpId)&&scalpResult!=null&&!f.bars.isEmpty()&&scalpResult.origin==f.bars.lastKey()+MIN?scalpResult:null,id.equals(scalpId)?microResult:null,breadthFor(f),id.equals(scalpId)&&scalpResult!=null&&scalpPublished==scalpResult.origin&&now>=scalpPublished&&now<scalpPublished+ScalpStudy.H*MIN&&!f.instrument.view().blocksResearch(now)&&freshQuote(f,now)!=null,id.equals(scalpId)?scalpScore:"",id.equals(regimeId)?regimeCurrent:null,id.equals(regimeId)?regimeMarkers:Collections.emptyList(),id.equals(regimeId)?regimeStatus:"Рынок не наблюдается");
     }
     public synchronized String overview(long now){
         int q=0,b=0;for(Feed f:feeds.values()){if(freshQuote(f,now)!=null)q++;if(!f.bars.isEmpty()&&now-f.bars.lastKey()-MIN<=120000&&now>=f.bars.lastKey()+MIN)b++;}
@@ -250,5 +292,6 @@ public final class Engine implements AutoCloseable {
         synchronized(this){closed=true;listener=()->{};}agents.close();
         synchronized(this){store.close();}
         synchronized(ledger){ledger.close();}
+        synchronized(regimeJournal){regimeJournal.close();}
     }
 }

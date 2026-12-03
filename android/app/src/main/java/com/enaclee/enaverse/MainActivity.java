@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714,EXPORT_CAPTURE=715;
     private String pendingCaptureName;
-    private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
+    private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus,regimeText;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
     private Engine.View lastView;private boolean scalpMode=false;private boolean[] layers={true,true,true,true};private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
@@ -156,6 +156,9 @@ public final class MainActivity extends Activity {
         });datasets.addView(archive);
         Button freeze=btn("Зафиксировать датасет");freeze.setOnClickListener(v->chooseDataset());datasets.addView(freeze);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
+        LinearLayout regimeCard=card("Рыночные режимы · OBSERVED_STATE");
+        regimeText=text("Ожидание наблюдения M1/M15/H1",13,false);regimeCard.addView(regimeText);
+        Button regimeDetails=btn("Почему выбран режим");regimeDetails.setOnClickListener(v->{Engine.View current=lastView;new AlertDialog.Builder(this).setTitle("Режимы рынка").setMessage(current==null||current.regime==null?"Подтверждённого наблюдения пока нет.":current.regime.report()).setPositiveButton("Закрыть",null).show();});regimeCard.addView(regimeDetails);
         LinearLayout featureCard=card("Общие признаки · L04");
         featureCard.addView(text("Исследовательские значения с формулами, источниками и временем доступности. Не торговый сигнал.",12,true));
         Button featureButton=btn("Рассчитать признаки выбранного рынка");featureButton.setOnClickListener(v->showFeatures(featureButton));featureCard.addView(featureButton);
@@ -396,7 +399,7 @@ public final class MainActivity extends Activity {
         if(archiveStatus!=null&&service!=null)set(archiveStatus,service.archiveReport());
         Engine e=engine();if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
         if(!full){String label=service!=null&&service.active()?"Остановить анализ":"Запустить анализ";set(run,label);run.setEnabled(service!=null&&!AnalysisService.maintenance());}
-        if(e==null){lastView=null;set(status,service==null?"Подключение к ядру…":service.status());set(price,"—");set(quoteNote,"Анализ остановлен");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo))set(v,"Нет активных данных");return;}
+        if(e==null){lastView=null;set(status,service==null?"Подключение к ядру…":service.status());set(price,"—");set(quoteNote,"Анализ остановлен");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}
         if(!visible||isDestroyed()||chart.interacting()||!snapshotBusy.compareAndSet(false,true))return;
         final String wanted=selected;final int tf=interval;final boolean mode=scalpMode,details=showDiag&&!full;
         snapshots.execute(()->{
@@ -404,6 +407,7 @@ public final class MainActivity extends Activity {
                 long now=System.currentTimeMillis();List<Market> markets=e.markets();String id=wanted;
                 boolean found=false;for(Market m:markets)if(m.id.equals(id)){found=true;break;}
                 if(!found)id=fallback(id);
+                e.requestRegime(id);
                 e.requestScalp(mode&&tf==60?id:null);
                 Engine.View v=e.view(id,now,tf);String overview=e.overview(now);Quote peer=v==null?null:e.quote(v.market.peer(),now);String diagnostics=details?e.diagnostics(now):"";
                 final String actual=id;
@@ -445,6 +449,7 @@ public final class MainActivity extends Activity {
             String name=v.market.symbol+(v.market.category.equals("spot")?" · спот":" · фьючерс");
             String q=v.quote==null?(v.bars.isEmpty()?"—":price(v.bars.get(v.bars.size()-1).c)):price(v.quote.mid());
             chart.update(v,dark);if(chart.interacting())return;
+            set(regimeText,v.regime==null?v.regimeStatus:v.regime.compact(now));
             if(full){set(price,name+"   "+q+(v.quote==null?" · последнее закрытие":""));set(fullInfo,scalpMode&&chart.selectedMinute()<0?(v.scalp==null?"CScalp: расчёт":state(v.scalp.state)):candleDetail(v,true));return;}
             set(status,overview);set(price,q);StringBuilder sourceHealth=new StringBuilder();for(FeedTelemetry.Observation o:v.feedHealth)if(o.topic==FeedTelemetry.Topic.L1||o.topic==FeedTelemetry.Topic.L50)sourceHealth.append("\n").append(o.topic).append(": ").append(healthLabel(o));
             set(quoteNote,name+(v.quote==null?" · последнее закрытие, не live-котировка":" · L"+v.quote.depth+" · возраст "+Math.max(0,now-v.quote.event)+" мс")+ "\n"+v.instrument.label(now,android.os.SystemClock.elapsedRealtime())+sourceHealth);

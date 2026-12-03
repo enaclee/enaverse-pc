@@ -2,6 +2,8 @@ name: ENAVERSE Android v7
 on:
   push:
     branches: [android-v7, android-v7-native-agents]
+  pull_request:
+    branches: [android-v7-native-agents]
   workflow_dispatch:
     inputs:
       device_tests:
@@ -22,6 +24,8 @@ jobs:
       version: ${{ steps.signing.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -58,9 +62,9 @@ jobs:
       - name: Configure permanent signing (protected repository secrets)
         id: signing
         env:
-          KEY_B64: ${{ secrets.ENA_KEYSTORE_B64 }}
-          KEY_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
-          EXPECTED_CERT: ${{ secrets.ENA_SIGNING_CERT_SHA256 }}
+          KEY_B64: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_KEYSTORE_B64 || '' }}
+          KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
+          EXPECTED_CERT: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_SIGNING_CERT_SHA256 || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -95,8 +99,8 @@ jobs:
       - name: Test and build APK
         working-directory: android
         env:
-          ENA_STORE_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
-          ENA_KEY_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
+          ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
+          ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Check native APK ABI and alignment
         run: |
@@ -106,8 +110,8 @@ jobs:
         if: steps.signing.outputs.signed == 'true'
         working-directory: android
         env:
-          ENA_STORE_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
-          ENA_KEY_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
+          ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
+          ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
         run: gradle --no-daemon :app:assembleRelease :app:lintRelease
       - name: Verify APK certificate and version
         if: steps.signing.outputs.signed == 'true'
@@ -125,8 +129,8 @@ jobs:
       - name: Android static lint
         working-directory: android
         env:
-          ENA_STORE_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
-          ENA_KEY_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
+          ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
+          ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
         run: gradle --no-daemon :app:lintDebug
       - name: Archive test reports
         if: always()
@@ -201,12 +205,14 @@ jobs:
           gh release create "$TAG" ENAVERSE-android.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ENAVERSE Android $VERSION" --notes "Signed Android analysis-only build, commit $GITHUB_SHA." --prerelease
 
   device-tests:
-    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/android-v7-native-agents' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
+    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/android-v7-native-agents' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: enaverse-device-test-apks

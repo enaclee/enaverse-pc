@@ -23,7 +23,7 @@ public final class MicroFeatures {
         boolean dep=fifty&&depth!=null&&depth.published<=now;
         v(b,"book.l50.total_depth","native_qty","sum of displayed bid and ask quantities",book,"latest L50; variable level count",Role.DESCRIPTIVE,dep?depth.bids<50||depth.asks<50?Quality.PARTIAL:Quality.AVAILABLE:Quality.MISSING,dep?depth.bidSize+depth.askSize:Double.NaN,dep?depth.bids+depth.asks:0,1,dep?depth.published:0,now);
         v(b,"book.l50.depth_change","native_qty","current minus previous displayed total; cause unknown",book,"adjacent fresh L50 deltas",Role.CANDIDATE,q(dep&&Double.isFinite(depth.change)),dep?depth.change:Double.NaN,dep&&Double.isFinite(depth.change)?2:0,2,dep?depth.published:0,now);
-        Quality oq=ofi==null?Quality.MISSING:ofi.partial?Quality.PARTIAL:Quality.AVAILABLE;
+        Quality oq=ofi==null||!fifty?Quality.MISSING:ofi.partial?Quality.PARTIAL:Quality.AVAILABLE;
         v(b,"book.ofi.normalized","ratio","mean best-queue OFI / average top depth per update",book,"60s; batched updates",Role.CANDIDATE,oq,ofi==null?Double.NaN:ofi.normalizedMean,ofi==null?0:ofi.count,1,0,now);
         double buy=0,sell=0,block=0;int trades=0,n=0,partial=0,bins=0;long end=now/MIN*MIN;
         OrderFlow.Candle latest=null;
@@ -47,7 +47,7 @@ public final class MicroFeatures {
         }
         for(DerivativeState.Field field:DerivativeState.Field.values()){
             DerivativeState.Observation o=d.get(field);String key=field.name().toLowerCase(Locale.ROOT);
-            Quality quality=!m.category.equals("linear")?Quality.UNSUPPORTED:o.quality==DerivativeState.Quality.FRESH?Quality.AVAILABLE:o.quality==DerivativeState.Quality.STALE?Quality.STALE:o.quality==DerivativeState.Quality.NOT_OBSERVED?Quality.MISSING:Quality.INVALID;
+            Quality quality=!m.category.equals("linear")?Quality.UNSUPPORTED:o.quality==DerivativeState.Quality.FRESH?(o.publishedAt<=now&&o.receivedAt<=now?Quality.AVAILABLE:Quality.INVALID):o.quality==DerivativeState.Quality.STALE?Quality.STALE:o.quality==DerivativeState.Quality.NOT_OBSERVED?Quality.MISSING:Quality.INVALID;
             String unit=field==DerivativeState.Field.FUNDING?"fraction":field==DerivativeState.Field.OPEN_INTEREST?"native_oi":"price";
             v(b,"derivative."+key,unit,"last explicitly observed ticker field; no interpolation","Bybit ticker",o.ttlMs+" ms TTL",Role.DESCRIPTIVE,quality,o.value,o.publishedAt>0?1:0,1,o.publishedAt,now);
             if(field==DerivativeState.Field.FUNDING||field==DerivativeState.Field.OPEN_INTEREST){
@@ -56,9 +56,9 @@ public final class MicroFeatures {
             }
         }
         DerivativeState.Observation mark=d.get(DerivativeState.Field.MARK),index=d.get(DerivativeState.Field.INDEX);
-        boolean aligned=mark.quality==DerivativeState.Quality.FRESH&&index.quality==DerivativeState.Quality.FRESH&&Math.abs(mark.publishedAt-index.publishedAt)<=2000;
+        boolean aligned=mark.quality==DerivativeState.Quality.FRESH&&index.quality==DerivativeState.Quality.FRESH&&mark.publishedAt<=now&&index.publishedAt<=now&&Math.abs(mark.publishedAt-index.publishedAt)<=2000;
         v(b,"derivative.mark_index_basis","bps","10000*(mark/index-1), publication alignment <=2s","Bybit ticker","fresh fields",Role.CANDIDATE,m.category.equals("spot")?Quality.UNSUPPORTED:q(aligned),aligned?(mark.value/index.value-1)*10000:Double.NaN,aligned?2:0,2,aligned?Math.max(mark.publishedAt,index.publishedAt):0,now);
-        Quality lq=m.category.equals("spot")?Quality.UNSUPPORTED:liq==null?Quality.MISSING:liq.partial?Quality.PARTIAL:Quality.AVAILABLE;
+        Quality lq=m.category.equals("spot")?Quality.UNSUPPORTED:liq==null||liq.count==0?Quality.MISSING:liq.partial?Quality.PARTIAL:Quality.AVAILABLE;
         v(b,"liquidations.intensity","price_x_native_qty/sec","observed liquidation bankruptcy price*size /300s; not execution price or complete exchange flow","Bybit allLiquidation","5m",Role.CANDIDATE,lq,liq==null?Double.NaN:(liq.longs+liq.shorts)/300,liq==null?0:liq.count,1,0,now);
     }
 }

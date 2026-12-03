@@ -421,7 +421,7 @@ public final class MainActivity extends Activity {
         StringBuilder s=new StringBuilder(v.scalpJournaled?"Экспериментальный прогноз записан в журнал":state(r.state));
         if(Double.isFinite(v.breadth))s.append("\nШирина рынка (3м): ").append(pc(v.breadth)).append(" · баланс направлений активов");
         if(v.bookFlow!=null)s.append("\nOFI стакана: ").append(f(v.bookFlow.normalizedMean)).append(v.bookFlow.partial?" · неполное окно":"");
-        if(!v.flow.isEmpty()){OrderFlow.Candle row=v.flow.get(v.flow.size()-1);s.append("\nДельта исполнений M1: ").append(f(row.delta())).append(" USDT").append(row.partial?" · неполное окно":"");}
+        if(!v.flow.isEmpty()){OrderFlow.Candle row=v.flow.get(v.flow.size()-1);s.append("\nДельта исполнений M1: ").append(f(row.delta())).append(" price×qty").append(row.partial?" · неполное окно":"");}
         if(v.micro!=null){FlowResearch.Result micro=v.micro;s.append("\nИсследование архивной дельты: ").append(micro.train).append(" / ").append(micro.test).append(" окон");if(Double.isFinite(micro.mae))s.append("\nMAE ").append(f(micro.mae)).append(" / базовая ").append(f(micro.zeroMae)).append(" б.п. · ").append(micro.passed?"исторический фильтр пройден":"преимущество не подтверждено");else s.append(" · недостаточно данных");}
         if(r.structure.balance())s.append("\nБаланс: ").append(price(r.structure.low)).append(" – ").append(price(r.structure.high));
         if(!r.structure.events.isEmpty()){ScalpStructure.Event ev=r.structure.events.get(r.structure.events.size()-1);s.append("\n").append(ev.label).append(" · ").append(price(ev.price)).append(" · ").append(time(ev.at));}

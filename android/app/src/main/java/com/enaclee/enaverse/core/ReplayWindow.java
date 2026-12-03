@@ -56,6 +56,7 @@ public final class ReplayWindow {
     public NavigableMap<Long,Market.Bar> eligible(){NavigableMap<Long,Market.Bar> out=new TreeMap<>();for(Observation o:observations.values())out.put(o.bar.t,o.bar);return Collections.unmodifiableNavigableMap(out);}
     /** Latest recorded availability over the exact eligible contiguous suffix. */
     public long availabilitySince(long from){
+        if(from<start||from>=end||from%Market.MIN!=0)return 0;
         long latest=0;for(long t=from;t<end;t+=Market.MIN){Observation o=observations.get(t);if(o==null)return 0;latest=Math.max(latest,o.available);}return latest;
     }
     public long latestAvailability(){long t=0;for(Observation o:observations.values())t=Math.max(t,o.available);return t;}

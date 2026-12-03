@@ -12,6 +12,7 @@ REQUIRED = {
     "NativeDeviceTest": {"nativeBatchParity"},
     "EventCaptureDeviceTest": {"actualPrivateCaptureVerifiesOnlyAfterWriterCloses"},
     "DatasetDeviceTest": {"frozenDatasetDoesNotChangeWhenMarketArchiveChanges"},
+    "FeatureDeviceTest": {"strictFeatureFrameMatchesFrozenReplayAndRejectsFutureInputs"},
     "ResearchLedgerDeviceTest": {"archiveOnlyStateChangesAndPreserveTransitions", "evidenceBackupRoundtripAndRejectDamage"},
     "StoreDeviceTest": {
         "migrationRetainsHistoryAndJournal",

@@ -8,6 +8,6 @@ public final class BuildIdentity {
             +"\nИсходный коммит: "+BuildConfig.SOURCE_SHA
             +"\nСхемы: рынок v6 · память ассистента v1 · доказательства v1 · snapshot v4"
             +"\nМодели: legacy Forecast (unversioned), cscalp-knn-v1-own/peer, flow-v1"
-            +"\nВерсионного реестра признаков и артефактов моделей пока нет.";
+            +"\nПризнаки: "+FeatureFrame.VERSION+" (research/descriptive) · проверенных артефактов моделей пока нет.";
     }
 }

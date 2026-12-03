@@ -171,7 +171,7 @@ public final class Engine implements AutoCloseable {
                 if(closed)throw new IllegalStateException("Engine stopped");
                 for(String m:live.keySet()){
                     if(Thread.currentThread().isInterrupted())throw new IllegalStateException("Feature computation interrupted");
-                    input.put(m,store.replayWindow(m,now,m.equals(id)?1441:241));
+                    input.put(m,store.replayWindow(m,now,m.equals(id)?2880:241));
                 }
             }
             ReplayWindow own=input.get(id);FeatureFrame bars=sharedFeatures.bars(own);

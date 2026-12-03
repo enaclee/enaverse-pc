@@ -12,6 +12,16 @@ public class FeatureStoreTest {
             b.add(new ReplayWindow.Observation(new Market.Bar(t,c,c*1.001,c*.999,c,zero?0:2),"WS_CONFIRMED",t+M,t+M+1000),i==1?conflict:0);
         }return b.finish();
     }
+    @Test public void emptyAndExtremeInputsFailClosedWithoutInventedValues(){
+        ReplayWindow empty=new ReplayWindow.Builder("linear:BTCUSDT",T,241).finish();
+        FeatureFrame missing=FeatureStore.compute(empty);assertEquals(FeatureFrame.Quality.MISSING,missing.get("return.1").quality);
+        ReplayWindow.Builder b=new ReplayWindow.Builder("linear:BTCUSDT",T,31);
+        for(int i=31;i>=1;i--){long t=T-i*M;double p=i%2==0?1e-300:1e300;b.add(new ReplayWindow.Observation(new Market.Bar(t,p,p,p,p,Double.MAX_VALUE),"REST_HISTORY",t+M,t+M),0);}
+        FeatureFrame f=FeatureStore.compute(b.finish());assertTrue(Double.isFinite(f.get("return.1").number));assertFalse(Double.isInfinite(f.get("atr.30").number));
+        FeatureFrame.Builder guarded=new FeatureFrame.Builder("spot:BTCUSDT","FIXTURE",T,"x");
+        guarded.add("future","bps","fixture","fixture","1",FeatureFrame.Role.CANDIDATE,FeatureFrame.Quality.AVAILABLE,1,1,1,T,T+1);
+        assertEquals(FeatureFrame.Quality.INVALID,guarded.finish().get("future").quality);
+    }
     @Test public void manualReturnsAndAvailabilityAndCache(){
         FeatureStore cache=new FeatureStore();ReplayWindow r=frame(false,false,0);
         FeatureFrame f=cache.bars(r);

@@ -44,3 +44,5 @@ L02.2b device test includes forced SQLite abort in second journal, checks atomic
 L02.3a candidate: ResearchLedgerDeviceTest.evidenceBackupRoundtripAndRejectDamage tests exact history, truncated/damaged rollback, nonempty refusal, post-restore deduplication. MainActivity stopped-analysis maintenance path wired; Android CI pending.
 
 Run 66 verified 18/18. Evidence archive test extends checksum corruption with rehashed inconsistent graph; no CI claim for L02.3a.
+
+Run 67 verified 20/20. L02.3b MemoryCipherTest random envelope, authenticated roundtrip, wrong password, corruption, truncation, short password. AssistantMemoryDeviceTest.encryptedBackupIsProfileScopedAndTransactional tests profile isolation, notes consent, semantic rollback after valid encryption, no overwrite, time/order, other-profile preservation, notes-free restore. Candidate Android CI pending.

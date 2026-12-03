@@ -12,6 +12,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import com.enaclee.enaverse.core.*;
 import com.enaclee.enaverse.data.AssistantMemory;
+import com.enaclee.enaverse.data.MemoryBackup;
 import com.enaclee.enaverse.data.AssistantOpenAI;
 import com.enaclee.enaverse.data.AssistantGitHub;
 import java.io.*;
@@ -35,7 +36,7 @@ public final class AssistantActivity extends Activity {
     private EditText question;
     private TextView status,loginStatus,modelName;
     private Button modelButton,effortButton,menu,login,send,older;
-    private static final int IMPORT=913,PAGE=12;
+    private static final int IMPORT=913,MEMORY_EXPORT=914,MEMORY_EXPORT_SHARED=915,MEMORY_RESTORE=916,PAGE=12;
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){service=((AnalysisService.LocalBinder)b).service();}
         @Override public void onServiceDisconnected(ComponentName n){service=null;}
@@ -137,8 +138,8 @@ public final class AssistantActivity extends Activity {
                 ui.post(()->{if(!alive())return;int at=messages.indexOfChild(pending);if(at>=0){messages.removeViewAt(at);messages.addView(turn(q,display),at);}setStatus(persisted?"":"Ответ получен, но сохранение истории не удалось");bottom();if(review!=null){patchMode=false;updateButtons();reviewPatch(reviewSource,review);}});
             }catch(Exception e){ui.post(()->{if(!alive())return;messages.removeView(pending);if(question.getText().length()==0)question.setText(q);empty();});throw e;}});
     }
-    private void showMenu(){if(busy)return;String[] options=connected?new String[]{"Разработка · исходники GitHub","Повторный вход в ChatGPT","Импорт старых переписок","Добавить заметку","Просмотреть память проекта","Копировать контекст для браузера","Очистить локальную память","Выйти из аккаунта"}:new String[]{"Импорт старых переписок","Добавить заметку","Просмотреть память проекта","Открыть ChatGPT в браузере","Копировать контекст для браузера","Очистить локальную память"};
-        new AlertDialog.Builder(this).setTitle("Ассистент").setItems(options,(d,i)->{switch(options[i]){case "Разработка · исходники GitHub":developerMenu();break;case "Повторный вход в ChatGPT":signIn();break;case "Импорт старых переписок":chooseImport();break;case "Добавить заметку":noteDialog("","Решение проекта");break;case "Просмотреть память проекта":execute(()->{String n=memory.notes();ui.post(()->{if(alive())new AlertDialog.Builder(this).setTitle("Память проекта").setMessage(n.isEmpty()?"Нет заметок":n).setPositiveButton("Закрыть",null).show();});});break;case "Копировать контекст для браузера":fallbackDialog();break;case "Открыть ChatGPT в браузере":openBrowser();break;case "Очистить локальную память":clearDialog();break;case "Выйти из аккаунта":signOut();break;}}).setNegativeButton("Закрыть",null).show();}
+    private void showMenu(){if(busy)return;String[] options=connected?new String[]{"Разработка · исходники GitHub","Повторный вход в ChatGPT","Импорт старых переписок","Добавить заметку","Просмотреть память проекта","Резервная копия памяти","Копировать контекст для браузера","Очистить локальную память","Выйти из аккаунта"}:new String[]{"Импорт старых переписок","Добавить заметку","Просмотреть память проекта","Открыть ChatGPT в браузере","Копировать контекст для браузера","Очистить локальную память"};
+        new AlertDialog.Builder(this).setTitle("Ассистент").setItems(options,(d,i)->{switch(options[i]){case "Разработка · исходники GitHub":developerMenu();break;case "Повторный вход в ChatGPT":signIn();break;case "Импорт старых переписок":chooseImport();break;case "Добавить заметку":noteDialog("","Решение проекта");break;case "Просмотреть память проекта":execute(()->{String n=memory.notes();ui.post(()->{if(alive())new AlertDialog.Builder(this).setTitle("Память проекта").setMessage(n.isEmpty()?"Нет заметок":n).setPositiveButton("Закрыть",null).show();});});break;case "Резервная копия памяти":memoryBackupMenu();break;case "Копировать контекст для браузера":fallbackDialog();break;case "Открыть ChatGPT в браузере":openBrowser();break;case "Очистить локальную память":clearDialog();break;case "Выйти из аккаунта":signOut();break;}}).setNegativeButton("Закрыть",null).show();}
     private void developerMenu(){
         new AlertDialog.Builder(this).setTitle("Разработка").setItems(new String[]{"Подключить исходник для анализа","Подготовить правку файла","Отсоединить исходник"},(d,i)->{if(i==2){source=null;patchMode=false;updateButtons();return;}boolean propose=i==1;setStatus("Загрузка дерева GitHub…");execute(()->{AssistantGitHub.Catalog c=github.catalog();ui.post(()->{if(!alive())return;String[] names=c.paths.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Выбрать файл · "+c.commit.substring(0,7)).setItems(names,(dialog,k)->execute(()->{AssistantGitHub.Source selected=github.read(c,names[k]);ui.post(()->{if(!alive())return;source=selected;patchMode=propose;setStatus(propose?"Опиши нужное изменение в чате. Перед публикацией будет предпросмотр.":"Исходник прикреплён к следующему запросу.");updateButtons();});})).setNegativeButton("Отмена",null).show();});});}).setNegativeButton("Закрыть",null).show();
     }
@@ -155,7 +156,56 @@ public final class AssistantActivity extends Activity {
     private void manualReply(String q,String p){EditText input=new EditText(this);input.setHint("Вставь настоящий ответ");input.setMinLines(4);new AlertDialog.Builder(this).setTitle("Сохранить ответ").setView(input).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{String a=input.getText().toString().trim();if(a.isEmpty()||a.length()>AssistantMemory.MAX_MESSAGE)return;execute(()->{memory.addTurn(p,q,a);if(client.connected())loadLatest();});}).show();}
     private void noteDialog(String initial,String title){EditText input=new EditText(this);input.setText(initial);input.setMinLines(5);input.setHint("Вставь нужную переписку или решение проекта (до 32000 символов)");new AlertDialog.Builder(this).setTitle(title).setView(input).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{String note=input.getText().toString().trim();if(note.isEmpty()||note.length()>AssistantMemory.MAX_NOTE){setStatus("Недопустимый размер заметки");return;}execute(()->{memory.addNote(title.length()>200?title.substring(0,200):title,note);ui.post(()->{if(alive())setStatus("Заметка сохранена");});});}).show();}
     private void chooseImport(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/plain","application/json","text/json"}).addCategory(Intent.CATEGORY_OPENABLE);try{startActivityForResult(i,IMPORT);}catch(ActivityNotFoundException e){setStatus("Выбор файлов недоступен");}}
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=IMPORT||result!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();execute(()->{try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>4000000)throw new IOException("size");out.write(buf,0,n);}String note=new String(out.toByteArray(),StandardCharsets.UTF_8).trim();if(note.startsWith("[")||note.startsWith("{")){List<ChatExport.Entry> entries=ChatExport.parse(note);ui.post(()->{if(alive())pickChat(entries);});}else{if(note.length()>AssistantMemory.MAX_NOTE)throw new IOException("size");ui.post(()->{if(alive())noteDialog(note,"Импорт текстовой переписки");});}}});}
+    private void memoryBackupMenu(){
+        if(!connected||busy)return;
+        new AlertDialog.Builder(this).setTitle("Зашифрованная память").setItems(new String[]{"Сохранить переписку текущего профиля","Сохранить переписку и общие заметки","Восстановить архив"},(d,i)->{
+            boolean restore=i==2;int request=restore?MEMORY_RESTORE:i==1?MEMORY_EXPORT_SHARED:MEMORY_EXPORT;
+            Intent intent=new Intent(restore?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT).setType(restore?"*/*":"application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE);
+            if(!restore)intent.putExtra(Intent.EXTRA_TITLE,"ENAVERSE-MEMORY-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".enm");
+            try{startActivityForResult(intent,request);}catch(ActivityNotFoundException e){setStatus("Выбор файлов недоступен");}
+        }).setNegativeButton("Закрыть",null).show();
+    }
+    private EditText archivePassword(String hint){
+        EditText p=new EditText(this);p.setSingleLine(true);p.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);p.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);p.setSaveEnabled(false);p.setHint(hint);return p;
+    }
+    private void memoryPassword(Uri uri,int request){
+        if(!connected||busy||!restored){setStatus("Дождись входа и повтори выбор архива.");return;}
+        final String p=profile;boolean restore=request==MEMORY_RESTORE;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),dp(8));
+        EditText password=archivePassword("Пароль (12–256 символов)"),confirmation=archivePassword("Повтори пароль");form.addView(password);if(!restore)form.addView(confirmation);
+        CheckBox shared=new CheckBox(this);shared.setText("Разрешаю восстановление общих заметок проекта");if(restore)form.addView(shared);
+        String explanation=restore?"Только в пустую историю этого локального профиля. При включении общих заметок они тоже должны быть пустыми. После переустановки идентификатор профиля может измениться.":"Без пароля восстановление невозможно. "+(request==MEMORY_EXPORT_SHARED?"Включаются общие заметки, видимые всем локальным профилям. ":"Другие профили и общие заметки не включаются. ")+"Текст может содержать личные сведения; файл не отправляется модели.";
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(restore?"Восстановить память":"Сохранить память").setMessage(explanation).setView(form).setNegativeButton("Отмена",null).setPositiveButton(restore?"Восстановить":"Сохранить",null).create();
+        dialog.setOnDismissListener(d->{password.setText("");confirmation.setText("");});
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(busy||!alive()||!connected||!profile.equals(p)){dialog.dismiss();return;}
+            int n=password.length();if(n<12||n>256){password.setError("От 12 до 256 символов");return;}
+            if(!restore&&!android.text.TextUtils.equals(password.getText(),confirmation.getText())){confirmation.setError("Пароли не совпадают");return;}
+            char[] chars=new char[n];password.getText().getChars(0,n,chars,0);
+            boolean allowNotes=restore?shared.isChecked():request==MEMORY_EXPORT_SHARED;dialog.dismiss();
+            setStatus(restore?"Проверяю зашифрованный архив…":"Шифрую память…");
+            execute(()->{
+                try{
+                    if(!client.connected()||!p.equals(client.profile()))throw new SecurityException("Профиль изменился");
+                    MemoryBackup.Result r;
+                    if(restore){try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Файл недоступен");r=MemoryBackup.restoreFrom(memory.getWritableDatabase(),p,allowNotes,chars,in);}}
+                    else{
+                        File tmp=File.createTempFile("memory-",".enm",getCacheDir());
+                        try{
+                            try(OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){r=MemoryBackup.exportTo(memory.getReadableDatabase(),p,allowNotes,chars,out);}
+                            try(InputStream in=new FileInputStream(tmp);OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Файл недоступен");byte[] b=new byte[65536];int count;while((count=in.read(b))!=-1)out.write(b,0,count);out.flush();}
+                        }finally{tmp.delete();}
+                    }
+                    if(restore)loadLatest();
+                    final String done=(restore?"Восстановлено":"Сохранено")+": диалогов "+r.turns+", заметок "+r.notes;ui.post(()->{if(alive())setStatus(done);});
+                }catch(Exception e){String msg=e.getMessage();final String safe=e instanceof IOException&&msg!=null&&Arrays.asList("Неверный пароль или повреждённый архив","Архив превышает лимит 16 МиБ","Неизвестный формат архива памяти","Неполный архив памяти","История текущего профиля не пуста; перезапись запрещена","Общие заметки не пусты; перезапись запрещена","Требуется отдельное согласие на восстановление общих заметок","Файл недоступен").contains(msg)?msg:e instanceof SecurityException?"Профиль архива не совпадает с текущим локальным профилем":"Архив не обработан: "+e.getClass().getSimpleName();ui.post(()->{if(alive())setStatus(safe);});}
+                finally{Arrays.fill(chars,'\0');}
+            });
+        }));dialog.show();dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
+        if(request==MEMORY_EXPORT||request==MEMORY_EXPORT_SHARED||request==MEMORY_RESTORE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)memoryPassword(data.getData(),request);return;}
+        if(request!=IMPORT||result!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();execute(()->{try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>4000000)throw new IOException("size");out.write(buf,0,n);}String note=new String(out.toByteArray(),StandardCharsets.UTF_8).trim();if(note.startsWith("[")||note.startsWith("{")){List<ChatExport.Entry> entries=ChatExport.parse(note);ui.post(()->{if(alive())pickChat(entries);});}else{if(note.length()>AssistantMemory.MAX_NOTE)throw new IOException("size");ui.post(()->{if(alive())noteDialog(note,"Импорт текстовой переписки");});}}});}
     private void pickChat(List<ChatExport.Entry> entries){if(entries.isEmpty()){setStatus("Поддерживаемых переписок не найдено. Вставь выбранный текст вручную.");return;}String[] labels=new String[entries.size()];for(int i=0;i<labels.length;i++)labels[i]=entries.get(i).toString();new AlertDialog.Builder(this).setTitle("Выбрать переписку (до 200)").setItems(labels,(d,i)->{ChatExport.Entry e=entries.get(i);noteDialog(e.text,"Импорт: "+e.title+(e.excerpt?" · выдержка":""));}).setNegativeButton("Отмена",null).show();}
     private void clearDialog(){String p=profile;new AlertDialog.Builder(this).setTitle("Удалить локальную память ассистента?").setMessage("Удалятся заметки проекта и история текущего профиля. Рыночные данные и чаты в ChatGPT останутся без изменений.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->execute(()->{memory.clearNotes();memory.clearHistory(p);if(client.connected())loadLatest();ui.post(()->{if(alive())setStatus("Локальная память очищена");});})).show();}
 }

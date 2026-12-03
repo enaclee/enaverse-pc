@@ -5,7 +5,7 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | ID | Priority | Layer | Requirement | State |
 |---|---|---|---|---|
 | D01 | P0 | L02 | Bar provenance / actual availability | DEVICE_VERIFIED (run 65 offline) — full feature integration pending |
-| D02 | P0 | L02 | Outcome resolution timestamps | CODE_READY — separate observed outcome records; CI pending |
+| D02 | P0 | L02 | Outcome resolution timestamps | DEVICE_VERIFIED (run 67 offline) — feature-level proof remains pending |
 | D03 | P0 | L02 | Uniform publication invariant | DEVICE_VERIFIED (run 66 offline) — full feature lineage pending |
 | D04 | P0 | L01 | Freshness incident needs real trace | IN_PROGRESS — per-topic instrumentation candidate; historical incident still needs real trace |
 | D05 | P0 | L01 | Per-field derivative freshness | DEVICE_VERIFIED (offline build/run 60) — live coverage remains unverified |
@@ -29,7 +29,7 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | I02 | P1 | L11 | Task deadlines/cancellation | NOT_STARTED |
 | I03 | P1 | L11 | Android lifecycle and ARM evidence | NOT_STARTED |
 | I04 | P1 | L04/L11 | Per-result timestamps/revision | NOT_STARTED |
-| I05 | P1 | L02 | Separate memory/evidence backup | IN_PROGRESS — evidence archive candidate; private memory pending |
+| I05 | P1 | L02 | Separate memory/evidence backup | IN_PROGRESS — evidence CI and encrypted scoped memory candidate |
 | I06 | P1 | L15 | Real-device/live proof | NOT_STARTED |
 | A01 | P1 | L13 | Bounded source search/continuation | NOT_STARTED |
 | A02 | P1 | L13 | Actual tool protocol compatibility | NOT_STARTED |

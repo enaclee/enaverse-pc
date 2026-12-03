@@ -90,6 +90,8 @@ jobs:
           key: enaverse-android-v7-debug-key-v1
       - name: Check architecture and source inventory
         run: python3 android/tools/audit.py
+      - name: Check instrumentation result validator
+        run: python3 android/tools/check_instrumentation.py --self-test
       - name: Test and build APK
         working-directory: android
         env:
@@ -144,6 +146,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Stage exact APK pair for device tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/enaverse-device-apks"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/enaverse-device-apks/app-debug.apk"
+          cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/enaverse-device-apks/app-debug-androidTest.apk"
+          cd "$RUNNER_TEMP/enaverse-device-apks"
+          sha256sum app-debug.apk app-debug-androidTest.apk > SHA256SUMS
+      - name: Upload exact device-test APK pair
+        uses: actions/upload-artifact@v4
+        with:
+          name: enaverse-device-test-apks
+          path: ${{ runner.temp }}/enaverse-device-apks/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Stage verified signed APK
         if: steps.signing.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
@@ -188,23 +207,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Install pinned NDK and CMake
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          MANAGER="$(find "$SDK/cmdline-tools" -type f -path "*/bin/sdkmanager" | sort -V | tail -n 1)"
-          test -x "$MANAGER"
-          if [[ ! -f "$SDK/ndk/28.2.13676358/source.properties" || ! -x "$SDK/cmake/3.22.1/bin/cmake" ]]; then
-            "$MANAGER" --sdk_root="$SDK" "ndk;28.2.13676358" "cmake;3.22.1"
-          fi
+          name: enaverse-device-test-apks
+          path: device-apks
+      - name: Verify identical build artifacts
+        run: cd device-apks && sha256sum -c SHA256SUMS
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -216,7 +224,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: gradle -p android --no-daemon :app:connectedDebugAndroidTest
+          script: bash android/tools/run_device_tests.sh device-apks android/app/build/reports/androidTests
       - uses: actions/upload-artifact@v4
         if: always()
         with:

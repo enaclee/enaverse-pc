@@ -1,0 +1,43 @@
+# Audit issue tracker — audited baseline 45151aac99a76c56fc44e2788592510cdec88d21
+
+All 37 findings carried forward; not all are reproduced defects. Full audit and master plan remain the specification. No issue marked resolved on code alone.
+
+| ID | Priority | Layer | Requirement | State |
+|---|---|---|---|---|
+| D01 | P0 | L02 | Bar provenance / actual availability | NOT_STARTED |
+| D02 | P0 | L02 | Outcome resolution timestamps | NOT_STARTED |
+| D03 | P0 | L02 | Uniform publication invariant | NOT_STARTED |
+| D04 | P0 | L01 | Freshness incident needs real trace | BLOCKED for historical incident attribution; instrument diagnostics planned |
+| D05 | P0 | L01 | Per-field derivative freshness | NOT_STARTED |
+| D06 | P0 | L01 | Separate publish/matching timestamps, sequence | NOT_STARTED |
+| D07 | P1 | L02 | Conflicting duplicate candles | NOT_STARTED |
+| D08 | P1 | L01 | Instrument registry/status | NOT_STARTED |
+| D09 | P1 | L03 | History coverage | NOT_STARTED |
+| D10 | P1 | L03/L04 | Microstructure capacity/coverage | NOT_STARTED |
+| D11 | P1 | L03 | Event capture/replay | NOT_STARTED |
+| M01 | P0 | L06/L07 | Per-horizon validation | NOT_STARTED |
+| M02 | P0 | L03/L06 | Frozen OOS/experiment registry | NOT_STARTED |
+| M03 | P1 | L06/L07 | KNN fair comparison and OOD | NOT_STARTED |
+| M04 | P1 | L05 | Regime discovery | NOT_STARTED |
+| M05 | P1 | L06/L09 | Multiple hypothesis control | NOT_STARTED |
+| M06 | P1 | L09/L10 | Executable retest and drift | NOT_STARTED |
+| M07 | P1 | L06/L10 | Versioned model journal | NOT_STARTED |
+| M08 | P1 | L08 | Probability calibration | NOT_STARTED |
+| M09 | P1 | L04/L07 | Incremental feature lift | NOT_STARTED |
+| M10 | P1 | L06/L08 | Decision latency and anchor | NOT_STARTED |
+| I01 | P1 | L11 | Ingestion/writer contention | NOT_STARTED |
+| I02 | P1 | L11 | Task deadlines/cancellation | NOT_STARTED |
+| I03 | P1 | L11 | Android lifecycle and ARM evidence | NOT_STARTED |
+| I04 | P1 | L04/L11 | Per-result timestamps/revision | NOT_STARTED |
+| I05 | P1 | L02 | Separate memory/evidence backup | NOT_STARTED |
+| I06 | P1 | L15 | Real-device/live proof | NOT_STARTED |
+| A01 | P1 | L13 | Bounded source search/continuation | NOT_STARTED |
+| A02 | P1 | L13 | Actual tool protocol compatibility | NOT_STARTED |
+| A03 | P1 | L13 | Multi-chat and retrieval | NOT_STARTED |
+| A04 | P1 | L02/L13 | Inactive-market archives | NOT_STARTED |
+| A05 | P1 | L13 | Context privacy and budget | NOT_STARTED |
+| A06 | P1 | L00/L13 | Installed SHA vs candidate; reviewable patches | IN_PROGRESS — installed identity wired, CI pending; source selection still later |
+| U01 | P1 | L12 | Five workspaces | NOT_STARTED |
+| U02 | P1 | L12 | Evidence UX and accessibility | NOT_STARTED |
+| P01 | P2 | L00/L14 | PC/Android scope | IN_PROGRESS — scope documented, PC workflow later |
+| P02 | P2 | L14 | Portable research runner/model package | NOT_STARTED |

@@ -1,0 +1,13 @@
+package com.enaclee.enaverse.core;
+import com.enaclee.enaverse.BuildConfig;
+/** Actual installed artifact identity. No claim of a registered model artifact before L04/L06. */
+public final class BuildIdentity {
+    private BuildIdentity(){}
+    public static String report(){
+        return "ENAVERSE "+BuildConfig.VERSION_NAME+" ("+BuildConfig.VERSION_CODE+") · "+BuildConfig.BUILD_TYPE
+            +"\nИсходный коммит: "+BuildConfig.SOURCE_SHA
+            +"\nСхемы: рынок v4 · память ассистента v1 · доказательства v1 · snapshot v1"
+            +"\nМодели: legacy Forecast (unversioned), cscalp-knn-v1-own/peer, flow-v1"
+            +"\nВерсионного реестра признаков и артефактов моделей пока нет.";
+    }
+}

@@ -15,3 +15,6 @@ ZIP: ручной SHA-256 больше не нужен; хеш вычисляе�
 
 ## Прямой контекст Codex
 Снимок диагностики, ограниченный набор исходников (приоритет по имени файла в запросе) и последние сообщения ENAVERSE передаются непосредственно в текст запроса с согласия пользователя. Файлы, не вместившиеся в лимит, перечисляются отдельно. PowerShell для чтения не нужен, read-only sandbox сохранён. История ENAVERSE хранится в assistant-history.json в локальных данных, очищается кнопкой. История ChatGPT не импортируется. Не вводите секреты в чат или исходники. Проверка тестами использует имитацию ответа Codex, реальный запрос проверяется пользователем.
+
+## Android development scope
+The current Android research branch is separate from the PC demo described above. See [Android README](android/README.md), [roadmap](android/docs/ROADMAP.md), [state](android/docs/PROJECT_STATE.md) and [audit tracker](android/docs/AUDIT_FINDINGS.md). Legacy paper trading files are preserved for old PC compatibility, not imported into Android. No production release from development branch.

@@ -7,7 +7,7 @@ public final class AssistantContext {
     private static Object number(double d){return Double.isFinite(d)?d:JSONObject.NULL;}
     private static JSONArray numbers(double[] a)throws JSONException{JSONArray out=new JSONArray();if(a!=null)for(double x:a)out.put(number(x));return out;}
     public static String capture(Engine e,String id,long now)throws JSONException{
-        JSONObject out=new JSONObject().put("schema",1).put("captured_at_ms",now).put("market",id).put("scope","public analytical snapshot; missing numeric values are null");
+        JSONObject out=new JSONObject().put("schema",1).put("installed_build",BuildIdentity.report()).put("captured_at_ms",now).put("market",id).put("scope","public analytical snapshot; missing numeric values are null");
         if(e==null)return out.put("engine","STOPPED").toString(2);
         // Engine monitor ensures consistent snapshot; no network or disk operation is initiated here.
         final Engine.View v;final ResearchGraph graph;

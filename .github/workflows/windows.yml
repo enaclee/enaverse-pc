@@ -26,6 +26,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Pin artifact identity and preserve audited files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTUAL="$(git rev-parse HEAD)"
+          test "$ACTUAL" = "$GITHUB_SHA"
+          echo "ENA_SOURCE_SHA=$ACTUAL" >> "$GITHUB_ENV"
+          python3 android/tools/check_baseline.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -1,0 +1,561 @@
+{
+  "commit": "45151aac99a76c56fc44e2788592510cdec88d21",
+  "run": 58,
+  "files": [
+    {
+      "path": ".github/workflows/windows.yml",
+      "sha": "a3862e825da3101be077e1549728e20acaff7abf",
+      "mode": "100644"
+    },
+    {
+      "path": "AGENTS.md",
+      "sha": "89717450f6c6a72c576574dcd9fdb1ddb068fbd5",
+      "mode": "100644"
+    },
+    {
+      "path": "PROJECT_MEMORY.md",
+      "sha": "85e6748b466bf1b3a6876b113e16c98ead44cd2f",
+      "mode": "100644"
+    },
+    {
+      "path": "README.md",
+      "sha": "9866edd0ed53b14d344188992515955888de05e7",
+      "mode": "100644"
+    },
+    {
+      "path": "ai_provider.py",
+      "sha": "351063f9bfb0c3e177e3934a4585342880aedb88",
+      "mode": "100644"
+    },
+    {
+      "path": "analytics_app.py",
+      "sha": "fc400312809435a7a465f60b7dbb322c77075bf5",
+      "mode": "100644"
+    },
+    {
+      "path": "android/PROJECT_MEMORY.md",
+      "sha": "bd0ac1e0a747ac78bf510d39d7d4c019f0de6872",
+      "mode": "100644"
+    },
+    {
+      "path": "android/README.md",
+      "sha": "9da441de0f9a22beb11441ad35be8472a3b09a5e",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/build.gradle",
+      "sha": "f41b4fd3e266c4b5b7fc0f770ad96d7d1b6f8249",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantLayoutDeviceTest.java",
+      "sha": "1ac56b6cf4cd14e2200aebd95ff5a009f2e420fb",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantMemoryDeviceTest.java",
+      "sha": "98c65d82d7d9a9b78110c3fff7c6d1d3df71f4b4",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantRuntimeDeviceTest.java",
+      "sha": "fea82afc0bb4a0ff10b6cf08dc1b993a074a9a92",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/NativeDeviceTest.java",
+      "sha": "64c3124e832f30549d5934cca583ef94df0d32cc",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ResearchLedgerDeviceTest.java",
+      "sha": "4ff12af93f6d978bbf3e7af16286f397a3f6202c",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/StoreDeviceTest.java",
+      "sha": "edd02786308aaa9e48846c8bce4571b235cf3fdf",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/AndroidManifest.xml",
+      "sha": "0be23aec77227e2ad26da77368f91420774d7ed8",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/cpp/CMakeLists.txt",
+      "sha": "c282ea3762674782736b23b9b3a4703d3e3e198c",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/cpp/native_knn.cpp",
+      "sha": "84dfbc832da20e852c7af95a1700d0f6be9b3582",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/AnalysisService.java",
+      "sha": "e9ac0ebad43f41a3bc289de87c03527ab06ae99e",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/AssistantActivity.java",
+      "sha": "50ad8cb35654ff823d7d7fdfbd3f6ff13333dcd0",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/MainActivity.java",
+      "sha": "7ee9869f3754baa8080cb0f7edf02f6a4918b698",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/AgentCoordinator.java",
+      "sha": "210f46ddee7b21e079999b3cd81d6f2da8c2129c",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/AssistantContext.java",
+      "sha": "eb027f9ffa3be2ba700ee7a8601674a7333687e4",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/AssistantEvents.java",
+      "sha": "d00a463a2753cfbcfe2863aab78f7cc95690d66e",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/AssistantLoop.java",
+      "sha": "c29850c981b0b4d485e292c631f2c99740faf049",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/AssistantMarkdown.java",
+      "sha": "0ccc492d5a3f68fe755e46a91e297a61be96456f",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/AssistantPrompt.java",
+      "sha": "7b1267ca95a24364ccbae3c83638304d0c7a1c32",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/AssistantRuntime.java",
+      "sha": "d6bb6b58a8759d2b90ebe5114efd0a8f5fdf7b92",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Book.java",
+      "sha": "4f1b944b3b4973a34460509f7de6aee4befb391a",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ChartSeries.java",
+      "sha": "794ec779b5f7245046c69f0441a650bfdd9fa4c2",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ChatExport.java",
+      "sha": "f52c7578c1ea5a0dd2004bd0009ce91f2af28650",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/CrossMarket.java",
+      "sha": "27d762fd22cbcb27d649b9b0658184ef0fbfba30",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/DataQuality.java",
+      "sha": "d7999716b18fbfec8a883c6dcf61c956428006e4",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/DeviceBudget.java",
+      "sha": "ad13125b1401846c823102250bf73296eef28fa0",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Engine.java",
+      "sha": "551b3aad0e82d6e22957ea6a9d75a6149a5a226b",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FeatureCache.java",
+      "sha": "b798f840e8f264e9846f3dccf5c8b9bcbf060e91",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FlowResearch.java",
+      "sha": "0cd73fb14b6e381457995f4f053e8747247c4a4f",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Forecast.java",
+      "sha": "c74762b01bf34326a873cc967fd708563e501910",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/LeadLagStudy.java",
+      "sha": "cabec18922d0858e797703502005dd49e6999fd7",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/LevelStudy.java",
+      "sha": "d1cc7748632a17a91e75c28ee4e106d168c5b043",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Liquidations.java",
+      "sha": "8f56e7f93db91b5b48edeb7685aa36d037d118fc",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Market.java",
+      "sha": "be85e544b06b283bf8da98ddfada827fbdf8f0f5",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/MarketContext.java",
+      "sha": "f19dfdb1da5e51f5aa3ca9bca5919101c1acd72a",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/NativeKnn.java",
+      "sha": "1fbd0254dd79bbbf88169a8dee83a46c02db17ce",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/OrderFlow.java",
+      "sha": "1baa38cbd7f75c0c277b3b7696d0878f857fc573",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/PriceActivity.java",
+      "sha": "b0e55fc7255153868a530e06d4ec7a13d813621d",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ReasoningSettings.java",
+      "sha": "efb9bce7e7576a8bc49f6a946ac8dd5e75218d62",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ResearchEvidence.java",
+      "sha": "838e87452e25bed6a2ddbbb4a1a7b516e28fe35e",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ResearchExperience.java",
+      "sha": "957642a70bcf014386170c61dfd2195700ecb7f4",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ResearchGraph.java",
+      "sha": "daf55e7ee1ef73a4d0a7594e4adcc204a09f91e6",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ScalpStructure.java",
+      "sha": "01898808d54f40441784d83ba3b56a7aea58dcc2",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ScalpStudy.java",
+      "sha": "aca8668da62f40665d02cd7111441a164690f12b",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/SourcePatch.java",
+      "sha": "bd16479253321dbd8b70b51373a1b21b7138aefe",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/StageMonitor.java",
+      "sha": "d8ec8d76d6d9bad618672d22811b72cc7439f0c3",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Structure.java",
+      "sha": "64d0c3ce045002b02a4e39e262fdc86834d03539",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/VolumeProfile.java",
+      "sha": "024bdb7d12c155e1f6669eaccf82082cb7c11b52",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/AppUpdater.java",
+      "sha": "41a19203968e527c4719f7518e35c16272df528a",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/AssistantGitHub.java",
+      "sha": "6107db91bfc749ed19e77787f65ce0b7156259c9",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/AssistantMemory.java",
+      "sha": "520bae009d6724545efbb7049e3f12f4041b13ec",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/AssistantOAuthProtocol.java",
+      "sha": "fe827154040088bb645b837b7e841050ad71cffc",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/AssistantOpenAI.java",
+      "sha": "e08330591695d095a43b7cecdbc534e5eb611616",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/AssistantVault.java",
+      "sha": "192f37923a7bbba2e8a3bbf64259b4526b9e683e",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/BybitFeed.java",
+      "sha": "abb508eb56fbd513c201c495b9d8b0971f365a4b",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ResearchBackup.java",
+      "sha": "63488df3e5629747b1a06cf680f08a3ee81ffdd0",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ResearchLedger.java",
+      "sha": "3478e332b449201bb3e4ef6fd3da876187b60943",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/Store.java",
+      "sha": "d299fbb7472ac0cc8e23660cdaab8eca283a74a4",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/ui/MarketChart.java",
+      "sha": "f4c7fa7b94d1bc83bb1c8200bd02d5a1ebedd2e1",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/res/xml/update_paths.xml",
+      "sha": "06c0cab285ebc915f8d6d97098469bf33006473d",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/AgentHealthTest.java",
+      "sha": "87fccdcd32294d6430390522e3d6e04464d5d6f8",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/AssistantLoopTest.java",
+      "sha": "d334f07c7e9e891e50ed2c9dce27fc206480dd08",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/AssistantOAuthTest.java",
+      "sha": "26300dab85c19594cf29623c5ca14b79636b9d36",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/AssistantPromptTest.java",
+      "sha": "2aa9442c31d229360367f7c0da649e9400fff884",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ChatExportTest.java",
+      "sha": "86206a6e48f0812cd2dc4f0b8d0240187c545878",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/CoreTest.java",
+      "sha": "2602e0725e5955e77f018af0d50a16e14e8a4042",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/CrossCacheTest.java",
+      "sha": "99893136e488395bd47b7fecf2efd198721c0c6f",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/DeviceBudgetTest.java",
+      "sha": "964cbd4e153540fc1984746b275f6cf3d3b7a080",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ExperienceTest.java",
+      "sha": "06d4c095f73cd11cf3da35d5680e8a9da9ba3f69",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/HypothesisTest.java",
+      "sha": "07991c679cc957ec147fd68a9e85ef4e7816fcbe",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/NativeAgentsTest.java",
+      "sha": "ca48311cb01bfd3f497cbd6b3bb2110269a578b3",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ReasoningSettingsTest.java",
+      "sha": "9ef47e6fdb8f85645fca530299ded37c418af706",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ScalpTest.java",
+      "sha": "c7c25ee4ccd5b87daf4b54a4bd12662299ba5879",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/SourcePatchTest.java",
+      "sha": "0bfa751d7f4b7da5d771580fc013831a841cc844",
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/UpdateSelectionTest.java",
+      "sha": "d2f77e6dd581aaf170beea703c855af4e75aee03",
+      "mode": "100644"
+    },
+    {
+      "path": "android/build.gradle",
+      "sha": "e5ce0d95c7f5f20385cd3f1bbfe77db777662d94",
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ARCHITECTURE.md",
+      "sha": "8926d501f5720165bbcb5f592cc5ff782c620d16",
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ASSISTANT.md",
+      "sha": "a769527b643e4c88a9d46e2cbf82831634ac0ba3",
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/AUDIT.md",
+      "sha": "89c6642f6a88c786e5601432408661e915e6b841",
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/NATIVE_AGENTS.md",
+      "sha": "48022f985b24db9c53a85e02d6298c24bd0e6571",
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/RESEARCH_ALPHA06.md",
+      "sha": "719d7a6258bd2c42bb86542a750b8c454c1ee490",
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/SIGNING.md",
+      "sha": "81a12fc1a39727f62cd0b0a739339756ef7ae7b2",
+      "mode": "100644"
+    },
+    {
+      "path": "android/gradle.properties",
+      "sha": "3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae",
+      "mode": "100644"
+    },
+    {
+      "path": "android/settings.gradle",
+      "sha": "978d56f1f6bfaf4d5586852393dc29a84f80147d",
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/audit.py",
+      "sha": "0e2e88f2f9a812f78ddec1638a4a1d93f7dc3ec4",
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/check_instrumentation.py",
+      "sha": "0bbf3e4c432f72c45542115bd171e0f6206d71e5",
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/check_native_apk.py",
+      "sha": "be69be78035c6f9c5d216d1d9710a37a181c0c46",
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/configure-signing.sh",
+      "sha": "91dd784c4c5abfd69ee4231141dfc009f84bad3c",
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/gradle_ci.sh",
+      "sha": "1b3e17fe9c6c55a950814ceda55d5ac0cb2d4d55",
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/run_device_tests.sh",
+      "sha": "89e002993dc733f6d746f4373dd801d5198a94da",
+      "mode": "100644"
+    },
+    {
+      "path": "app.py",
+      "sha": "bfd4c63be9843c688abf4794cb7f8f94c5da7f45",
+      "mode": "100644"
+    },
+    {
+      "path": "codex_bridge.py",
+      "sha": "16cb6c8157db003de86bca08845162880f816d41",
+      "mode": "100644"
+    },
+    {
+      "path": "codex_context.py",
+      "sha": "36f4a18e8c626e2526cf82760f8881b0a4ed637e",
+      "mode": "100644"
+    },
+    {
+      "path": "core_host.py",
+      "sha": "c1422a600e8fc69bc4be5275613070ba8fc34965",
+      "mode": "100644"
+    },
+    {
+      "path": "paper.py",
+      "sha": "f0d812a82814605c94c224f2be6e4093d703df4f",
+      "mode": "100644"
+    },
+    {
+      "path": "start.cmd",
+      "sha": "c1e2bbd0f054a747b8ff437dd73be03006219d75",
+      "mode": "100644"
+    },
+    {
+      "path": "tests/test_app.py",
+      "sha": "ad84cb49bdcdffe0a31f18545cca692baec3a6bc",
+      "mode": "100644"
+    },
+    {
+      "path": "tests/test_codex_context.py",
+      "sha": "7cf0b96c4b2647b9988af9ac8cd177c3e30887fb",
+      "mode": "100644"
+    },
+    {
+      "path": "tests/test_packaged.py",
+      "sha": "2c946baa1cbaa7ab49704d9f03d81ad24339b6bd",
+      "mode": "100644"
+    },
+    {
+      "path": "tests/test_v2.py",
+      "sha": "ffda78ae8e915272f9a24810ef62316c947b744a",
+      "mode": "100644"
+    },
+    {
+      "path": "web/app.js",
+      "sha": "05ed6160d067f3ea33740b94acf050feca27027e",
+      "mode": "100644"
+    },
+    {
+      "path": "web/index.html",
+      "sha": "e3a4029cee909201029cd5e62a44478bed36945d",
+      "mode": "100644"
+    },
+    {
+      "path": "web/style.css",
+      "sha": "4517f7bf398cff9165fdd519a9f44cf5228c6bb5",
+      "mode": "100644"
+    }
+  ]
+}

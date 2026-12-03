@@ -11,5 +11,7 @@ grep -Fxq Success "$reports/install-app.log"
 adb install -t "$apks/app-debug-androidTest.apk" | tee "$reports/install-test.log"
 grep -Fxq Success "$reports/install-test.log"
 # am instrument may exit zero on a JUnit failure; validate every result and final status.
-adb shell am instrument -w -r com.enaclee.enaverse.test/androidx.test.runner.AndroidJUnitRunner | tee "$reports/instrumentation.log"
+expected_sha="${GITHUB_SHA:?Expected checked-out commit is required}"
+[[ "$expected_sha" =~ ^[0-9a-f]{40}$ ]]
+adb shell am instrument -w -r -e expected_sha "$expected_sha" com.enaclee.enaverse.test/androidx.test.runner.AndroidJUnitRunner | tee "$reports/instrumentation.log"
 python3 android/tools/check_instrumentation.py "$reports/instrumentation.log" --json "$reports/summary.json"

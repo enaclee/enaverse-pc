@@ -1,0 +1,21 @@
+# Master plan — layer tracker
+Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c56fc44e2788592510cdec88d21. Stable android-v7 and PC branches unchanged. Existing Android/PC implementations are distinct; legacy PC paper execution is not imported.
+| Layer | Scope | State |
+|---|---|---|
+| L00 | Baseline / provenance | CODE_READY — candidate CI pending |
+| L01 | Feed reliability | NOT_STARTED |
+| L02 | Data lineage / storage | NOT_STARTED |
+| L03 | Capture / replay | NOT_STARTED |
+| L04 | Shared features | NOT_STARTED |
+| L05 | Regime detection | NOT_STARTED |
+| L06 | Independent validation | NOT_STARTED |
+| L07 | Model library | NOT_STARTED |
+| L08 | Calibration | NOT_STARTED |
+| L09 | Hypotheses | NOT_STARTED |
+| L10 | Adaptive lifecycle | NOT_STARTED |
+| L11 | Agents / performance | NOT_STARTED |
+| L12 | Product workspaces | NOT_STARTED |
+| L13 | Assistant | NOT_STARTED |
+| L14 | PC research / sources | NOT_STARTED |
+| L15 | Release / evidence | NOT_STARTED |
+Gates: preserve old data; no dependent live model on unresolved P0; no trade execution; no fabricated data. CI is not evidence of market skill. Each phase requires negative tests, actual callers, reproducible artifact and state update.

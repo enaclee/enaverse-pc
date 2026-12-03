@@ -1,0 +1,12 @@
+# Test matrix
+Baseline run 58: unit/lint/native checks pass; 15/15 device tests confirmed, exact app/test artifact pair; no signed release. Test APK not production signer.
+| Scope | Path / caller | Positive / negative evidence | State |
+|---|---|---|---|
+| Baseline preservation | tools/check_baseline.py / CI | full git tree, missing-path rejection and changed-path detection | CODE_READY |
+| Installed identity | BuildIdentity / MainActivity, Engine, AssistantContext | BuildIdentityDeviceTest requires expected SHA and debug variant | CODE_READY |
+| Native/feature parity | NativeAgentsTest, CrossCacheTest, NativeDeviceTest | ties, nonfinite, feature parity and native vs reference | baseline verified |
+| Storage | StoreDeviceTest / Store, ResearchBackup | v1–v4 migrations per existing fixtures, corrupt/empty/nonempty backup, journal invariants | baseline verified; new lineage absent |
+| Assistant | AssistantLoopTest, AssistantMemoryDeviceTest, AssistantRuntimeDeviceTest | duplicate calls, incomplete streams, profile scope, pagination | baseline verified; real authenticated tool roundtrip unverified |
+| Forecast | CoreTest, ScalpTest, ExperienceTest, HypothesisTest | synthetic fixtures and historical method guards | technical baseline only |
+| Live feeds | Book / BybitFeed | extend stale/clock/ACK/reconnect/status fixtures in L01 | pending live trace |
+Commands: python3 android/tools/audit.py; python3 android/tools/check_baseline.py; python3 android/tools/check_instrumentation.py --self-test; cd android && bash tools/gradle_ci.sh :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug. Emulator runs exact hashed APK pair. Full Android CI is authoritative; local javac fixtures cannot substitute.

@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 REQUIRED = {
+    "BuildIdentityDeviceTest": {"installedArtifactMatchesRequestedCommit"},
     "AssistantMemoryDeviceTest": {"unicodeRecall", "historyPersistsAndProfilesSeparate", "chatPaginationKeepsAccountAndOrder"},
     "AssistantLayoutDeviceTest": {"loginDisappearsAndTranscriptFillsSpace"},
     "AssistantRuntimeDeviceTest": {"toolsRespectScopeAndFormatMarkdown", "databaseCursorPreservesEveryForecastHorizon"},

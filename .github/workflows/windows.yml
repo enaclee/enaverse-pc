@@ -96,6 +96,10 @@ jobs:
           ENA_STORE_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
           ENA_KEY_PASSWORD: ${{ secrets.ENA_STORE_PASSWORD }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Check native APK ABI and alignment
+        run: |
+          python3 android/tools/check_native_apk.py android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 android/app/build/outputs/apk/debug/app-debug.apk
       - name: Build non-debuggable signed release
         if: steps.signing.outputs.signed == 'true'
         working-directory: android

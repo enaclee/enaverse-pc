@@ -10,7 +10,7 @@ import org.json.*;
  * This is observed-input reconstruction, not original Engine application parity. */
 public final class EventReplay {
     private EventReplay(){}
-    public static final String VERSION="enc1-prefix-v1";
+    public static final String VERSION="enc1-prefix-v2";
     public static final class Result {
         public final String market,archiveSha256,inputSha256;
         public final long sequence,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames;
@@ -18,11 +18,15 @@ public final class EventReplay {
         public final Market.Quote l1,l50,quote;
         public final DerivativeState.Snapshot derivatives;
         public final double buyNotional,sellNotional,blockNotional;
+        public final NavigableMap<Long,Market.Bar> closedBars;
+        public final long candleConflicts;
+        public final Liquidations.Result liquidations;
         Result(State s,String hash){
             market=s.market;archiveSha256=hash;inputSha256=s.inputHash();sequence=s.cutoff;utc=s.utc;elapsed=s.elapsed;generation=s.generation;
             frames=s.frames;applied=s.applied;ignored=s.ignored;rejected=s.rejected;gaps=s.gaps;resets=s.resets;tradeRows=s.tradeRows;unsupportedFrames=s.unsupportedFrames;
             l1=fresh(s.q1,utc,elapsed);l50=fresh(s.q50,utc,elapsed);quote=Market.Quote.prefer(l50,l1,utc,elapsed);
             derivatives=s.derivatives.snapshot(utc);
+            closedBars=Collections.unmodifiableNavigableMap(new TreeMap<>(s.bars));candleConflicts=s.candleConflicts;liquidations=s.liq.result(utc);
             double b=0,a=0,block=0;
             // Deliberately partial observed current segment, bounded by OrderFlow's own retention.
             for(OrderFlow.Candle c:s.flow.snapshot(utc)){b+=c.buy;a+=c.sell;block+=c.block;}
@@ -39,13 +43,20 @@ public final class EventReplay {
                 .append("\nСделок принято с начала префикса: ").append(tradeRows)
                 .append("\nЧастичный наблюдаемый поток текущего сегмента (price × size): buy ").append(buyNotional).append(" / sell ").append(sellNotional).append(" / block ").append(blockNotional);
             for(DerivativeState.Field f:DerivativeState.Field.values()){DerivativeState.Observation o=derivatives.get(f);s.append("\n").append(f).append(": ").append(o.quality).append(o.quality==DerivativeState.Quality.FRESH?" "+o.value:"");}
-            return s.append("\nТолько сохранённые события до выбранной записи. Не доказана полнота биржевого потока, исходное применение ядром или единицы контракта. M1 и ликвидации в этом режиме не реконструируются.\nSHA-256 архива: ").append(archiveSha256).append("\nSHA-256 входного префикса: ").append(inputSha256).toString();
+            s.append("\nЗакрытых M1 текущего сегмента: ").append(closedBars.size()).append(" · конфликтов: ").append(candleConflicts);
+            if(liquidations!=null)s.append("\nЛиквидации, частичный наблюдаемый поток (price × size): ").append(liquidations.count).append(" · Buy ").append(liquidations.longs).append(" / Sell ").append(liquidations.shorts);
+            else s.append("\nЛиквидации: нет наблюдений");
+            return s.append("\nТолько сохранённые события до выбранной записи. Не доказана полнота биржевого потока, исходное применение ядром или единицы контракта. Ликвидации не имеют гарантированного уникального ID; возможны дубликаты.\nSHA-256 архива: ").append(archiveSha256).append("\nSHA-256 входного префикса: ").append(inputSha256).toString();
         }
     }
     private static final class State implements EventCaptureReader.Observer {
         final long cutoff;String market,symbol;long previous,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames;int generation=-1;boolean found;
         final TopBook top=new TopBook();final Book book=new Book();final OrderFlow flow=new OrderFlow();final DerivativeState derivatives=new DerivativeState();
         Market.Quote q1,q50;
+        final Liquidations liq=new Liquidations();
+        final NavigableMap<Long,Market.Bar> bars=new TreeMap<>();
+        final Set<Long> conflicts=new HashSet<>();
+        long candleConflicts;
         final MessageDigest input;
         final DataOutputStream fingerprint;
         State(long cutoff){
@@ -59,7 +70,7 @@ public final class EventReplay {
             fingerprint.writeUTF(VERSION);fingerprint.writeUTF(m);fingerprint.writeLong(cutoff);
         }
         String inputHash(){StringBuilder s=new StringBuilder();for(byte b:input.digest())s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
-        void reset(long now){top.reset();book.reset();flow.reset(now);derivatives.reset();q1=q50=null;resets++;}
+        void reset(long now){top.reset();book.reset();flow.reset(now);derivatives.reset();liq.reset();bars.clear();conflicts.clear();q1=q50=null;resets++;}
         void resetBook(boolean one){if(one){top.resetForRepair();q1=null;}else{book.resetForRepair();q50=null;}}
         @Override public void record(long seq,long received,long monotonic,int g,String kind,String raw)throws IOException{
             if(seq>cutoff)return;
@@ -108,8 +119,32 @@ public final class EventReplay {
                         if(derivatives.accept("snapshot".equals(type),published,received,j.optLong("cs",0),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest")))applied++;else ignored++;
                         break;
                     }
-                    // Explicitly unsupported in this phase, not silently simulated.
-                    case M1:case LIQUIDATIONS:unsupportedFrames++;break;
+                    case M1:{
+                        long published=j.getLong("ts");if(published<=0||published>received)throw new JSONException("Invalid candle publication");
+                        JSONArray rows=j.getJSONArray("data");
+                        for(int i=0;i<rows.length();i++)try{
+                            JSONObject x=rows.getJSONObject(i);if(!x.getBoolean("confirm")){ignored++;continue;}
+                            Market.Bar b=new Market.Bar(x.getLong("start"),num(x,"open"),num(x,"high"),num(x,"low"),num(x,"close"),num(x,"volume"));
+                            if(b.t>received-Market.MIN||b.t>published-Market.MIN){rejected++;continue;}
+                            if(conflicts.contains(b.t)){ignored++;continue;}
+                            Market.Bar old=bars.get(b.t);
+                            if(old!=null){
+                                if(old.o==b.o&&old.h==b.h&&old.l==b.l&&old.c==b.c&&old.v==b.v){ignored++;continue;}
+                                bars.remove(b.t);conflicts.add(b.t);candleConflicts++;rejected++;
+                                if(conflicts.size()>20160){reset(received);}
+                            }else{bars.put(b.t,b);applied++;while(bars.size()>20160)bars.pollFirstEntry();}
+                        }catch(JSONException|IllegalArgumentException ex){rejected++;}
+                        break;
+                    }
+                    case LIQUIDATIONS:{
+                        JSONArray rows=j.getJSONArray("data");
+                        for(int i=0;i<rows.length();i++)try{
+                            JSONObject x=rows.getJSONObject(i);long t=x.getLong("T");
+                            if(!symbol.equals(x.getString("s"))||t>received){rejected++;continue;}
+                            if(liq.add(t,x.getString("S"),num(x,"v"),num(x,"p"),received))applied++;else ignored++;
+                        }catch(JSONException|IllegalArgumentException ex){rejected++;}
+                        break;
+                    }
                 }
             }catch(JSONException|IllegalArgumentException ex){
                 rejected++;

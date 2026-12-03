@@ -42,13 +42,30 @@ public class EventReplayTest {
             r.offer(T+1,2,1,"FRAME","{\"topic\":\"tickers.BTCUSDT\",\"type\":\"snapshot\",\"ts\":"+T+",\"data\":{\"symbol\":\"BTCUSDT\",\"markPrice\":\"100\",\"indexPrice\":\"101\"}}");
             r.offer(T+2,3,1,"FRAME","{\"topic\":\"tickers.BTCUSDT\",\"type\":\"delta\",\"ts\":"+(T+2)+",\"data\":{\"markPrice\":\"102\"}}");
             r.offer(T+3,4,1,"FRAME",trade(T));r.offer(T+4,5,1,"FRAME",trade(T));r.offer(T+5,6,1,"FRAME",trade(T+6));
-            r.offer(T+6,7,1,"FRAME","{\"topic\":\"kline.1.BTCUSDT\",\"data\":[]}");r.close();
+            r.offer(T+6,7,1,"FRAME","{\"topic\":\"kline.1.BTCUSDT\",\"ts\":"+(T+6)+",\"data\":[]}");r.close();
             assertEquals(DerivativeState.Quality.NOT_OBSERVED,replay(dir,1).derivatives.get(DerivativeState.Field.MARK).quality);
             assertEquals(100,replay(dir,2).derivatives.get(DerivativeState.Field.MARK).value,0);
             EventReplay.Result result=replay(dir,7);assertEquals(102,result.derivatives.get(DerivativeState.Field.MARK).value,0);
             assertEquals(101,result.derivatives.get(DerivativeState.Field.INDEX).value,0);
             assertEquals(T+1,result.derivatives.get(DerivativeState.Field.INDEX).receivedAt);
-            assertEquals(1,result.tradeRows);assertEquals(202,result.buyNotional,0);assertEquals(1,result.unsupportedFrames);assertEquals(1,result.rejected);
+            assertEquals(1,result.tradeRows);assertEquals(202,result.buyNotional,0);assertEquals(0,result.unsupportedFrames);assertEquals(1,result.rejected);
+        }finally{for(File f:dir.listFiles())f.delete();dir.delete();}
+    }
+    @Test public void confirmedCandlesAndLiquidationsArePrefixBounded()throws Exception{
+        File dir=Files.createTempDirectory("prefix-m1-liq").toFile();
+        try{
+            EventRecorder r=new EventRecorder(dir,"linear:BTCUSDT",65536,false);
+            String base="{\"topic\":\"kline.1.BTCUSDT\",\"ts\":"+T+",\"data\":[{\"start\":"+(T-Market.MIN)+",\"open\":\"100\",\"high\":\"102\",\"low\":\"99\",\"close\":\"101\",\"volume\":\"2\",\"confirm\":true}]}";
+            r.offer(T,1,1,"FRAME",base.replace("true","false"));
+            r.offer(T,2,1,"FRAME",base);r.offer(T,3,1,"FRAME",base);
+            r.offer(T+1,4,1,"FRAME",base.replace("\"close\":\"101\"","\"close\":\"102\""));
+            r.offer(T+2,5,1,"FRAME","{\"topic\":\"allLiquidation.BTCUSDT\",\"data\":[{\"s\":\"BTCUSDT\",\"T\":"+T+",\"S\":\"Buy\",\"v\":\"2\",\"p\":\"100\"}]}");
+            r.close();
+            assertTrue(replay(dir,1).closedBars.isEmpty());
+            assertEquals(101,replay(dir,2).closedBars.lastEntry().getValue().c,0);
+            assertEquals(1,replay(dir,3).closedBars.size());
+            assertTrue(replay(dir,4).closedBars.isEmpty());assertEquals(1,replay(dir,4).candleConflicts);
+            assertNull(replay(dir,4).liquidations);assertEquals(200,replay(dir,5).liquidations.longs,0);assertTrue(replay(dir,5).liquidations.partial);
         }finally{for(File f:dir.listFiles())f.delete();dir.delete();}
     }
     @Test public void malformedBookAndClockReversalFailClosed()throws Exception{

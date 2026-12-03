@@ -26,6 +26,7 @@ public class AssistantRuntimeDeviceTest {
             try{r.execute("enaverse","replay_m1",new JSONObject().put("market","").put("decision_ms",1000000).put("minutes",10));fail();}catch(IllegalStateException expected){}
             try{r.execute("enaverse","list_archived_markets",new JSONObject().put("after","").put("limit",10));fail();}catch(IllegalStateException expected){}
             try{r.execute("enaverse","get_features",new JSONObject().put("market",""));fail();}catch(IllegalStateException expected){}
+            try{r.execute("enaverse","get_regime",new JSONObject().put("market",""));fail();}catch(IllegalStateException expected){}
             try{r.execute("enaverse","unknown_tool",new JSONObject());fail();}catch(SecurityException expected){}
             CharSequence formatted=AssistantMarkdown.render("**bold** and `code`");assertEquals("bold and code",formatted.toString());assertEquals(1,((Spanned)formatted).getSpans(0,formatted.length(),StyleSpan.class).length);
         }finally{c.deleteDatabase(name);}

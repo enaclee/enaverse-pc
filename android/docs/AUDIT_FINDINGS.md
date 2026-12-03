@@ -18,7 +18,7 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | M01 | P0 | L06/L07 | Per-horizon validation | NOT_STARTED |
 | M02 | P0 | L03/L06 | Frozen OOS/experiment registry | CODE_READY — immutable source datasets and partitions; L06 sealed experiments pending |
 | M03 | P1 | L06/L07 | KNN fair comparison and OOD | NOT_STARTED |
-| M04 | P1 | L05 | Regime discovery | NOT_STARTED |
+| M04 | P1 | L05 | Regime discovery | CODE_READY — fixed observed-state baseline and experimental filters; real time-block and downstream lift evidence pending |
 | M05 | P1 | L06/L09 | Multiple hypothesis control | NOT_STARTED |
 | M06 | P1 | L09/L10 | Executable retest and drift | NOT_STARTED |
 | M07 | P1 | L06/L10 | Versioned model journal | NOT_STARTED |

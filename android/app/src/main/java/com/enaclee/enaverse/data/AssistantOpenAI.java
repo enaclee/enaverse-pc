@@ -60,7 +60,9 @@ public final class AssistantOpenAI implements AutoCloseable {
         long seconds=tokens.getLong("expires_in");if(seconds<=0||seconds>604800)throw new SecurityException("Invalid token lifetime");
         target.put("scope",scope).put("access_token",access).put("refresh_token",renew).put("expires_at",System.currentTimeMillis()+seconds*1000);
     }
-    private String access()throws Exception{check();if(!connected())throw new SecurityException("Sign in required");
+    private String access()throws Exception{check();JSONObject latest=vault.read();
+        if(latest==null||session==null||!latest.optString("sub").equals(session.optString("sub"))||!latest.optString("client_id").equals(session.optString("client_id")))throw new SecurityException("Session changed; sign in again");
+        session=latest;if(!connected())throw new SecurityException("Sign in required");
         if(System.currentTimeMillis()+60000>=session.getLong("expires_at")){
             JSONObject next=new JSONObject(session.toString());JSONObject t=token(new FormBody.Builder().add("grant_type","refresh_token").add("client_id",next.getString("client_id")).add("refresh_token",next.getString("refresh_token")).add("resource",RESOURCE).build());
             applyTokens(next,t,true);persist(next);
@@ -79,7 +81,7 @@ public final class AssistantOpenAI implements AutoCloseable {
     }
     /** Explicit sign-out; report remote revoke status, retain only the account registration. */
     public boolean signOut()throws Exception{SESSION_LOCK.lockInterruptibly();try{
-        check();if(session==null)return true;boolean revoked=false;
+        check();session=vault.read();if(session==null)return true;boolean revoked=false;
         try{String refresh=session.optString("refresh_token");if(refresh.isEmpty())revoked=true;else{
             JSONObject discovery=json(new Request.Builder().url(AUTH+"/.well-known/openid-configuration").build());HttpUrl endpoint=HttpUrl.get(discovery.getString("revocation_endpoint"));if(!"https".equals(endpoint.scheme())||!"auth.openai.com".equals(endpoint.host())||endpoint.port()!=443||!endpoint.username().isEmpty()||!endpoint.password().isEmpty())throw new SecurityException("Unexpected revocation endpoint");
             try(Response r=perform(new Request.Builder().url(endpoint).post(new FormBody.Builder().add("token",refresh).add("token_type_hint","refresh_token").add("client_id",session.getString("client_id")).build()).build())){revoked=r.code()==200;}finally{call=null;}

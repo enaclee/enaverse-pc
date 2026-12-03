@@ -101,7 +101,7 @@ jobs:
         env:
           ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
           ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+        run: bash tools/gradle_ci.sh :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Check native APK ABI and alignment
         run: |
           python3 android/tools/check_native_apk.py android/app/build/outputs/apk/debug/app-debug.apk
@@ -112,7 +112,7 @@ jobs:
         env:
           ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
           ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
-        run: gradle --no-daemon :app:assembleRelease :app:lintRelease
+        run: bash tools/gradle_ci.sh :app:assembleRelease :app:lintRelease
       - name: Verify APK certificate and version
         if: steps.signing.outputs.signed == 'true'
         shell: bash
@@ -131,7 +131,7 @@ jobs:
         env:
           ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
           ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
-        run: gradle --no-daemon :app:lintDebug
+        run: bash tools/gradle_ci.sh :app:lintDebug
       - name: Archive test reports
         if: always()
         uses: actions/upload-artifact@v4

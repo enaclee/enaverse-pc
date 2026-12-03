@@ -10,6 +10,7 @@ import com.enaclee.enaverse.core.Market;
 import com.enaclee.enaverse.core.Forecast;
 import com.enaclee.enaverse.core.OrderFlow;
 import com.enaclee.enaverse.core.ScalpStudy;
+import com.enaclee.enaverse.core.PredictionGate;
 public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
     public Store(Context c,String name){super(c,name,null,5);setWriteAheadLoggingEnabled(true);}
@@ -121,7 +122,7 @@ public final class Store extends SQLiteOpenHelper {
             }
             // Resolve only outstanding prospective observations, once per batch, against immutable closed bars.
             d.execSQL("UPDATE forecasts SET actual=(SELECT b.c FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000),actual_at=origin+300000 WHERE m=? AND actual IS NULL AND created<origin+300000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000)",new Object[]{id});
-            d.execSQL("UPDATE forecast_points SET actual=(SELECT b.c FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000) WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000)",new Object[]{id});
+            d.execSQL("UPDATE forecast_points SET actual=(SELECT b.c FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000) WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM forecasts f WHERE f.m=forecast_points.m AND f.origin=forecast_points.origin AND f.created>=f.origin AND f.created<f.origin+forecast_points.h*60000) AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000)",new Object[]{id});
             d.execSQL("UPDATE scalp_points SET actual=(SELECT b.c FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000) WHERE m=? AND actual IS NULL AND created<origin+h*60000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000)",new Object[]{id});
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
@@ -142,11 +143,21 @@ public final class Store extends SQLiteOpenHelper {
         }return out;
     }
     private static String array(double[] a){JSONArray j=new JSONArray();for(double x:a)try{j.put(x);}catch(Exception e){throw new IllegalArgumentException(e);}return j.toString();}
+    /** Same database checks for both journals. Legacy anchor without metadata is allowed
+     * only as existing research behavior; this is not full point-in-time validation. */
+    private static boolean publicationAllowed(SQLiteDatabase d,String id,long origin,long now,double anchor){
+        try(Cursor c=d.rawQuery("SELECT b.c,l.source,l.available_at FROM bars b LEFT JOIN bar_lineage l ON b.m=l.m AND b.t=l.t WHERE b.m=? AND b.t=? AND NOT EXISTS(SELECT 1 FROM bar_conflicts x WHERE x.m=b.m AND x.t=b.t)",new String[]{id,Long.toString(origin-Market.MIN)})){
+            if(!c.moveToFirst()||Double.compare(c.getDouble(0),anchor)!=0)return false;
+            if(!c.isNull(1)&&(c.isNull(2)||c.getLong(2)>now))return false;
+        }
+        try(Cursor c=d.rawQuery("SELECT 1 FROM bars WHERE m=? AND t>=? LIMIT 1",new String[]{id,Long.toString(origin)})){return !c.moveToFirst();}
+    }
     public synchronized boolean forecast(String id,Forecast.Result f,long now,double anchor){
-        if(!f.available()||now<f.origin||now-f.origin>30000||!Market.positive(anchor))return false;
+        if(f==null||!f.available()||!PredictionGate.valid(f.origin,now,anchor,f.low,f.median,f.high))return false;
         ContentValues v=new ContentValues();v.put("m",id);v.put("origin",f.origin);v.put("created",now);v.put("path",array(f.median));v.put("lo",array(f.low));v.put("hi",array(f.high));v.put("expected",f.median[Forecast.H-1]);
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
+            if(!publicationAllowed(d,id,f.origin,now,anchor))return false;
             if(d.insertWithOnConflict("forecasts",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1)return false;
             for(int i=0;i<Forecast.H;i++){
                 ContentValues point=new ContentValues();point.put("m",id);point.put("origin",f.origin);point.put("h",i+1);point.put("anchor",anchor);point.put("median",f.median[i]);point.put("lo",f.low[i]);point.put("hi",f.high[i]);d.insertOrThrow("forecast_points",null,point);
@@ -156,13 +167,10 @@ public final class Store extends SQLiteOpenHelper {
     }
     /** Separate immutable, versioned prospective journal. Never rewrites the original Forecast model. */
     public synchronized boolean scalpForecast(String id,ScalpStudy.Result r,long now){
-        if(r==null||!r.available()||!r.passed||now<r.origin||now-r.origin>30000||!Market.positive(r.anchor)||r.origin%Market.MIN!=0)return false;
-        if(r.median.length!=5||r.low.length!=5||r.high.length!=5)return false;
-        for(int i=0;i<5;i++)if(!Market.positive(r.low[i])||!Market.positive(r.median[i])||!Market.positive(r.high[i])||r.low[i]>r.median[i]||r.median[i]>r.high[i])return false;
+        if(r==null||!r.available()||!r.passed||!PredictionGate.valid(r.origin,now,r.anchor,r.low,r.median,r.high))return false;
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
-            try(Cursor c=d.rawQuery("SELECT c FROM bars WHERE m=? AND t=?",new String[]{id,Long.toString(r.origin-Market.MIN)})){if(!c.moveToFirst()||Double.compare(c.getDouble(0),r.anchor)!=0)return false;}
-            try(Cursor c=d.rawQuery("SELECT 1 FROM bars WHERE m=? AND t>=? LIMIT 1",new String[]{id,Long.toString(r.origin)})){if(c.moveToFirst())return false;}
+            if(!publicationAllowed(d,id,r.origin,now,r.anchor))return false;
             for(int i=0;i<5;i++){ContentValues v=new ContentValues();v.put("m",id);v.put("origin",r.origin);v.put("h",i+1);v.put("model",r.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own");v.put("created",now);v.put("anchor",r.anchor);v.put("median",r.median[i]);v.put("lo",r.low[i]);v.put("hi",r.high[i]);
                 if(i==0){if(d.insertWithOnConflict("scalp_points",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1)return false;}else d.insertOrThrow("scalp_points",null,v);}
             d.setTransactionSuccessful();return true;

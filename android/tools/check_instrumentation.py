@@ -20,6 +20,7 @@ REQUIRED = {
         "migration3AndLegacyBackupRetainArchive",
         "serviceNotExportedAndNoTradingPermissions",
         "observedLineageAndConflictsSurviveBackup",
+        "publicationGateAppliesToBothModels",
     },
 }
 

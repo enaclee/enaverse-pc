@@ -30,3 +30,5 @@ Run 62 passed 16/16. L01.4 InstrumentRegistryTest: exact category/symbol, duplic
 Run 63 passed 16/16. L02.1 new required observedLineageAndConflictsSurviveBackup checks source times, as-of exclusion, immutable canonical, conflict count, backup roundtrip, legacy unknown. Existing v1/v3 migration and legacy backup tests retained with schema 5 expectation. Candidate CI pending.
 
 Run 64 failed Java compilation (ResearchBackup duplicate local n); corrected in separate commit. No Android tests ran. Retry required.
+
+L02.2a candidate: PredictionGateTest malformed ranges/time and StoreDeviceTest.publicationGateAppliesToBothModels missing/mismatched/late/conflicting anchors, preexisting target, accepted valid and duplicate rejection. No schema migration for gate. Run full Android tests before marking verified.

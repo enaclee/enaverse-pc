@@ -6,7 +6,7 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 |---|---|---|---|---|
 | D01 | P0 | L02 | Bar provenance / actual availability | CODE_READY — store lineage and as-of query; CI and model integration pending |
 | D02 | P0 | L02 | Outcome resolution timestamps | NOT_STARTED |
-| D03 | P0 | L02 | Uniform publication invariant | NOT_STARTED |
+| D03 | P0 | L02 | Uniform publication invariant | CODE_READY — shared journal gate; CI and full feature lineage pending |
 | D04 | P0 | L01 | Freshness incident needs real trace | IN_PROGRESS — per-topic instrumentation candidate; historical incident still needs real trace |
 | D05 | P0 | L01 | Per-field derivative freshness | DEVICE_VERIFIED (offline build/run 60) — live coverage remains unverified |
 | D06 | P0 | L01 | Separate publish/matching timestamps, sequence | DEVICE_VERIFIED (run 61 offline) — live capture pending |

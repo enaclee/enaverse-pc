@@ -141,6 +141,32 @@ public class StoreDeviceTest{
             assertEquals(100,restored.load(id).get(t).c,0);assertEquals(1,restored.assistantRows(id,"bar_lineage",0,0,10).getJSONArray("rows").length());assertTrue(restored.loadAsOf(id,System.currentTimeMillis(),10).isEmpty());
         }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
     }
+    @Test public void publicationGateAppliesToBothModels(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="gate-"+UUID.randomUUID()+".db";
+        long now=System.currentTimeMillis(),origin=(now/MIN-10)*MIN;
+        double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+        Forecast.Result f=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",100,50,45,origin,1,2,2,.8,.2,0,0,mid,lo,hi);
+        ScalpStudy.Result r=new ScalpStudy.Result("HISTORICAL_SCREEN_PASSED",origin,100,300,100,32,true,true,1,2,2,.8,.7,.3,new double[][]{mid.clone()},lo,mid,hi,ScalpStructure.compute(new TreeMap<>()));
+        try(Store s=new Store(c,name)){
+            String id="linear:BTCUSDT";
+            assertFalse(s.forecast(id,f,origin+100,100));assertFalse(s.scalpForecast(id,r,origin+100));
+            s.write(id,Collections.singletonList(bar(origin-MIN,100)));
+            assertFalse(s.forecast(id,f,origin+100,99));
+            s.write(id,Collections.singletonList(bar(origin,101)));
+            assertFalse(s.forecast(id,f,origin+100,100));assertFalse(s.scalpForecast(id,r,origin+100));
+            String late="linear:ETHUSDT";
+            s.writeObserved(late,Collections.singletonList(bar(origin-MIN,100)),Store.BarSource.REST_HISTORY,now,0);
+            assertFalse(s.forecast(late,f,origin+100,100));assertFalse(s.scalpForecast(late,r,origin+100));
+            String conflict="linear:SOLUSDT";
+            s.write(conflict,Collections.singletonList(bar(origin-MIN,100)));
+            s.writeObserved(conflict,Collections.singletonList(bar(origin-MIN,102)),Store.BarSource.REST_HISTORY,now,0);
+            assertFalse(s.forecast(conflict,f,origin+100,100));assertFalse(s.scalpForecast(conflict,r,origin+100));
+            String valid="linear:XRPUSDT";
+            s.write(valid,Collections.singletonList(bar(origin-MIN,100)));
+            assertTrue(s.forecast(valid,f,origin+100,100));assertTrue(s.scalpForecast(valid,r,origin+100));
+            assertFalse(s.forecast(valid,f,origin+200,100));assertFalse(s.scalpForecast(valid,r,origin+200));
+        }finally{c.deleteDatabase(name);}
+    }
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);

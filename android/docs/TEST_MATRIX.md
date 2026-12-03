@@ -10,3 +10,5 @@ Baseline run 58: unit/lint/native checks pass; 15/15 device tests confirmed, exa
 | Forecast | CoreTest, ScalpTest, ExperienceTest, HypothesisTest | synthetic fixtures and historical method guards | technical baseline only |
 | Live feeds | Book / BybitFeed | extend stale/clock/ACK/reconnect/status fixtures in L01 | pending live trace |
 Commands: python3 android/tools/audit.py; python3 android/tools/check_baseline.py; python3 android/tools/check_instrumentation.py --self-test; cd android && bash tools/gradle_ci.sh :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug. Emulator runs exact hashed APK pair. Full Android CI is authoritative; local javac fixtures cannot substitute.
+
+L01.1: DerivativeStateTest (3 tests): missing delta field, invalid numeric input, out-of-order sequence/time, snapshot missing fields, disconnect, distinct TTL, JSON null on stale. Actual caller path: BybitFeed.message -> Engine.ticker -> View -> UI and AssistantContext. CI pending. No claim of live trace verification.

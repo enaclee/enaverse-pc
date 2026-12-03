@@ -6,8 +6,14 @@ public final class AssistantContext {
     private AssistantContext(){}
     private static Object number(double d){return Double.isFinite(d)?d:JSONObject.NULL;}
     private static JSONArray numbers(double[] a)throws JSONException{JSONArray out=new JSONArray();if(a!=null)for(double x:a)out.put(number(x));return out;}
+    static JSONObject derivatives(DerivativeState.Snapshot s)throws JSONException{
+        JSONObject fields=new JSONObject();String[] names={"mark","index","funding","open_interest"};
+        DerivativeState.Field[] keys=DerivativeState.Field.values();JSONObject out=new JSONObject();
+        for(int i=0;i<keys.length;i++){DerivativeState.Observation o=s.get(keys[i]);out.put(names[i],number(o.value));fields.put(names[i],new JSONObject().put("value",number(o.value)).put("quality",o.quality.name()).put("published_at_ms",o.publishedAt==0?JSONObject.NULL:o.publishedAt).put("received_at_ms",o.receivedAt==0?JSONObject.NULL:o.receivedAt).put("ttl_ms",o.ttlMs));}
+        return out.put("timestamp_ms",s.lastPublishedAt==0?JSONObject.NULL:s.lastPublishedAt).put("timestamp_meaning","last ticker message only, not field freshness").put("last_received_ms",s.lastReceivedAt==0?JSONObject.NULL:s.lastReceivedAt).put("initialized",s.initialized).put("fields",fields);
+    }
     public static String capture(Engine e,String id,long now)throws JSONException{
-        JSONObject out=new JSONObject().put("schema",1).put("installed_build",BuildIdentity.report()).put("captured_at_ms",now).put("market",id).put("scope","public analytical snapshot; missing numeric values are null");
+        JSONObject out=new JSONObject().put("schema",2).put("installed_build",BuildIdentity.report()).put("captured_at_ms",now).put("market",id).put("scope","public analytical snapshot; missing numeric values are null");
         if(e==null)return out.put("engine","STOPPED").toString(2);
         // Engine monitor ensures consistent snapshot; no network or disk operation is initiated here.
         final Engine.View v;final ResearchGraph graph;
@@ -29,7 +35,7 @@ public final class AssistantContext {
             JSONArray frames=new JSONArray();for(MarketContext.Frame r:v.frames)frames.put(new JSONObject().put("minutes",r.minutes).put("count",r.count).put("high",number(r.high)).put("low",number(r.low)).put("rms",number(r.rms)).put("change",number(r.change)));out.put("frames",frames);
             if(v.retest!=null){MarketContext.Retest r=v.retest;out.put("retest",new JSONObject().put("state",r.state).put("direction",r.direction).put("age",r.age).put("level",number(r.level)).put("tolerance",number(r.tolerance)).put("trigger",r.trigger));}
             if(v.liquidations!=null){Liquidations.Result r=v.liquidations;out.put("liquidations",new JSONObject().put("longs",number(r.longs)).put("shorts",number(r.shorts)).put("count",r.count).put("partial",r.partial));}
-            out.put("derivatives",new JSONObject().put("mark",number(v.mark)).put("index",number(v.index)).put("funding",number(v.funding)).put("open_interest",number(v.oi)).put("timestamp_ms",v.derivTime));
+            out.put("derivatives",derivatives(v.derivatives));
             if(v.levelStudy!=null){LevelStudy x=v.levelStudy;out.put("level_study",new JSONObject().put("support_n",x.supportN).put("support_break",x.supportBreak).put("support_bounce",x.supportBounce).put("resistance_n",x.resistanceN).put("resistance_break",x.resistanceBreak).put("resistance_bounce",x.resistanceBounce));}
             if(v.priceActivity!=null){PriceActivity.Result x=v.priceActivity;out.put("price_activity",new JSONObject().put("prices",numbers(x.prices)).put("rms",numbers(x.rms)).put("mean",numbers(x.mean)).put("count",new JSONArray(x.count)).put("vwap_typical",number(x.vwapTypical)).put("observations",x.observations));}
             if(v.scalp!=null&&v.scalp.structure!=null){ScalpStructure.Result x=v.scalp.structure;JSONArray events=new JSONArray();for(ScalpStructure.Event event:x.events)events.put(new JSONObject().put("at",event.at).put("price",number(event.price)).put("label",event.label).put("direction",event.direction));out.put("scalp_structure",new JSONObject().put("events",events).put("from",x.from).put("to",x.to).put("low",number(x.low)).put("high",number(x.high)));}

@@ -3,7 +3,7 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 | Layer | Scope | State |
 |---|---|---|
 | L00 | Baseline / provenance | CODE_READY — candidate CI pending |
-| L01 | Feed reliability | NOT_STARTED |
+| L01 | Feed reliability | IN_PROGRESS — L01.1 independent ticker fields |
 | L02 | Data lineage / storage | NOT_STARTED |
 | L03 | Capture / replay | NOT_STARTED |
 | L04 | Shared features | NOT_STARTED |

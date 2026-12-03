@@ -5,3 +5,6 @@ Open P0: D01–D06, M01–M02 as applicable; see AUDIT_FINDINGS. L01 first task 
 Schemas: market 4; assistant memory 1; research ledger 1; assistant snapshot 1. Models unvalidated research; no new model introduced.
 Changed files: app/build.gradle, MainActivity.java, core/Engine.java, core/AssistantContext.java, tools/audit.py, tools/check_instrumentation.py, tools/run_device_tests.sh, CI workflow; additions BuildIdentity, BuildIdentityDeviceTest, baseline inventory/check, roadmap/state/contracts/registry/matrix/findings/ADR. No removals.
 Tools: GitHub connector read/tree/commit/update-ref/CI; local JVM and Python available, Android SDK/Gradle not confirmed. Physical phone, raw live capture, old PC archive unavailable. No agents falsely claimed. Next: confirm L00 CI and implement independently testable L01 fixes.
+
+## L01.1 candidate checkpoint
+D05: CODE_READY — DerivativeState wired BybitFeed -> Engine.View -> MainActivity/AssistantContext/diagnostics. Three pure JVM test methods plus JSON assertions added. Snapshot schema now 2. No DB migration. L00 candidate run 59 started; inventory gate passed; final CI not yet verified at time of this change. Do not mark D05 verified until CI. Remaining L01 D04/D06/D08: clock-separated L1/L50, telemetry, metadata and live trace. No dependent model changes.

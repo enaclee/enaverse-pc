@@ -57,7 +57,7 @@ public final class BybitFeed implements AutoCloseable {
     public BybitFeed(Engine core){this.core=core;channels.put("spot",new Channel("spot"));channels.put("linear",new Channel("linear"));}
     public void start(){for(Channel c:channels.values())c.connect();timer.scheduleWithFixedDelay(()->{for(Channel c:channels.values())c.pulse();},20,20,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(this::backfill,0,15,TimeUnit.MINUTES);}
     private static double d(JSONObject o,String key)throws JSONException{return Double.parseDouble(o.getString(key));}
-    private static Double optional(JSONObject o,String key){try{if(!o.has(key)||o.isNull(key)||o.optString(key).isEmpty())return null;double x=d(o,key);return Double.isFinite(x)?x:null;}catch(Exception e){return null;}}
+    private static Double optional(JSONObject o,String key){if(!o.has(key))return null;try{double x=d(o,key);return Double.isFinite(x)?x:Double.NaN;}catch(Exception e){return Double.NaN;}}
     private static double[][] levels(JSONArray a)throws JSONException{double[][] out=new double[a.length()][2];for(int i=0;i<a.length();i++){JSONArray r=a.getJSONArray(i);out[i][0]=Double.parseDouble(r.getString(0));out[i][1]=Double.parseDouble(r.getString(1));}return out;}
     private void message(String category,JSONObject j,long now)throws JSONException{
         String topic=j.optString("topic","");
@@ -75,7 +75,7 @@ public final class BybitFeed implements AutoCloseable {
             }else if(topic.startsWith("allLiquidation.")){
                 JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);if(symbol.equals(x.getString("s")))core.liquidation(id,x.getLong("T"),x.getString("S"),d(x,"v"),d(x,"p"),now);}
             }else if(topic.startsWith("tickers.")){
-                JSONObject x=j.getJSONObject("data");core.ticker(id,j.getLong("ts"),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest"));
+                JSONObject x=j.getJSONObject("data");String type=j.getString("type");if(!symbol.equals(x.getString("symbol"))||!("snapshot".equals(type)||"delta".equals(type)))throw new JSONException("Invalid ticker envelope");core.ticker(id,"snapshot".equals(type),j.getLong("ts"),now,j.optLong("cs",0),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest"));
             }
         }catch(Exception e){core.error(id,"Ошибка "+topic+": "+e.getClass().getSimpleName()+": "+e.getMessage());}
     }

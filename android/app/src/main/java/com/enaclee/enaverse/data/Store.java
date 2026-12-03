@@ -212,23 +212,28 @@ public final class Store extends SQLiteOpenHelper {
             d.setTransactionSuccessful();return true;
         }finally{d.endTransaction();}
     }
-    /** Read-only bounded prospective observations; no schema or journal changes. */
+    /** Conservative current quality filter. Original records remain immutable for audit.
+     * This is retrospective quarantine, not a reconstruction of past conflict knowledge. */
+    private static final String NO_POINT_CONFLICT=" AND NOT EXISTS(SELECT 1 FROM bar_conflicts x WHERE x.m=p.m AND x.t=p.origin-60000) AND NOT EXISTS(SELECT 1 FROM bar_conflicts x WHERE x.m=p.m AND x.t=p.origin+(p.h-1)*60000)";
+    private static final String FORECAST_OBSERVED="EXISTS(SELECT 1 FROM forecast_outcomes o WHERE o.m=p.m AND o.origin=p.origin AND o.h=p.h)";
+    private static final String SCALP_OBSERVED="EXISTS(SELECT 1 FROM scalp_outcomes o WHERE o.m=p.m AND o.origin=p.origin AND o.h=p.h)";
+    /** Read-only bounded prospective observations; quarantines known bad anchor/target data. */
     public synchronized List<com.enaclee.enaverse.core.ResearchExperience.Row> scalpExperience(String id){
         List<com.enaclee.enaverse.core.ResearchExperience.Row> out=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT model,origin,h,created,anchor,median,lo,hi,actual FROM scalp_points WHERE m=? AND actual IS NOT NULL ORDER BY origin DESC,h LIMIT 5000",new String[]{id})){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT model,origin,h,created,anchor,median,lo,hi,actual FROM scalp_points p WHERE p.m=? AND p.actual IS NOT NULL"+NO_POINT_CONFLICT+" ORDER BY p.origin DESC,p.h LIMIT 5000",new String[]{id})){
             while(c.moveToNext())out.add(new com.enaclee.enaverse.core.ResearchExperience.Row(c.getString(0),c.getLong(1),c.getInt(2),c.getLong(3),c.getDouble(4),c.getDouble(5),c.getDouble(6),c.getDouble(7),c.getDouble(8)));
         }return out;
     }
     public synchronized String scalpScore(String id){
-        StringBuilder s=new StringBuilder();try(Cursor c=getReadableDatabase().rawQuery("SELECT model,count(*),avg(abs(actual-median)/anchor*10000),avg(abs(actual-anchor)/anchor*10000),avg(CASE WHEN actual BETWEEN lo AND hi THEN 1.0 ELSE 0.0 END) FROM scalp_points WHERE m=? AND h=5 AND actual IS NOT NULL GROUP BY model ORDER BY model",new String[]{id})){
-            while(c.moveToNext())s.append(String.format(Locale.US,"%s · n=%d · MAE %.2f / базовая %.2f б.п. · покрытие %.1f%%\n",c.getString(0).endsWith("-peer")?"Со связанным рынком":"Только актив",c.getInt(1),c.getDouble(2),c.getDouble(3),100*c.getDouble(4)));
-        }return s.length()==0?"0 оценённых прогнозов CScalp":s.toString().trim()+"\nОкна могут пересекаться; не независимые наблюдения.";
+        StringBuilder s=new StringBuilder();try(Cursor c=getReadableDatabase().rawQuery("SELECT model,count(*),avg(abs(actual-median)/anchor*10000),avg(abs(actual-anchor)/anchor*10000),avg(CASE WHEN actual BETWEEN lo AND hi THEN 1.0 ELSE 0.0 END),sum(CASE WHEN "+SCALP_OBSERVED+" THEN 1 ELSE 0 END) FROM scalp_points p WHERE p.m=? AND p.h=5 AND p.actual IS NOT NULL"+NO_POINT_CONFLICT+" GROUP BY model ORDER BY model",new String[]{id})){
+            while(c.moveToNext())s.append(String.format(Locale.US,"%s · n=%d · MAE %.2f / базовая %.2f б.п. · покрытие %.1f%% · время исхода: известно %d / неизвестно %d\n",c.getString(0).endsWith("-peer")?"Со связанным рынком":"Только актив",c.getInt(1),c.getDouble(2),c.getDouble(3),100*c.getDouble(4),c.getInt(5),c.getInt(1)-c.getInt(5)));
+        }return s.length()==0?"0 оценённых прогнозов CScalp":s.toString().trim()+"\nКонфликтующие опорные/целевые свечи исключены из статистики. Окна могут пересекаться; не независимые наблюдения.";
     }
     public synchronized String score(String id){
         StringBuilder s=new StringBuilder("Проверка по каждому горизонту (не калибровка)");int n=0;
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT h,count(*),avg(abs(actual-median)/anchor*10000),avg(abs(actual-anchor)/anchor*10000),avg(CASE WHEN actual BETWEEN lo AND hi THEN 1.0 ELSE 0.0 END) FROM forecast_points WHERE m=? AND actual IS NOT NULL GROUP BY h ORDER BY h",new String[]{id})){
-            while(c.moveToNext()){n++;s.append(String.format(Locale.US,"\n+%dм: n=%d · MAE %.2f / baseline %.2f bps · покрытие %.1f%%",c.getInt(0),c.getInt(1),c.getDouble(2),c.getDouble(3),100*c.getDouble(4)));}
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT h,count(*),avg(abs(actual-median)/anchor*10000),avg(abs(actual-anchor)/anchor*10000),avg(CASE WHEN actual BETWEEN lo AND hi THEN 1.0 ELSE 0.0 END),sum(CASE WHEN "+FORECAST_OBSERVED+" THEN 1 ELSE 0 END) FROM forecast_points p WHERE p.m=? AND p.actual IS NOT NULL"+NO_POINT_CONFLICT+" GROUP BY h ORDER BY h",new String[]{id})){
+            while(c.moveToNext()){n++;s.append(String.format(Locale.US,"\n+%dм: n=%d · MAE %.2f / baseline %.2f bps · покрытие %.1f%% · время исхода: известно %d / неизвестно %d",c.getInt(0),c.getInt(1),c.getDouble(2),c.getDouble(3),100*c.getDouble(4),c.getInt(5),c.getInt(1)-c.getInt(5)));}
         }
-        return n==0?"0 оценённых прогнозов":s.toString();
+        return n==0?"0 оценённых прогнозов":s.append("\nКонфликтующие опорные/целевые свечи исключены из статистики.").toString();
     }
 }

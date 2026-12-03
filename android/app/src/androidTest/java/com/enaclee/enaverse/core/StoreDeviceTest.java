@@ -189,8 +189,10 @@ public class StoreDeviceTest{
             s.writeObserved(id,Collections.singletonList(bar(origin,888)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
             assertEquals(row.toString(),s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").getJSONArray(0).toString());
             assertEquals(101,s.assistantRows(id,"forecast_points",0,0,10).getJSONArray("rows").getJSONArray(0).getDouble(6),0);
+            assertEquals("0 оценённых прогнозов",s.score(id));assertTrue(s.scalpExperience(id).isEmpty());
             s.writeObserved(id,Arrays.asList(bar(origin+2*MIN,103),bar(origin+3*MIN,104),bar(origin+4*MIN,105)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
             assertEquals(4,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
+            assertEquals(3,s.scalpExperience(id).size());assertFalse(s.score(id).contains("+1м:"));assertTrue(s.score(id).contains("+5м: n=1"));assertTrue(s.scalpScore(id).contains("известно 1 / неизвестно 0"));
             try(Cursor q=s.getReadableDatabase().rawQuery("SELECT actual,actual_at FROM forecasts WHERE m=?",new String[]{id})){assertTrue(q.moveToFirst());assertEquals(105,q.getDouble(0),0);assertEquals(origin+5*MIN,q.getLong(1));}
             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();long count=com.enaclee.enaverse.data.ResearchBackup.exportTo(s.getWritableDatabase(),out);
             assertEquals(count,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(restored.getWritableDatabase(),new java.io.ByteArrayInputStream(out.toByteArray())));
@@ -212,6 +214,7 @@ public class StoreDeviceTest{
             try(Store s=new Store(c,a);Store target=new Store(c,b)){
                 assertEquals(6,s.getReadableDatabase().getVersion());assertEquals(101,s.assistantRows(id,"forecast_points",0,0,10).getJSONArray("rows").getJSONArray(0).getDouble(6),0);
                 assertEquals(0,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
+                assertTrue(s.score(id).contains("известно 0 / неизвестно 1"));
                 s.writeObserved(id,Collections.singletonList(bar(origin,101)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
                 assertEquals(0,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
                 java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();long rows=com.enaclee.enaverse.data.ResearchBackup.exportTo(s.getWritableDatabase(),out);

@@ -16,12 +16,12 @@ public final class FeedTelemetry {
     public enum Outcome { APPLIED, IGNORED, REJECTED }
     public static final class Batch {
         public int applied,ignored,rejected;
-        public boolean malformed;
+        public boolean malformed,processingFailure;
         public void add(Outcome o){switch(o){case APPLIED:applied++;break;case IGNORED:ignored++;break;case REJECTED:rejected++;break;}}
     }
     private static final class Counter {
         Ack ack=Ack.NOT_REQUESTED;long requestedAt=-1,ackAt=-1,receivedAt=-1,appliedAt=-1,publishedAt=-1;
-        long messages,applied,ignored,rejected,malformed,requests,refusals,timeouts,sendFailures;
+        long messages,applied,ignored,rejected,malformed,processingFailures,requests,refusals,timeouts,sendFailures;
         long lastWallDelta=Long.MIN_VALUE,lastProcessing=-1,maxProcessing=-1;
         void session(){ack=Ack.DISCONNECTED;requestedAt=ackAt=receivedAt=appliedAt=publishedAt=-1;lastWallDelta=Long.MIN_VALUE;lastProcessing=-1;}
         void request(long elapsed){ack=Ack.PENDING;requestedAt=elapsed;ackAt=-1;receivedAt=appliedAt=publishedAt=-1;lastWallDelta=Long.MIN_VALUE;lastProcessing=-1;requests++;}
@@ -29,15 +29,16 @@ public final class FeedTelemetry {
     public static final class Observation {
         public final Topic topic;public final Ack ack;
         public final long requestAgeMs,ackDelayMs,messageAgeMs,appliedAgeMs,publishedAtMs,wallDeltaMs,processingMs,maxProcessingMs;
-        public final long messages,applied,ignored,rejected,malformed,requests,refusals,timeouts,sendFailures;
+        public final long messages,applied,ignored,rejected,malformed,processingFailures,requests,refusals,timeouts,sendFailures;
         Observation(Topic topic,Counter c,long elapsed){
             this.topic=topic;ack=c.ack;requestAgeMs=age(elapsed,c.requestedAt);ackDelayMs=age(c.ackAt,c.requestedAt);
             messageAgeMs=age(elapsed,c.receivedAt);appliedAgeMs=age(elapsed,c.appliedAt);publishedAtMs=c.publishedAt;
             wallDeltaMs=c.lastWallDelta;processingMs=c.lastProcessing;maxProcessingMs=c.maxProcessing;
-            messages=c.messages;applied=c.applied;ignored=c.ignored;rejected=c.rejected;malformed=c.malformed;
+            messages=c.messages;applied=c.applied;ignored=c.ignored;rejected=c.rejected;malformed=c.malformed;processingFailures=c.processingFailures;
             requests=c.requests;refusals=c.refusals;timeouts=c.timeouts;sendFailures=c.sendFailures;
         }
-        public String summary(){return topic+" "+ack+" · msg="+messages+" · applied="+applied+" · ignored="+ignored+" · rejected="+rejected+" · malformed="+malformed+" · age="+(messageAgeMs<0?"—":messageAgeMs+"ms")+" · process="+(processingMs<0?"—":processingMs+"ms");}
+        private static String ms(long value){return value<0?"—":value+"ms";}
+        public String summary(){return topic+" "+ack+" · msg="+messages+" · applied="+applied+" · ignored="+ignored+" · rejected="+rejected+" · malformed="+malformed+" · procFail="+processingFailures+" · recvAge="+ms(messageAgeMs)+" · appliedRecvAge="+ms(appliedAgeMs)+" · ACK="+ms(ackDelayMs)+" · process="+ms(processingMs)+" · max="+ms(maxProcessingMs)+" · wallOffset="+(wallDeltaMs==Long.MIN_VALUE?"—":wallDeltaMs+"ms")+" · req/refused/timeout/sendFail="+requests+"/"+refusals+"/"+timeouts+"/"+sendFailures;}
     }
     private final EnumMap<Topic,Counter> counters=new EnumMap<>(Topic.class);
     public FeedTelemetry(boolean linear){for(Topic t:Topic.values())if(linear||t!=Topic.TICKER&&t!=Topic.LIQUIDATIONS)counters.put(t,new Counter());}
@@ -52,7 +53,7 @@ public final class FeedTelemetry {
     }
     public void message(Topic t,long published,long receivedUtc,long receivedElapsed,long finishedElapsed,Batch b){
         Counter c=counters.get(t);if(c==null)return;
-        c.messages++;c.applied+=b.applied;c.ignored+=b.ignored;c.rejected+=b.rejected;if(b.malformed)c.malformed++;
+        c.messages++;c.applied+=b.applied;c.ignored+=b.ignored;c.rejected+=b.rejected;if(b.malformed)c.malformed++;if(b.processingFailure)c.processingFailures++;
         c.receivedAt=receivedElapsed;c.publishedAt=published>0?published:-1;
         c.lastWallDelta=published>0?receivedUtc-published:Long.MIN_VALUE;
         c.lastProcessing=age(finishedElapsed,receivedElapsed);

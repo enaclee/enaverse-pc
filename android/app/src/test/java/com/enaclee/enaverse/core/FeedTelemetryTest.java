@@ -15,18 +15,21 @@ public class FeedTelemetryTest {
     }
     @Test public void repairAndDisconnectPreserveCountersNotFreshness(){
         FeedTelemetry f=new FeedTelemetry(true);assertEquals(6,f.snapshot(0).size());f.request(Topic.L1,1);f.request(Topic.L50,1);f.ack(Topic.L50,Ack.CONFIRMED,2);
-        Batch b=new Batch();b.add(Outcome.APPLIED);b.add(Outcome.REJECTED);b.malformed=true;
+        Batch b=new Batch();b.add(Outcome.APPLIED);b.add(Outcome.REJECTED);b.malformed=true;b.processingFailure=true;
         f.message(Topic.L50,1000,1010,5,8,b);f.request(Topic.L1,9);
         assertEquals(5,find(f,Topic.L50,10).appliedAgeMs);assertEquals(-1,find(f,Topic.L1,10).appliedAgeMs);
         f.ack(Topic.L1,Ack.TIMEOUT,30010);f.ack(Topic.L1,Ack.CONFIRMED,30011);
         assertEquals(Ack.TIMEOUT,find(f,Topic.L1,30011).ack);f.disconnected();
-        Observation a=find(f,Topic.L50,30012);assertEquals(Ack.DISCONNECTED,a.ack);assertEquals(-1,a.appliedAgeMs);assertEquals(1,a.applied);assertEquals(1,a.rejected);assertEquals(1,a.malformed);assertEquals(3,a.maxProcessingMs);
+        Observation a=find(f,Topic.L50,30012);assertEquals(Ack.DISCONNECTED,a.ack);assertEquals(-1,a.appliedAgeMs);assertEquals(1,a.applied);assertEquals(1,a.rejected);assertEquals(1,a.malformed);assertEquals(1,a.processingFailures);assertEquals(3,a.maxProcessingMs);
     }
     @Test public void requestCorrelationTimeoutAndGeneration(){
         SubscriptionTracker t=new SubscriptionTracker();SubscriptionTracker.Request a=t.begin("spot:A",Arrays.asList(Topic.L1,Topic.L50),100);
-        assertTrue(t.pending("spot:A",Topic.L50));assertTrue(t.expire(30099).isEmpty());assertEquals(a,t.expire(30100).get(0));assertNull(t.finish(a.id));
+        assertTrue(t.pending("spot:A",Topic.L50));
+        assertNull(t.acknowledge(a.id,"true",101));assertNull(t.acknowledge(a.id,true,99));assertTrue(t.pending("spot:A",Topic.L50));
+        try{t.begin("spot:A",Collections.singletonList(Topic.L50),101);fail();}catch(IllegalStateException expected){}assertTrue(t.expire(30099).isEmpty());assertEquals(a,t.expire(30100).get(0));assertNull(t.finish(a.id));assertNull(t.acknowledge(a.id,true,30101));
         SubscriptionTracker.Request b=t.begin("spot:A",Collections.singletonList(Topic.L1),30101);assertNotEquals(a.id,b.id);t.reset();assertNull(t.finish(b.id));
         SubscriptionTracker.Request c=t.begin("spot:B",Collections.singletonList(Topic.M1),30200);assertNotEquals(b.id,c.id);t.remove("spot:B");assertNull(t.finish(c.id));
+        SubscriptionTracker.Request d=t.begin("spot:B",Collections.singletonList(Topic.M1),30201);assertSame(d,t.acknowledge(d.id,false,30202));assertNull(t.acknowledge(d.id,true,30203));
         assertEquals(Topic.L50,Topic.parse("orderbook.50.BTCUSDT","BTCUSDT"));assertNull(Topic.parse("orderbook.50.BTCUSDT.extra","BTCUSDT"));
     }
 }

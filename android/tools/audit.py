@@ -25,6 +25,10 @@ assert "com.enaclee.enaverse" in (root/"app/build.gradle").read_text()
 assert 'android.permission.REQUEST_INSTALL_PACKAGES' in manifest
 assert 'android:grantUriPermissions="true"' in manifest
 assert 'path="updates/"' in (root/"app/src/main/res/xml/update_paths.xml").read_text()
-assert "publicTrade." in (src/"data/BybitFeed.java").read_text()
-assert "kline.1." in (src/"data/BybitFeed.java").read_text()
+topics=(src/"core/FeedTelemetry.java").read_text()
+feed=(src/"data/BybitFeed.java").read_text()
+for prefix in ("publicTrade.","kline.1.","orderbook.1.","orderbook.50.","tickers.","allLiquidation."):
+    assert prefix in topics, "Missing public topic "+prefix
+for caller in ("Topic.TRADES","Topic.M1","Topic.L1","Topic.L50","Topic.TICKER","Topic.LIQUIDATIONS","t.prefix+m.symbol","core.feedMessage("):
+    assert caller in feed, "Missing topic integration "+caller
 print("Inventory and public-network checks passed; this is not a security or Android runtime proof.")

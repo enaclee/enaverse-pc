@@ -15,18 +15,18 @@ public final class BybitFeed implements AutoCloseable {
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(),rest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Channel> channels=new HashMap<>();private volatile boolean closed=false;
     private final class Channel{
-        final String category;volatile WebSocket ws;volatile long last=0;int generation=0,attempt=0;boolean pending=false,opened=false;long openedAt=0;final Map<String,Long> repair=new HashMap<>();final SubscriptionTracker subscriptions=new SubscriptionTracker();
+        final String category;volatile WebSocket ws;volatile long last=0;int generation=0,attempt=0;boolean pending=false,opened=false;long openedAt=0;final Map<String,Long> repair=new HashMap<>();final SubscriptionTracker subscriptions=new SubscriptionTracker();final Set<String> initialRequests=new HashSet<>();
         Channel(String c){category=c;}
         synchronized boolean current(int g){return !closed&&g==generation;}
         synchronized void connect(){
-            if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();int g=++generation;last=SystemClock.elapsedRealtime();core.connection(category,"Соединение…");
+            if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();initialRequests.clear();int g=++generation;last=SystemClock.elapsedRealtime();core.connection(category,"Соединение…");
             ws=client.newWebSocket(new Request.Builder().url("wss://stream.bybit.com/v5/public/"+category).build(),new WebSocketListener(){
                 @Override public void onOpen(WebSocket s,Response r){
                     synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.clear();
                         for(Market m:core.markets())if(m.category.equals(category))subscribe(s,m);
                     }
                 }
-                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{JSONObject event=new JSONObject(raw);if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,utc,elapsed);else message(category,event,utc,elapsed);}catch(Exception e){core.discovery("Ошибка сообщения "+category+": "+e.getClass().getSimpleName());}}}
+                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{JSONObject event=new JSONObject(raw);if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,utc,elapsed);else message(category,event,utc,elapsed);}catch(Exception e){core.wsNotice(category,"Ошибка сообщения: "+e.getClass().getSimpleName());}}}
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
                 @Override public void onClosing(WebSocket s,int code,String reason){s.close(code,reason);}
@@ -41,23 +41,24 @@ public final class BybitFeed implements AutoCloseable {
         }
         void complete(SubscriptionTracker.Request r,Ack result,long utc,long elapsed,String reason){
             core.subscriptionResult(r.market,r.topics,result,elapsed);
-            if(r.topics.contains(Topic.LIQUIDATIONS)){if(result==Ack.CONFIRMED)core.liquidationReady(r.market,utc);else core.liquidationError(r.market,"Liquidation: "+result);}
+            if(r.topics.contains(Topic.LIQUIDATIONS)){if(result==Ack.CONFIRMED)core.liquidationReady(r.market,utc);else if(result==Ack.REFUSED||result==Ack.SEND_FAILED)core.liquidationError(r.market,"Liquidation: "+result);else core.liquidationStatus(r.market,"Liquidation: "+result+" (данные и ACK независимы)");}
             else if(r.topics.size()>1)core.ack(r.market,result==Ack.CONFIRMED?"Подписка подтверждена":"Подписка: "+result+" "+reason);
             else if(result!=Ack.CONFIRMED)core.error(r.market,"Подписка "+r.topics.get(0)+": "+result+" "+reason);
         }
         void handleAck(JSONObject event,long utc,long elapsed){
             for(SubscriptionTracker.Request expired:subscriptions.expire(elapsed))complete(expired,Ack.TIMEOUT,utc,elapsed,"");
-            SubscriptionTracker.Request r=subscriptions.finish(event.optString("req_id"));if(r==null){core.discovery("WS "+category+": ACK без активного запроса");return;}
-            Object success=event.opt("success");Ack result=Boolean.TRUE.equals(success)?Ack.CONFIRMED:Ack.REFUSED;
+            Object success=event.opt("success");SubscriptionTracker.Request r=subscriptions.acknowledge(event.optString("req_id"),success,elapsed);if(r==null){core.wsNotice(category,"ACK без действующего запроса или без корректного success");return;}
+            Ack result=Boolean.TRUE.equals(success)?Ack.CONFIRMED:Ack.REFUSED;
             complete(r,result,utc,elapsed,event.optString("ret_msg"));
         }
         void subscribe(WebSocket s,Market m){
+            if(!initialRequests.add(m.id))return;
             sendSubscription(s,m,mainTopics());
             if(category.equals("linear"))sendSubscription(s,m,Collections.singletonList(Topic.LIQUIDATIONS));
         }
         synchronized void add(Market m){if(opened&&ws!=null&&!closed)subscribe(ws,m);}
         synchronized void remove(Market m){
-            repair.remove(m.id+":1");repair.remove(m.id+":50");subscriptions.remove(m.id);if(!opened||ws==null||closed)return;
+            repair.remove(m.id+":1");repair.remove(m.id+":50");subscriptions.remove(m.id);initialRequests.remove(m.id);if(!opened||ws==null||closed)return;
             try{List<Topic> list=mainTopics();if(category.equals("linear"))list.add(Topic.LIQUIDATIONS);ws.send(new JSONObject().put("op","unsubscribe").put("args",topics(m,list)).toString());}catch(JSONException ignored){}
         }
         private void repairBooks(long now,long elapsed){
@@ -90,7 +91,7 @@ public final class BybitFeed implements AutoCloseable {
     private void message(String category,JSONObject j,long now,long elapsed)throws JSONException{
         String topic=j.optString("topic","");if(topic.isEmpty())return;
         String symbol=topic.substring(topic.lastIndexOf('.')+1),id=category+":"+symbol;
-        Topic kind=Topic.parse(topic,symbol);if(kind==null)return;
+        Topic kind=Topic.parse(topic,symbol);if(kind==null){core.wsNotice(category,"Неизвестный тип публичного сообщения");return;}
         FeedTelemetry.Batch batch=new FeedTelemetry.Batch();long published=j.optLong("ts",0);
         try{
             switch(kind){
@@ -104,7 +105,8 @@ public final class BybitFeed implements AutoCloseable {
                 case TICKER:{JSONObject x=j.getJSONObject("data");String type=j.getString("type");if(!("snapshot".equals(type)||"delta".equals(type))||("snapshot".equals(type)||x.has("symbol"))&&!symbol.equals(x.optString("symbol")))throw new JSONException("Invalid ticker envelope");
                     batch.add(core.ticker(id,"snapshot".equals(type),j.getLong("ts"),now,j.optLong("cs",0),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest")));break;}
             }
-        }catch(Exception e){batch.malformed=true;core.error(id,"Ошибка "+topic+": "+e.getClass().getSimpleName());}
+        }catch(JSONException|IllegalArgumentException e){batch.malformed=true;core.error(id,"Ошибка формата "+kind+": "+e.getClass().getSimpleName());}
+        catch(RuntimeException e){batch.processingFailure=true;core.error(id,"Ошибка обработки "+kind+": "+e.getClass().getSimpleName());}
         finally{core.feedMessage(id,kind,published,now,elapsed,SystemClock.elapsedRealtime(),batch);}
     }
     private static final class HttpError extends Exception{final int code;HttpError(int c){super("HTTP "+c);code=c;}}

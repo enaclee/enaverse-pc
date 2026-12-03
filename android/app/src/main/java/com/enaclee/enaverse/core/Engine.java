@@ -26,7 +26,7 @@ public final class Engine implements AutoCloseable {
     private final Map<String,LevelStudy> studies=new HashMap<>();private final Map<String,PriceActivity.Result> activities=new HashMap<>();private final Map<String,List<MarketContext.Frame>> frames=new HashMap<>();private final Map<String,MarketContext.Retest> retests=new HashMap<>();
     private final Map<String,String> scores=new HashMap<>();
     private final Map<String,Long> published=new HashMap<>();
-    private long scalpGeneration=0;private String cacheReport="",experienceReport="Опыт: ожидание данных",hypothesisReport="Гипотеза: ожидание данных",graphReport="Граф: ожидание данных";private String scalpId="";private ScalpStudy.Result scalpResult;private FlowResearch.Result microResult;private long scalpAttempt=0,scalpEnd=-1,scalpPublished=-1;private String scalpScore="0 оценённых прогнозов CScalp";private long computeMs=0,computeCount=0,lastComputedAt=0;
+    private long scalpGeneration=0;private String qualityReport="Качество M1: ожидание",cacheReport="",experienceReport="Опыт: ожидание данных",hypothesisReport="Гипотеза: ожидание данных",graphReport="Граф: ожидание данных";private String scalpId="";private ScalpStudy.Result scalpResult;private FlowResearch.Result microResult;private long scalpAttempt=0,scalpEnd=-1,scalpPublished=-1;private String scalpScore="0 оценённых прогнозов CScalp";private long computeMs=0,computeCount=0,lastComputedAt=0;
     private long revision=0,computed=-1;private volatile boolean closed=false;private String computeError="",discovery="Ожидание списка срочных контрактов";
     private Runnable listener=()->{};
     public Engine(Context c){
@@ -46,13 +46,13 @@ public final class Engine implements AutoCloseable {
         final NavigableMap<Long,Bar> own,related;
         synchronized(store){if(closed||Thread.currentThread().isInterrupted())return;own=store.loadResearch(id,ScalpStudy.MAX_BARS);related=store.loadResearch(peer,ScalpStudy.MAX_BARS);}
         if(closed||Thread.currentThread().isInterrupted())return;
-        ScalpStudy.Result result=supervisor.run("cscalp",()->ScalpStudy.compute(own,related,now));
+        ScalpStudy.Result result=supervisor.run(StageMonitor.Task.SCALP,()->ScalpStudy.compute(own,related,now));
         final List<FlowResearch.Observation> flowRows;final List<ResearchExperience.Row> experienceRows;final String score;
         synchronized(store){if(closed||Thread.currentThread().isInterrupted())return;flowRows=store.flowResearch(id);experienceRows=store.scalpExperience(id);score=store.scalpScore(id);}
-        FlowResearch.Result micro=supervisor.run("micro-research",()->FlowResearch.compute(flowRows,own,now));
-        List<ResearchExperience.Evidence> experience=supervisor.run("experience",()->ResearchExperience.summarize(experienceRows,now));
-        LeadLagStudy.Result lag=supervisor.run("lead-lag-hypothesis",()->LeadLagStudy.compute(own,related,now));
-        ResearchGraph graph=supervisor.run("evidence-graph",()->ResearchGraph.build(id,peer,now,result,micro,lag,experience==null?Collections.emptyList():experience));
+        FlowResearch.Result micro=supervisor.run(StageMonitor.Task.MICRO,()->FlowResearch.compute(flowRows,own,now));
+        List<ResearchExperience.Evidence> experience=supervisor.run(StageMonitor.Task.EXPERIENCE,()->ResearchExperience.summarize(experienceRows,now));
+        LeadLagStudy.Result lag=supervisor.run(StageMonitor.Task.LAG,()->LeadLagStudy.compute(own,related,now));
+        ResearchGraph graph=supervisor.run(StageMonitor.Task.GRAPH,()->ResearchGraph.build(id,peer,now,result,micro,lag,experience==null?Collections.emptyList():experience));
         synchronized(this){if(closed||generation!=scalpGeneration||!id.equals(scalpId))return;Feed f=feeds.get(id);if(f==null||f.bars.isEmpty()||f.bars.lastKey()!=end)return;
             long at=System.currentTimeMillis();scalpPublished=-1;
             if(result!=null&&result.origin==end+MIN&&result.passed&&freshQuote(f,at)!=null&&store.scalpForecast(id,result,at))scalpPublished=result.origin;
@@ -120,14 +120,14 @@ public final class Engine implements AutoCloseable {
     }
     public synchronized String diagnostics(long now){
         StringBuilder s=new StringBuilder(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(latestQuote(f)==null?"—":now-latestQuote(f).event).append(" | bookDepth=").append(freshQuote(f,now)==null?"—":freshQuote(f,now).depth);}
-        return s.append("\n").append(agents.report()).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(experienceReport).append("\nВычислительные задачи:").append(supervisor.report()).toString();
+        return s.append("\n").append(agents.report()).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(experienceReport).append("\nВычислительные задачи:").append(supervisor.report()).toString();
     }
     private void computeFlow(){
         final long now=System.currentTimeMillis();final long epoch;Map<String,List<OrderFlow.Sample>> data=new LinkedHashMap<>();
         synchronized(this){if(closed||now/MIN==flowAt/MIN)return;epoch=feedEpoch;for(Feed f:feeds.values())data.put(f.market.id,f.flow.settled(now,f.bars));}
         List<String> keys=new ArrayList<>(data.keySet());Map<String,Map<String,Double>> graph=new HashMap<>();for(String key:keys)graph.put(key,new LinkedHashMap<>());
         for(int i=0;i<keys.size();i++)for(int j=i+1;j<keys.size();j++){
-            String a=keys.get(i),b=keys.get(j);Double r=supervisor.run("cross-flow",()->OrderFlow.settledCorrelation(data.get(a),data.get(b)));
+            String a=keys.get(i),b=keys.get(j);Double r=supervisor.run(StageMonitor.Task.FLOW,()->OrderFlow.settledCorrelation(data.get(a),data.get(b)));
             if(r!=null&&Double.isFinite(r)){graph.get(a).put(b,r);graph.get(b).put(a,r);}
         }
         synchronized(this){if(closed||epoch!=feedEpoch)return;flowArchived+=store.writeFlow(data,System.currentTimeMillis());flowGraph.clear();for(String k:keys)flowGraph.put(k,Collections.unmodifiableMap(graph.get(k)));flowAt=now;}changed();
@@ -136,21 +136,21 @@ public final class Engine implements AutoCloseable {
         final Map<String,Market> ms=new LinkedHashMap<>();final Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();final long rev,epoch;
         synchronized(this){if(closed||(computed==revision&&System.currentTimeMillis()-lastComputedAt<60000))return;rev=revision;epoch=feedEpoch;for(Feed f:feeds.values()){ms.put(f.market.id,f.market);hist.put(f.market.id,new TreeMap<>(f.bars));}}
         long started=System.nanoTime();long now=System.currentTimeMillis();Map<String,PriceActivity.Result> aa=new HashMap<>();Map<String,List<MarketContext.Frame>> tf=new HashMap<>();Map<String,MarketContext.Retest> rt=new HashMap<>();Map<String,Structure.Result> ss=new HashMap<>();Map<String,Forecast.Result> ff=new HashMap<>();Map<String,Map<String,CrossMarket.Edge>> cc=new HashMap<>();Map<String,LevelStudy> ls=new HashMap<>();
-        List<Market> list=new ArrayList<>(ms.values());FeatureCache cache=new FeatureCache(ms,hist);
+        List<Market> list=new ArrayList<>(ms.values());FeatureCache cache=new FeatureCache(ms,hist);Map<String,DataQuality.Result> quality=new LinkedHashMap<>();
         for(Market m:list){
             if(closed||Thread.currentThread().isInterrupted())return;
-            NavigableMap<Long,Bar> h=hist.get(m.id);List<Bar> tail=Structure.tail(h,600);Structure.Result s=supervisor.run("structure",()->Structure.analyze(tail));if(s!=null)ss.put(m.id,s);
-            List<Bar> longTail=Structure.tail(h,4500);LevelStudy lsResult=supervisor.run("level-study",()->LevelStudy.compute(longTail));if(lsResult!=null)ls.put(m.id,lsResult);List<MarketContext.Frame> frameResult=supervisor.run("timeframes",()->MarketContext.frames(longTail));if(frameResult!=null)tf.put(m.id,frameResult);MarketContext.Retest rr=supervisor.run("retest",()->MarketContext.retest(tail));if(rr!=null)rt.put(m.id,rr);PriceActivity.Result activity=supervisor.run("price-activity",()->PriceActivity.compute(Structure.tail(h,1440)));if(activity!=null)aa.put(m.id,activity);cc.put(m.id,new LinkedHashMap<>());
-            if(m.target&&!h.isEmpty()){Forecast.Result result=supervisor.run("forecast",()->Forecast.compute(ms,hist,m,now,s,cache));if(result!=null)ff.put(m.id,result);}
+            NavigableMap<Long,Bar> h=hist.get(m.id);DataQuality.Result qr=supervisor.run(StageMonitor.Task.QUALITY,()->DataQuality.inspect(h,now));if(qr!=null)quality.put(m.id,qr);List<Bar> tail=Structure.tail(h,600);Structure.Result s=supervisor.run(StageMonitor.Task.STRUCTURE,()->Structure.analyze(tail));if(s!=null)ss.put(m.id,s);
+            List<Bar> longTail=Structure.tail(h,4500);LevelStudy lsResult=supervisor.run(StageMonitor.Task.LEVELS,()->LevelStudy.compute(longTail));if(lsResult!=null)ls.put(m.id,lsResult);List<MarketContext.Frame> frameResult=supervisor.run(StageMonitor.Task.FRAMES,()->MarketContext.frames(longTail));if(frameResult!=null)tf.put(m.id,frameResult);MarketContext.Retest rr=supervisor.run(StageMonitor.Task.RETEST,()->MarketContext.retest(tail));if(rr!=null)rt.put(m.id,rr);PriceActivity.Result activity=supervisor.run(StageMonitor.Task.ACTIVITY,()->PriceActivity.compute(Structure.tail(h,1440)));if(activity!=null)aa.put(m.id,activity);cc.put(m.id,new LinkedHashMap<>());
+            if(m.target&&!h.isEmpty()){Forecast.Result result=supervisor.run(StageMonitor.Task.FORECAST,()->Forecast.compute(ms,hist,m,now,s,cache));if(result!=null)ff.put(m.id,result);}
         }
         // Each unordered edge computed once; both views receive the same estimate with opposite lag orientation.
         for(int i=0;i<list.size();i++)for(int j=i+1;j<list.size();j++){
             if(closed||Thread.currentThread().isInterrupted())return;Market m=list.get(i),n=list.get(j);NavigableMap<Long,Bar> a=hist.get(m.id),b=hist.get(n.id);if(a.isEmpty()||b.isEmpty())continue;
             long end=Math.min(a.lastKey(),b.lastKey());if(now-end-MIN>120000)continue;
-            CrossMarket.Edge edge=supervisor.run("cross-market",()->CrossMarket.edge(a,b,end));if(edge!=null){cc.get(m.id).put(n.id,edge);cc.get(n.id).put(m.id,edge.reverse());}
+            CrossMarket.Edge edge=supervisor.run(StageMonitor.Task.CROSS,()->CrossMarket.edge(a,b,end));if(edge!=null){cc.get(m.id).put(n.id,edge);cc.get(n.id).put(m.id,edge.reverse());}
         }
         synchronized(this){
-            if(closed||epoch!=feedEpoch)return;cacheReport=cache.report();structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);activities.clear();activities.putAll(aa);frames.clear();frames.putAll(tf);retests.clear();retests.putAll(rt);computed=rev;computeError="";computeMs=(System.nanoTime()-started)/1000000;computeCount++;lastComputedAt=System.currentTimeMillis();
+            if(closed||epoch!=feedEpoch)return;cacheReport=cache.report();qualityReport=DataQuality.report(quality);structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);activities.clear();activities.putAll(aa);frames.clear();frames.putAll(tf);retests.clear();retests.putAll(rt);computed=rev;computeError="";computeMs=(System.nanoTime()-started)/1000000;computeCount++;lastComputedAt=System.currentTimeMillis();
             forecasts.keySet().retainAll(ff.keySet());
             for(Map.Entry<String,Forecast.Result> x:ff.entrySet()){
                 String id=x.getKey();Feed f=feeds.get(id);Forecast.Result r=x.getValue();long at=System.currentTimeMillis();

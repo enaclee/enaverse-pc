@@ -55,21 +55,41 @@ public final class FeatureStore {
         optional(b,w,"retest.level","price","existing causal 30m breakout/retest level, <=15 bars after trigger",Math.max(31,k),n,r==null?Double.NaN:r.level);
         optional(b,w,"retest.direction","sign","existing causal retest direction (-1/+1)",Math.max(31,k),n,r==null?Double.NaN:r.direction);
         optional(b,w,"retest.known_close","utc_ms","trigger open + (age+1)*minute; confirmation close not receipt",Math.max(31,k),n,r==null?Double.NaN:r.trigger+(r.age+1L)*MIN);
+        optional(b,w,"structure.previous_high","price","highest high of previous 30 bars, current excluded",31,n,s==null?Double.NaN:s.previousHigh);
+        optional(b,w,"structure.previous_low","price","lowest low of previous 30 bars, current excluded",31,n,s==null?Double.NaN:s.previousLow);
         LevelStudy ls=LevelStudy.compute(tail);
         add(b,w,"level.support.events","count","existing nonoverlapping prior-range touch study, resolved only within input",Math.max(36,k),n,ls.supportN,Role.DESCRIPTIVE);
         add(b,w,"level.resistance.events","count","existing nonoverlapping prior-range touch study, resolved only within input",Math.max(36,k),n,ls.resistanceN,Role.DESCRIPTIVE);
+        for(String side:new String[]{"support","resistance"}){
+            boolean support=side.equals("support");int events=support?ls.supportN:ls.resistanceN,br=support?ls.supportBreak:ls.resistanceBreak,bounce=support?ls.supportBounce:ls.resistanceBounce;
+            add(b,w,"level."+side+".breaks","count","existing confirmed break counts, forward outcome within historical prefix",Math.max(36,k),n,br,Role.DESCRIPTIVE);
+            add(b,w,"level."+side+".reactions","count","existing opposite reaction counts, within historical prefix",Math.max(36,k),n,bounce,Role.DESCRIPTIVE);
+            add(b,w,"level."+side+".unresolved","count","touch count minus breaks and reactions",Math.max(36,k),n,events-br-bounce,Role.DESCRIPTIVE);
+        }
         NavigableMap<Long,Bar> suffix=n==0?new TreeMap<>():map.tailMap(w.end-n*MIN,true);
         ScalpStructure.Result scalp=ScalpStructure.compute(suffix);
         optional(b,w,"scalp.balance.low","price","existing confirmed swing/balance algorithm",Math.max(21,Math.min(n,160)),n,scalp.balance()?scalp.low:Double.NaN);
         optional(b,w,"scalp.balance.high","price","existing confirmed swing/balance algorithm",Math.max(21,Math.min(n,160)),n,scalp.balance()?scalp.high:Double.NaN);
+        ScalpStructure.Event event=scalp.events.isEmpty()?null:scalp.events.get(scalp.events.size()-1);
+        optional(b,w,"scalp.event.price","price","last causal confirmed swing/break/retest event level",Math.max(5,Math.min(n,160)),n,event==null?Double.NaN:event.price);
+        optional(b,w,"scalp.event.direction","sign","last causal confirmed event direction",Math.max(5,Math.min(n,160)),n,event==null?Double.NaN:event.direction);
+        optional(b,w,"scalp.event.known_close","utc_ms","last causal event confirmation close",Math.max(5,Math.min(n,160)),n,event==null?Double.NaN:event.at);
         Map<Integer,MarketContext.Frame> frames=new HashMap<>();
         boolean contextInvalid=false;
         try{for(MarketContext.Frame f:MarketContext.frames(a))frames.put(f.minutes,f);}catch(IllegalArgumentException ex){contextInvalid=true;}
         for(int h:new int[]{5,15,60,240}){
-            MarketContext.Frame f=frames.get(h);int required=f==null?h:f.count*h;
+            MarketContext.Frame f=frames.get(h);
             // availability over the entire suffix is conservative (never earlier than actual input).
-            if(contextInvalid)b.add("context."+h+".change","bps","existing complete UTC-aligned context change",SOURCE,n+" contiguous M1",Role.DESCRIPTIVE,Quality.INVALID,Double.NaN,n,h,w.end,0);
-            else optional(b,w,"context."+h+".change","bps","existing complete UTC-aligned context change from first open to last close",Math.max(required,n),n,f==null?Double.NaN:f.change);
+            if(contextInvalid){
+                b.add("context."+h+".change","bps","existing complete UTC-aligned context change from first open to last close",SOURCE,h+"m, up to 30 contiguous complete bars",Role.DESCRIPTIVE,Quality.INVALID,Double.NaN,0,1,0,0);
+                b.add("context."+h+".rms","bps","sqrt(mean squared close-to-close log returns) across complete bars",SOURCE,h+"m, up to 30 contiguous complete bars",Role.DESCRIPTIVE,Quality.INVALID,Double.NaN,0,1,0,0);
+            }
+            else{
+                long known=n>0?w.availabilitySince(w.end-n*MIN):0;
+                long eventAt=f==null?0:f.endAt;
+                b.add("context."+h+".change","bps","existing complete UTC-aligned context change from first open to last close",SOURCE,h+"m, up to 30 contiguous complete bars",Role.DESCRIPTIVE,f==null?Quality.MISSING:Quality.AVAILABLE,f==null?Double.NaN:f.change,f==null?0:f.count,1,eventAt,known);
+                b.add("context."+h+".rms","bps","sqrt(mean squared close-to-close log returns) across complete bars",SOURCE,h+"m, up to 30 contiguous complete bars",Role.DESCRIPTIVE,f==null||f.count<2?Quality.MISSING:Quality.AVAILABLE,f==null?Double.NaN:f.rms,f==null?0:Math.max(0,f.count-1),1,eventAt,known);
+            }
         }
         long day=1440*MIN,dayEnd=w.end/day*day,dayStart=dayEnd-day;Bar first=map.get(dayStart),end=map.get(dayEnd-MIN);
         boolean daily=dayStart>=w.start&&first!=null&&end!=null&&map.subMap(dayStart,true,dayEnd,false).size()==1440;

@@ -7,6 +7,20 @@ import org.json.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class FeatureDeviceTest {
+    @Test public void liveFeatureCallerWorksOnIsolatedEngineWithoutNetwork()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String marketDb="feature-engine-"+UUID.randomUUID()+".db",evidenceDb="feature-evidence-"+UUID.randomUUID()+".db";
+        String id="linear:BTCUSDT";long now=System.currentTimeMillis(),elapsed=android.os.SystemClock.elapsedRealtime();
+        try(Engine engine=new Engine(c,marketDb,evidenceDb)){
+            engine.topBook(id,1,1,now,0,now,elapsed,new double[][]{{100,3}},new double[][]{{102,1}});
+            FeatureFrame result=engine.features(id);
+            assertEquals("LIVE_OBSERVED_WITH_STRICT_M1",result.scope);
+            assertEquals(101.5,result.get("book.l1.microprice").number,1e-10);
+            assertEquals(FeatureFrame.Quality.MISSING,result.get("return.1").quality);
+            assertTrue(result.values().size()>40);
+            assertEquals(result.sha256,result.json().getString("feature_sha256"));
+            try{engine.features("linear:UNKNOWN");fail();}catch(IllegalArgumentException expected){}
+        }finally{c.deleteDatabase(marketDb);c.deleteDatabase(evidenceDb);}
+    }
     @Test public void strictFeatureFrameMatchesFrozenReplayAndRejectsFutureInputs()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String name="features-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";

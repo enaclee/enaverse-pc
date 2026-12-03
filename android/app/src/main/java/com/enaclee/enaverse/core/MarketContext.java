@@ -4,8 +4,8 @@ import static com.enaclee.enaverse.core.Market.*;
 /** UTC aligned, completed higher timeframe windows and causal breakout/retest state. */
 public final class MarketContext {
     public static final class Frame{
-        public final int minutes,count;public final double high,low,rms,change;
-        Frame(int m,int n,double h,double l,double r,double c){minutes=m;count=n;high=h;low=l;rms=r;change=c;}
+        public final int minutes,count;public final double high,low,rms,change;public final long endAt;
+        Frame(int m,int n,double h,double l,double r,double c,long endAt){minutes=m;count=n;high=h;low=l;rms=r;change=c;this.endAt=endAt;}
     }
     public static List<Frame> frames(List<Bar> bars){
         List<Frame> out=new ArrayList<>();
@@ -23,7 +23,7 @@ public final class MarketContext {
             while(first>0&&last-first<29&&complete.get(first).t-complete.get(first-1).t==width)first--;
             double high=0,low=Double.POSITIVE_INFINITY,sq=0;int n=last-first+1;
             for(int i=first;i<=last;i++){Bar b=complete.get(i);high=Math.max(high,b.h);low=Math.min(low,b.l);if(i>first){double r=bps(b.c,complete.get(i-1).c);sq+=r*r;}}
-            out.add(new Frame(minutes,n,high,low,n>1?Math.sqrt(sq/(n-1)):Double.NaN,bps(complete.get(last).c,complete.get(first).o)));
+            out.add(new Frame(minutes,n,high,low,n>1?Math.sqrt(sq/(n-1)):Double.NaN,bps(complete.get(last).c,complete.get(first).o),complete.get(last).t+width));
         }
         return Collections.unmodifiableList(out);
     }

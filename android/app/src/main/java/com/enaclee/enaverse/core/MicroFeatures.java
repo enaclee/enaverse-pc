@@ -29,13 +29,14 @@ public final class MicroFeatures {
         v(b,"book.l50.depth_change","native_qty","current minus previous displayed total; cause unknown",book,"adjacent fresh L50 deltas",Role.CANDIDATE,q(dep&&Double.isFinite(depth.change)),dep?depth.change:Double.NaN,dep&&Double.isFinite(depth.change)?2:0,2,dep?depth.published:0,now);
         Quality oq=ofi==null||!fifty?Quality.MISSING:ofi.partial?Quality.PARTIAL:Quality.AVAILABLE;
         v(b,"book.ofi.normalized","ratio","mean best-queue OFI / average top depth per update",book,"60s; batched updates",Role.CANDIDATE,oq,ofi==null?Double.NaN:ofi.normalizedMean,ofi==null?0:ofi.count,1,0,now);
-        double buy=0,sell=0,block=0;int trades=0,n=0,partial=0,bins=0;long end=now/MIN*MIN;
+        double buy=0,sell=0,block=0,settledDelta=0;int trades=0,n=0,partial=0,bins=0,settled=0;long end=now/MIN*MIN;
         OrderFlow.Candle latest=null;
-        for(OrderFlow.Candle c:flow)if(c.t>=end-5*MIN&&c.t<end){buy+=c.buy;sell+=c.sell;block+=c.block;trades+=c.count;n++;Bar strict=eligible.get(c.t);boolean mismatch=strict==null||Math.abs(c.base-strict.v)>Math.max(1e-8,strict.v*.01);if(c.aggregatePartial||mismatch)partial++;if(c.footprintPartial||mismatch)bins++;if(latest==null||latest.t<c.t)latest=c;}
+        for(OrderFlow.Candle c:flow)if(c.t>=end-5*MIN&&c.t<end){buy+=c.buy;sell+=c.sell;block+=c.block;trades+=c.count;n++;Bar strict=eligible.get(c.t);boolean mismatch=strict==null||Math.abs(c.base-strict.v)>Math.max(1e-8,strict.v*.01);if(c.aggregatePartial||mismatch)partial++;if(c.footprintPartial||mismatch)bins++;if(!c.aggregatePartial&&!mismatch){settled++;settledDelta+=c.delta();if(latest==null||latest.t<c.t)latest=c;}}
         String fs="Bybit public trades; "+scope+"; price*size native units, block separate; no currency conversion";
         Quality fq=n==0?Quality.MISSING:n<5||partial>0?Quality.PARTIAL:Quality.AVAILABLE;
         v(b,"flow.delta5","price_x_native_qty","sum taker buy minus sell, regular trades",fs,"5 closed UTC minutes, observed",Role.CANDIDATE,fq,buy-sell,n,1,0,now);
         v(b,"flow.imbalance5","ratio","(buy-sell)/(buy+sell)",fs,"5 closed UTC minutes",Role.CANDIDATE,buy+sell>0?fq:Quality.MISSING,(buy-sell)/(buy+sell),n,1,0,now);
+        v(b,"flow.settled_delta5","price_x_native_qty","sum taker buy minus sell over aggregate-reconciled observed minutes only",fs,"5 closed UTC minutes; excludes partial aggregates",Role.CANDIDATE,settled==0?Quality.MISSING:settled<5?Quality.PARTIAL:Quality.AVAILABLE,settledDelta,settled,1,0,now);
         v(b,"flow.block5","price_x_native_qty","sum separately flagged block trades",fs,"5 closed UTC minutes",Role.DESCRIPTIVE,fq,block,n,1,0,now);
         v(b,"flow.intensity5","trades/sec","observed regular trade count / 300s; lower bound if partial",fs,"5 closed UTC minutes",Role.CANDIDATE,fq,trades/300d,n,1,0,now);
         v(b,"flow.aggregate_partial5","minutes","observed minutes with aggregate uncertainty",fs,"5 closed UTC minutes",Role.DESCRIPTIVE,q(n>0),partial,n,1,0,now);

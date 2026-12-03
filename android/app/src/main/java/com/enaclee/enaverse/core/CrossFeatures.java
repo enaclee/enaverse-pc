@@ -41,7 +41,7 @@ public final class CrossFeatures {
         return corr(ranks(x),ranks(y));
     }
     private static InstrumentRegistry.Spec spec(Live l,long now,long elapsed){
-        return l!=null&&l.instrument!=null&&l.instrument.fetch==InstrumentRegistry.Fetch.FOUND&&l.instrument.spec!=null&&l.instrument.spec.fresh(now,elapsed)&&l.instrument.spec.trading(now)?l.instrument.spec:null;
+        return l!=null&&l.instrument!=null&&l.instrument.fetch==InstrumentRegistry.Fetch.FOUND&&l.instrument.spec!=null&&l.market.id.equals(l.instrument.spec.id())&&l.instrument.spec.fresh(now,elapsed)&&l.instrument.spec.trading(now)?l.instrument.spec:null;
     }
     private static boolean aligned(Live a,Live b,long now,long elapsed){
         return a!=null&&b!=null&&a.quote!=null&&b.quote!=null&&a.quote.publishedAt<=now&&b.quote.publishedAt<=now&&a.quote.fresh(now,elapsed)&&b.quote.fresh(now,elapsed)&&Math.abs(a.quote.publishedAt-b.quote.publishedAt)<=2000;
@@ -81,6 +81,14 @@ public final class CrossFeatures {
         v(b,"cross.spearman.best","ratio","max absolute Spearman among -3..3 lags; discovery only",src,"same 120-minute sample",Role.DESCRIPTIVE,best,count,40,own.end,known);
         v(b,"cross.spearman.lag","minutes","positive means selected earlier than peer; no predictive proof",src,"same 120-minute sample",Role.DESCRIPTIVE,Double.isFinite(best)?bestLag:Double.NaN,count,40,own.end,known);
         v(b,"cross.spearman.instability","ratio","abs(first half zero-lag rho - second half rho)",src,"two chronological halves",Role.DESCRIPTIVE,stability,count,40,own.end,known);
+        double relative=ret(maps,selected.id,t,3)-ret(maps,peer,t,3);
+        v(b,"cross.relative_return3","bps","selected minus fixed-peer 3m log return",src,"3m",Role.CANDIDATE,relative,Double.isFinite(relative)?2:0,2,own.end,known);
+        // Current spread standardized using previous paired one-minute return spreads, not price level units.
+        double mean=0,m2=0;int spreads=0;
+        for(int i=1;i<=120;i++){double x=ret(maps,selected.id,t-i*MIN,1)-ret(maps,peer,t-i*MIN,1);if(Double.isFinite(x)){spreads++;double d=x-mean;mean+=d/spreads;m2+=d*(x-mean);}}
+        double latest=ret(maps,selected.id,t,1)-ret(maps,peer,t,1);
+        double z=spreads>=40&&m2>0&&Double.isFinite(latest)?(latest-mean)/Math.sqrt(m2/(spreads-1)):Double.NaN;
+        v(b,"cross.return_spread_z","z","current paired return spread minus prior mean, divided by prior sample SD",src,"120 previous paired minutes; current excluded",Role.CANDIDATE,z,spreads,40,own.end,known);
         // Factor residual: OLS fit only earlier observations, current return excluded from fit.
         String btc="linear:BTCUSDT";double sx=0,sy=0,sxx=0,sxy=0;int pairs=0;
         if(!selected.asset.equals("BTC"))for(int i=1;i<=120;i++){double x=ret(maps,btc,t-i*MIN,1),y=ret(maps,selected.id,t-i*MIN,1);if(Double.isFinite(x)&&Double.isFinite(y)){pairs++;sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;}}

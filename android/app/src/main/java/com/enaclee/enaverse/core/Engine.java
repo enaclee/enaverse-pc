@@ -34,8 +34,9 @@ public final class Engine implements AutoCloseable {
     private long scalpGeneration=0;private String qualityReport="Качество M1: ожидание",cacheReport="",experienceReport="Опыт: ожидание данных",hypothesisReport="Гипотеза: ожидание данных",graphReport="Граф: ожидание данных";private String scalpId="";private ScalpStudy.Result scalpResult;private FlowResearch.Result microResult;private long scalpAttempt=0,scalpEnd=-1,scalpPublished=-1;private String scalpScore="0 оценённых прогнозов CScalp";private long computeMs=0,computeCount=0,lastComputedAt=0;
     private long revision=0,computed=-1;private volatile boolean closed=false;private String computeError="",discovery="Ожидание списка срочных контрактов";
     private Runnable listener=()->{};
-    public Engine(Context c){
-        store=new Store(c.getApplicationContext());ledger=new ResearchLedger(c.getApplicationContext());deviceBudget=new DeviceBudget(c.getApplicationContext());
+    public Engine(Context c){this(c,"enacore7.db","research-evidence.db");}
+    Engine(Context c,String marketDb,String evidenceDb){
+        store=new Store(c.getApplicationContext(),marketDb);ledger=new ResearchLedger(c.getApplicationContext(),evidenceDb);deviceBudget=new DeviceBudget(c.getApplicationContext());
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
             ()->{try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}},

@@ -12,11 +12,11 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | D06 | P0 | L01 | Separate publish/matching timestamps, sequence | DEVICE_VERIFIED (run 61 offline) — live capture pending |
 | D07 | P1 | L02 | Conflicting duplicate candles | DEVICE_VERIFIED (run 65 offline) |
 | D08 | P1 | L01 | Instrument registry/status | DEVICE_VERIFIED (run 63 offline) — live trace pending |
-| D09 | P1 | L03 | History coverage | NOT_STARTED |
-| D10 | P1 | L03/L04 | Microstructure capacity/coverage | NOT_STARTED |
-| D11 | P1 | L03 | Event capture/replay | NOT_STARTED |
+| D09 | P1 | L03 | History coverage | CODE_READY — 90-day checkpoint and coverage; actual multi-month history pending |
+| D10 | P1 | L03/L04 | Microstructure capacity/coverage | IN_PROGRESS — bounded capture and observed partial replay; L04 aggregate coverage/units pending |
+| D11 | P1 | L03 | Event capture/replay | DEVICE_VERIFIED runs 72–73 baseline; extended replay candidate, live parity pending |
 | M01 | P0 | L06/L07 | Per-horizon validation | NOT_STARTED |
-| M02 | P0 | L03/L06 | Frozen OOS/experiment registry | NOT_STARTED |
+| M02 | P0 | L03/L06 | Frozen OOS/experiment registry | CODE_READY — immutable source datasets and partitions; L06 sealed experiments pending |
 | M03 | P1 | L06/L07 | KNN fair comparison and OOD | NOT_STARTED |
 | M04 | P1 | L05 | Regime discovery | NOT_STARTED |
 | M05 | P1 | L06/L09 | Multiple hypothesis control | NOT_STARTED |
@@ -29,7 +29,7 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | I02 | P1 | L11 | Task deadlines/cancellation | NOT_STARTED |
 | I03 | P1 | L11 | Android lifecycle and ARM evidence | NOT_STARTED |
 | I04 | P1 | L04/L11 | Per-result timestamps/revision | NOT_STARTED |
-| I05 | P1 | L02 | Separate memory/evidence backup | IN_PROGRESS — evidence CI and encrypted scoped memory candidate |
+| I05 | P1 | L02 | Separate memory/evidence backup | DEVICE_VERIFIED runs 68–69 — cross-install profile limitation |
 | I06 | P1 | L15 | Real-device/live proof | NOT_STARTED |
 | A01 | P1 | L13 | Bounded source search/continuation | NOT_STARTED |
 | A02 | P1 | L13 | Actual tool protocol compatibility | NOT_STARTED |

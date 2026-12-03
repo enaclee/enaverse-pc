@@ -5,6 +5,26 @@ import java.util.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class DatasetArchiveTest {
+    @Test public void optimizedCoverageMatchesReferenceAcrossMissingAndLateRows(){
+        Random random=new Random(8731);long m=Market.MIN,start=1800000000000L,end=start+180*m;
+        for(int run=0;run<30;run++){
+            List<ResearchDataset.Row> rows=new ArrayList<>();
+            for(int i=0;i<180;i++){
+                if(random.nextInt(8)==0)continue;long t=start+i*m,received=t+m,available=received+random.nextInt(90000);
+                String source=random.nextInt(8)==0?null:"REST_HISTORY";
+                long conflict=random.nextInt(10)==0?t+2*m:0;
+                if(source==null){received=0;available=0;}
+                rows.add(new ResearchDataset.Row(new Market.Bar(t,100,101,99,100,1),source,received,available,conflict));
+            }
+            ResearchDataset ds=new ResearchDataset("spot:XAUTUSDT",start,end,end+3*m,start+80*m,start+130*m,1+random.nextInt(12),1,1,random.nextInt(30001),rows);
+            Map<ResearchDataset.Partition,int[]> counts=ds.sampleCounts();
+            for(ResearchDataset.Partition p:ResearchDataset.Partition.values()){
+                int[] reference=new int[3];
+                for(long x=start;x<end;x+=m)if(ds.partition(x)==p){reference[0]++;if(!ds.inputs(x).isEmpty()){reference[1]++;if(ds.target(x)!=null)reference[2]++;}}
+                assertArrayEquals(reference,counts.get(p));
+            }
+        }
+    }
     @Test public void fixedSplitAndRealAvailabilitySurviveRoundTrip()throws Exception{
         long m=Market.MIN,start=1800000000000L,end=start+60*m;
         List<ResearchDataset.Row> rows=new ArrayList<>();

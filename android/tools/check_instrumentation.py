@@ -11,6 +11,7 @@ REQUIRED = {
     "AssistantRuntimeDeviceTest": {"toolsRespectScopeAndFormatMarkdown", "databaseCursorPreservesEveryForecastHorizon"},
     "NativeDeviceTest": {"nativeBatchParity"},
     "EventCaptureDeviceTest": {"actualPrivateCaptureVerifiesOnlyAfterWriterCloses"},
+    "DatasetDeviceTest": {"frozenDatasetDoesNotChangeWhenMarketArchiveChanges"},
     "ResearchLedgerDeviceTest": {"archiveOnlyStateChangesAndPreserveTransitions", "evidenceBackupRoundtripAndRejectDamage"},
     "StoreDeviceTest": {
         "migrationRetainsHistoryAndJournal",

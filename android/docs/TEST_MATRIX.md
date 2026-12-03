@@ -72,3 +72,5 @@ L03.2c review: independent suffix fingerprint test, ticker delta field provenanc
 L03.3 DatasetArchiveTest: split boundaries, late feature, future conflict, target separation, rolling coverage vs brute-force, readback/digest and damage. Android integration test pending.
 
 L03.4 HistoryPlanTest covers 129600 calendar minutes across 130 pages, fixed cursor/resume, listing/delivery alignment, boundaries. Network, actual multi-month coverage and physical resource measurement remain unverified. Android integration test pending.
+
+Run 73 verified 24/24. Final L03 candidate: required DatasetDeviceTest freeze/roundtrip/late conflict/coverage; randomized 30 scenarios compare optimized sample counts against per-origin reference; no model accuracy claim. Full build and exact APK device tests pending.

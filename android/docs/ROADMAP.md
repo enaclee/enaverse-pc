@@ -5,7 +5,7 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 | L00 | Baseline / provenance | DEVICE_VERIFIED — run 59, no physical ARM claim |
 | L01 | Feed reliability | IN_PROGRESS — L01.1–4 offline verified (run 63); physical live trace pending |
 | L02 | Data lineage / storage | DEVICE_VERIFIED — run 69; cross-install memory restore limitation remains |
-| L03 | Capture / replay | IN_PROGRESS — M1 replay CI / bounded event capture candidate |
+| L03 | Capture / replay | IN_PROGRESS — M1 and capture/prefix offline verified (runs 71–73); full L03 candidate includes datasets and history checkpoint, final CI/live evidence pending |
 | L04 | Shared features | NOT_STARTED |
 | L05 | Regime detection | NOT_STARTED |
 | L06 | Independent validation | NOT_STARTED |

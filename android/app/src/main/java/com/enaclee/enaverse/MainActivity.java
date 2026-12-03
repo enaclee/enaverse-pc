@@ -222,9 +222,22 @@ public final class MainActivity extends Activity {
         if(entries==null||entries.length==0){new AlertDialog.Builder(this).setTitle("Датасеты").setMessage("Сохранённых датасетов нет.").setPositiveButton("Закрыть",null).show();return;}
         Arrays.sort(entries,Comparator.comparingLong(File::lastModified).reversed());String[] names=new String[Math.min(entries.length,128)];for(int i=0;i<names.length;i++)names[i]=entries[i].getName();
         new AlertDialog.Builder(this).setTitle("Датасеты").setItems(names,(d,i)->{
-            final String[] report={null};boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,names[i]);report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;},error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Датасет проверен":"Ошибка датасета").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+            final String[] report={null};boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,names[i]);report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;},error->{if(!isDestroyed()){
+                AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(error==null?"Датасет проверен":"Ошибка датасета").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null);
+                if(error==null)dialog.setNeutralButton("Replay",(x,w)->chooseDatasetFrame(names[i]));dialog.show();
+            }});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         }).setNegativeButton("Закрыть",null).show();
+    }
+    private void chooseDatasetFrame(String name){
+        EditText at=new EditText(this);at.setSingleLine(true);at.setHint("2026-12-01T12:00:00Z");
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Момент решения UTC").setMessage("ISO-8601, точная граница минуты, внутри разрешённого раздела. Задержка решения берётся из манифеста. Будущий исход не показывается.").setView(at).setNegativeButton("Отмена",null).setPositiveButton("Replay",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            long origin;try{origin=java.time.Instant.parse(at.getText().toString().trim()).toEpochMilli();if(origin%MIN!=0)throw new IllegalArgumentException();}catch(RuntimeException e){at.setError("Нужна точная UTC-минута");return;}
+            dialog.dismiss();final File dir=datasetDirectory();final String[] report={null};
+            boolean ok=AnalysisService.maintain(service,()->report[0]=DatasetArchive.open(dir,name).dataset.frameReport(origin),error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Исторический вход":"Replay недоступен").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+            if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+        }));dialog.show();
     }
     private File captureDirectory(){return new File(getFilesDir(),"event-captures");}
     private void chooseCapture(){

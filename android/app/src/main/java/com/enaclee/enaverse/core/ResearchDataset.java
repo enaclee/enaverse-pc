@@ -51,6 +51,24 @@ public final class ResearchDataset {
             Row r=rows.get(t);if(r==null||r.quality(origin+decisionDelayMs)!=ReplayWindow.Quality.ELIGIBLE){out.clear();break;}out.put(t,r.bar);
         }return Collections.unmodifiableNavigableMap(out);
     }
+    /** Exact frozen input frame, diagnostic only until all required lookback bars are eligible. */
+    public ReplayWindow frame(long origin){
+        if(partition(origin)==Partition.EXCLUDED)throw new IllegalArgumentException("Decision outside allowed partition");
+        ReplayWindow.Builder b=new ReplayWindow.Builder(market,origin+decisionDelayMs,lookback);
+        for(Row r:rows.subMap(b.start(),true,b.end(),false).values())b.add(new ReplayWindow.Observation(r.bar,r.source,r.received,r.available),r.conflict);
+        return b.finish();
+    }
+    public String frameReport(long origin){
+        ReplayWindow f=frame(origin);StringBuilder s=new StringBuilder("REPLAY · ").append(market).append(" · ").append(partition(origin))
+            .append("\nUTC origin: ").append(java.time.Instant.ofEpochMilli(origin)).append("\nРешение: ").append(java.time.Instant.ofEpochMilli(f.decision))
+            .append("\nВходы: ").append(f.count(ReplayWindow.Quality.ELIGIBLE)).append(" / ").append(lookback).append("\nSHA-256 входов: ").append(f.inputSha256);
+        for(ReplayWindow.Quality q:ReplayWindow.Quality.values())s.append("\n").append(q).append(": ").append(f.count(q));
+        if(f.contiguousTail()==lookback){
+            Market.Bar last=f.eligible().lastEntry().getValue();s.append("\nПоследняя доступная цена закрытия: ").append(last.c);
+            for(int interval:new int[]{5,60,240,1440})s.append("\nКонтекст ").append(interval).append(" мин: ").append(context(origin,interval).size()).append(" полных свечей");
+        }else s.append("\nНедостаточно данных для полного входного окна; модель не вызывается.");
+        return s.append("\nИсход прогноза не включён в Replay.").toString();
+    }
     /** Complete UTC-aligned higher-timeframe bars derived only from eligible M1 inputs.
      * No partial, interpolated or future bars. Not a forecast feature registry (L04). */
     public NavigableMap<Long,Market.Bar> context(long origin,int minutes){

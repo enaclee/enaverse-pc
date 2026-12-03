@@ -177,7 +177,16 @@ public class StoreDeviceTest{
             s.write(id,Collections.singletonList(bar(origin-MIN,100)));
             assertTrue(s.forecast(id,f,origin+100,100));assertTrue(s.scalpForecast(id,r,origin+100));
             assertEquals(0,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
-            s.writeObserved(id,Collections.singletonList(bar(origin,101)),Store.BarSource.REST_HISTORY,now,0);
+            // Inject a failure in the second journal: neither actual nor its evidence may survive.
+            s.getWritableDatabase().execSQL("CREATE TRIGGER fixture_abort_outcome BEFORE UPDATE OF actual ON scalp_points WHEN NEW.actual IS NOT NULL BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+            try{s.writeObserved(id,Collections.singletonList(bar(origin,101)),Store.BarSource.REST_HISTORY,now,0);fail("Expected atomic rollback");}catch(android.database.sqlite.SQLiteException expected){}
+            assertEquals(0,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
+            assertEquals(0,s.assistantRows(id,"scalp_outcomes",0,0,10).getJSONArray("rows").length());
+            assertTrue(s.assistantRows(id,"forecast_points",0,0,10).getJSONArray("rows").getJSONArray(0).isNull(6));
+            assertTrue(s.assistantRows(id,"scalp_points",0,0,10).getJSONArray("rows").getJSONArray(0).isNull(8));
+            assertEquals(101,s.load(id).get(origin).c,0);
+            s.getWritableDatabase().execSQL("DROP TRIGGER fixture_abort_outcome");
+            assertEquals(0,s.writeObserved(id,Collections.singletonList(bar(origin,101)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0).inserted);
             org.json.JSONArray row=s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").getJSONArray(0);
             assertEquals(origin,row.getLong(0));assertEquals(1,row.getInt(1));assertEquals(origin+MIN,row.getLong(2));assertEquals(now,row.getLong(3));assertTrue(row.getLong(4)>=now);assertTrue(row.getLong(5)>=row.getLong(4));
             assertEquals(row.toString(),s.assistantRows(id,"scalp_outcomes",0,0,10).getJSONArray("rows").getJSONArray(0).toString());

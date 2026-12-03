@@ -38,3 +38,5 @@ L02.2a standalone exact-source JVM 30103 assertions and SQLite 11 assertions pas
 Run 65 verified 17/17 Android tests. L02.2b candidate: observedOutcomesAreAtomicAndRetainRealTimes (both families, delayed receipt, conflict before/after resolution, terminal mirror, backup roundtrip); migration5DoesNotInventLegacyOutcomeTimes (v5 migration, repeated old bar, v5 backup import). All prior tests retained. Candidate not yet CI verified.
 
 L02.2b local SQLite 3.46.1: 16/16 synthetic assertions on reconstructed production SQL, including restore relationship validation and timestamp CHECK; no Android runtime claim. Device tests also assert conflict quarantine in score/experience and known-vs-unknown counts.
+
+L02.2b device test includes forced SQLite abort in second journal, checks atomic rollback of both families, preserved canonical bar, and retry with original receipt. No new runtime trigger.

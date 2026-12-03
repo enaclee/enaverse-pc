@@ -20,3 +20,5 @@ L01.2: QuoteClockTest (4 fixtures), existing CoreTest book/OFI and ScalpTest quo
 L01.2 review adds fifth QuoteClockTest fixture: single-depth repair marks the sequence generation unknown; even matching seq does not override publication time. All previous cases retained.
 
 Run 60 completed successfully (16/16 Android tests), JVM/Lint/ABI passed. L01.2 local standalone JVM assertions 19/19, exact source blob IDs in PROJECT_STATE; not a full Android integration or live test. L01.2 CI still required.
+
+Run 61 verified (16/16). L01.3 FeedTelemetryTest: ACK vs receipt vs application, negative wall delta and null JSON, independent repair/disconnect, lifetime counters, timeout and request ID isolation. Actual integration BybitFeed -> Engine -> View/UI/AssistantContext. Candidate CI pending; no live capture.

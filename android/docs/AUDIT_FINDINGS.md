@@ -7,9 +7,9 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | D01 | P0 | L02 | Bar provenance / actual availability | NOT_STARTED |
 | D02 | P0 | L02 | Outcome resolution timestamps | NOT_STARTED |
 | D03 | P0 | L02 | Uniform publication invariant | NOT_STARTED |
-| D04 | P0 | L01 | Freshness incident needs real trace | BLOCKED for historical incident attribution; instrument diagnostics planned |
+| D04 | P0 | L01 | Freshness incident needs real trace | IN_PROGRESS — per-topic instrumentation candidate; historical incident still needs real trace |
 | D05 | P0 | L01 | Per-field derivative freshness | DEVICE_VERIFIED (offline build/run 60) — live coverage remains unverified |
-| D06 | P0 | L01 | Separate publish/matching timestamps, sequence | UNIT_VERIFIED (standalone exact-blob JVM harness) — Android CI and live capture pending |
+| D06 | P0 | L01 | Separate publish/matching timestamps, sequence | DEVICE_VERIFIED (run 61 offline) — live capture pending |
 | D07 | P1 | L02 | Conflicting duplicate candles | NOT_STARTED |
 | D08 | P1 | L01 | Instrument registry/status | NOT_STARTED |
 | D09 | P1 | L03 | History coverage | NOT_STARTED |

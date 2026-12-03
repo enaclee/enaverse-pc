@@ -8,12 +8,12 @@ public final class Liquidations {
     private double longs=0,shorts=0;
     public void reset(){events.clear();start=partialUntil=0;longs=shorts=0;}
     public void ready(long now){if(start==0)start=now;}
-    public void add(long t,String side,double size,double price,long now){
-        if(t<=0||t>now+2000||now-t>WINDOW||!Market.positive(size)||!Market.positive(price)||(!"Buy".equals(side)&&!"Sell".equals(side)))return;
-        if(!events.isEmpty()&&t<events.peekLast().t){partialUntil=Math.max(partialUntil,now+WINDOW);return;}
-        ready(now);double v=size*price;if(!Market.positive(v))return;
+    public boolean add(long t,String side,double size,double price,long now){
+        if(t<=0||t>now+2000||now-t>WINDOW||!Market.positive(size)||!Market.positive(price)||(!"Buy".equals(side)&&!"Sell".equals(side)))return false;
+        if(!events.isEmpty()&&t<events.peekLast().t){partialUntil=Math.max(partialUntil,now+WINDOW);return false;}
+        double v=size*price;if(!Market.positive(v))return false;ready(now);
         boolean l="Buy".equals(side);events.addLast(new Event(t,v,l));if(l)longs+=v;else shorts+=v;
-        expire(now);while(events.size()>CAP){partialUntil=Math.max(partialUntil,events.peekFirst().t+WINDOW);remove();}
+        expire(now);while(events.size()>CAP){partialUntil=Math.max(partialUntil,events.peekFirst().t+WINDOW);remove();}return true;
     }
     private void remove(){Event e=events.removeFirst();if(e.longs)longs-=e.v;else shorts-=e.v;}
     private void expire(long now){while(!events.isEmpty()&&now-events.peekFirst().t>WINDOW)remove();}

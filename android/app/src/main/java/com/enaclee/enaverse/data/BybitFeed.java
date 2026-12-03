@@ -6,61 +6,81 @@ import org.json.*;
 import java.util.*;
 import java.util.concurrent.*;
 import static com.enaclee.enaverse.core.Market.*;
+import com.enaclee.enaverse.core.FeedTelemetry.Topic;
+import com.enaclee.enaverse.core.FeedTelemetry.Ack;
+import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
 /** Two public WebSockets; no authentication, no private/trading endpoints. REST limited to history and discovery. */
 public final class BybitFeed implements AutoCloseable {
     private final Engine core;private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(),rest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Channel> channels=new HashMap<>();private volatile boolean closed=false;
     private final class Channel{
-        final String category;volatile WebSocket ws;volatile long last=0;int generation=0,attempt=0;boolean pending=false,opened=false;long openedAt=0;final Map<String,Long> repair=new HashMap<>();
+        final String category;volatile WebSocket ws;volatile long last=0;int generation=0,attempt=0;boolean pending=false,opened=false;long openedAt=0;final Map<String,Long> repair=new HashMap<>();final SubscriptionTracker subscriptions=new SubscriptionTracker();
         Channel(String c){category=c;}
         synchronized boolean current(int g){return !closed&&g==generation;}
         synchronized void connect(){
-            if(closed||ws!=null)return;pending=false;opened=false;int g=++generation;last=SystemClock.elapsedRealtime();core.connection(category,"Соединение…");
+            if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();int g=++generation;last=SystemClock.elapsedRealtime();core.connection(category,"Соединение…");
             ws=client.newWebSocket(new Request.Builder().url("wss://stream.bybit.com/v5/public/"+category).build(),new WebSocketListener(){
                 @Override public void onOpen(WebSocket s,Response r){
                     synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.clear();
                         for(Market m:core.markets())if(m.category.equals(category))subscribe(s,m);
                     }
                 }
-                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{message(category,new JSONObject(raw),utc,elapsed);}catch(Exception e){core.discovery("Ошибка сообщения "+category+": "+e.getClass().getSimpleName());}}}
+                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{JSONObject event=new JSONObject(raw);if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,utc,elapsed);else message(category,event,utc,elapsed);}catch(Exception e){core.discovery("Ошибка сообщения "+category+": "+e.getClass().getSimpleName());}}}
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
                 @Override public void onClosing(WebSocket s,int code,String reason){s.close(code,reason);}
             });
         }
-        JSONArray topics(Market m){JSONArray a=new JSONArray().put("orderbook.1."+m.symbol).put("orderbook.50."+m.symbol).put("publicTrade."+m.symbol).put("kline.1."+m.symbol);if(category.equals("linear"))a.put("tickers."+m.symbol);return a;}
+        List<Topic> mainTopics(){List<Topic> a=new ArrayList<>(Arrays.asList(Topic.L1,Topic.L50,Topic.TRADES,Topic.M1));if(category.equals("linear"))a.add(Topic.TICKER);return a;}
+        JSONArray topics(Market m,List<Topic> list){JSONArray a=new JSONArray();for(Topic t:list)a.put(t.prefix+m.symbol);return a;}
+        boolean sendSubscription(WebSocket socket,Market m,List<Topic> list){
+            long now=SystemClock.elapsedRealtime();SubscriptionTracker.Request r=subscriptions.begin(m.id,list,now);core.subscriptionRequested(m.id,list,now);
+            boolean sent=false;try{sent=socket.send(new JSONObject().put("op","subscribe").put("req_id",r.id).put("args",topics(m,list)).toString());return sent;}
+            catch(JSONException ignored){return false;}finally{if(!sent){subscriptions.finish(r.id);complete(r,Ack.SEND_FAILED,System.currentTimeMillis(),SystemClock.elapsedRealtime(),"send failed");}}
+        }
+        void complete(SubscriptionTracker.Request r,Ack result,long utc,long elapsed,String reason){
+            core.subscriptionResult(r.market,r.topics,result,elapsed);
+            if(r.topics.contains(Topic.LIQUIDATIONS)){if(result==Ack.CONFIRMED)core.liquidationReady(r.market,utc);else core.liquidationError(r.market,"Liquidation: "+result);}
+            else if(r.topics.size()>1)core.ack(r.market,result==Ack.CONFIRMED?"Подписка подтверждена":"Подписка: "+result+" "+reason);
+            else if(result!=Ack.CONFIRMED)core.error(r.market,"Подписка "+r.topics.get(0)+": "+result+" "+reason);
+        }
+        void handleAck(JSONObject event,long utc,long elapsed){
+            for(SubscriptionTracker.Request expired:subscriptions.expire(elapsed))complete(expired,Ack.TIMEOUT,utc,elapsed,"");
+            SubscriptionTracker.Request r=subscriptions.finish(event.optString("req_id"));if(r==null){core.discovery("WS "+category+": ACK без активного запроса");return;}
+            Object success=event.opt("success");Ack result=Boolean.TRUE.equals(success)?Ack.CONFIRMED:Ack.REFUSED;
+            complete(r,result,utc,elapsed,event.optString("ret_msg"));
+        }
         void subscribe(WebSocket s,Market m){
-            try{
-                if(!s.send(new JSONObject().put("op","subscribe").put("req_id",m.id).put("args",topics(m)).toString()))core.ack(m.id,"Ошибка отправки подписки");
-                if(category.equals("linear"))s.send(new JSONObject().put("op","subscribe").put("req_id","liq:"+m.id).put("args",new JSONArray().put("allLiquidation."+m.symbol)).toString());
-            }catch(JSONException ex){core.ack(m.id,"Ошибка подписки");}
+            sendSubscription(s,m,mainTopics());
+            if(category.equals("linear"))sendSubscription(s,m,Collections.singletonList(Topic.LIQUIDATIONS));
         }
         synchronized void add(Market m){if(opened&&ws!=null&&!closed)subscribe(ws,m);}
         synchronized void remove(Market m){
-            repair.remove(m.id+":1");repair.remove(m.id+":50");if(!opened||ws==null||closed)return;
-            try{JSONArray a=topics(m);if(category.equals("linear"))a.put("allLiquidation."+m.symbol);ws.send(new JSONObject().put("op","unsubscribe").put("args",a).toString());}catch(JSONException ignored){}
+            repair.remove(m.id+":1");repair.remove(m.id+":50");subscriptions.remove(m.id);if(!opened||ws==null||closed)return;
+            try{List<Topic> list=mainTopics();if(category.equals("linear"))list.add(Topic.LIQUIDATIONS);ws.send(new JSONObject().put("op","unsubscribe").put("args",topics(m,list)).toString());}catch(JSONException ignored){}
         }
         private void repairBooks(long now,long elapsed){
             if(!opened||elapsed-openedAt<30000||ws==null)return;
             int attempts=0;
             for(Market m:core.markets())if(m.category.equals(category))for(int depth:new int[]{1,50}){
                 String key=m.id+":"+depth;Long previous=repair.get(key);
-                if(core.quoteAge(m.id,depth,now,elapsed)<=30000||previous!=null&&elapsed-previous<120000)continue;
+                Topic topic=depth==1?Topic.L1:Topic.L50;
+                if(subscriptions.pending(m.id,topic)||core.quoteAge(m.id,depth,now,elapsed)<=30000||previous!=null&&elapsed-previous<120000)continue;
                 if(attempts++>=2)return;repair.put(key,elapsed);
                 JSONArray topics=new JSONArray().put("orderbook."+depth+"."+m.symbol);
                 try{core.resetBook(m.id,depth);
-                    if(!ws.send(new JSONObject().put("op","unsubscribe").put("args",topics).toString())||!ws.send(new JSONObject().put("op","subscribe").put("req_id","book:"+depth+":"+m.id).put("args",topics).toString())){retry(generation,"WS repair send failed");return;}
+                    if(!ws.send(new JSONObject().put("op","unsubscribe").put("args",topics).toString())||!sendSubscription(ws,m,Collections.singletonList(topic))){retry(generation,"WS repair send failed");return;}
                 }catch(JSONException ex){core.error(m.id,"Ошибка повторной подписки L"+depth);}
             }
         }
         synchronized void retry(int g,String why){retry(g,why,0);}
         synchronized void retry(int g,String why,long minimumDelayMs){
-            if(!current(g)||pending)return;generation++;opened=false;WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,Math.max(delay,minimumDelayMs),TimeUnit.MILLISECONDS);
+            if(!current(g)||pending)return;generation++;opened=false;subscriptions.reset();WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,Math.max(delay,minimumDelayMs),TimeUnit.MILLISECONDS);
         }
-        synchronized void pulse(){if(closed)return;if(category.equals("linear"))for(Market m:core.expireDated(System.currentTimeMillis()))remove(m);if(ws!=null){if(SystemClock.elapsedRealtime()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis(),SystemClock.elapsedRealtime());}}
+        synchronized void pulse(){if(closed)return;long elapsed=SystemClock.elapsedRealtime();for(SubscriptionTracker.Request expired:subscriptions.expire(elapsed))complete(expired,Ack.TIMEOUT,System.currentTimeMillis(),elapsed,"");if(category.equals("linear"))for(Market m:core.expireDated(System.currentTimeMillis()))remove(m);if(ws!=null){if(SystemClock.elapsedRealtime()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis(),SystemClock.elapsedRealtime());}}
         synchronized void refresh(){if(closed)return;generation++;if(ws!=null)ws.cancel();ws=null;connect();}
-        synchronized void stop(){generation++;opened=false;if(ws!=null)ws.cancel();ws=null;}
+        synchronized void stop(){generation++;opened=false;subscriptions.reset();if(ws!=null)ws.cancel();ws=null;}
     }
     public BybitFeed(Engine core){this.core=core;channels.put("spot",new Channel("spot"));channels.put("linear",new Channel("linear"));}
     public void start(){for(Channel c:channels.values())c.connect();timer.scheduleWithFixedDelay(()->{for(Channel c:channels.values())c.pulse();},20,20,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(this::backfill,0,15,TimeUnit.MINUTES);}
@@ -68,26 +88,24 @@ public final class BybitFeed implements AutoCloseable {
     private static Double optional(JSONObject o,String key){if(!o.has(key))return null;try{double x=d(o,key);return Double.isFinite(x)?x:Double.NaN;}catch(Exception e){return Double.NaN;}}
     private static double[][] levels(JSONArray a)throws JSONException{double[][] out=new double[a.length()][2];for(int i=0;i<a.length();i++){JSONArray r=a.getJSONArray(i);out[i][0]=Double.parseDouble(r.getString(0));out[i][1]=Double.parseDouble(r.getString(1));}return out;}
     private void message(String category,JSONObject j,long now,long elapsed)throws JSONException{
-        String topic=j.optString("topic","");
-        if(topic.isEmpty()){if("subscribe".equals(j.optString("op"))){String id=j.optString("req_id");if(id.startsWith("liq:")){if(j.optBoolean("success"))core.liquidationReady(id.substring(4),now);else core.liquidationError(id.substring(4),"Отказ liquidation: "+j.optString("ret_msg"));}else if(id.startsWith("book:1:")||id.startsWith("book:50:")){int split=id.indexOf(':',5);core.error(id.substring(split+1),j.optBoolean("success")?"Ожидание нового L"+id.substring(5,split):"Отказ стакана L"+id.substring(5,split)+": "+j.optString("ret_msg"));}else core.ack(id,j.optBoolean("success")?"Подписка подтверждена":"Отказ WS: "+j.optString("ret_msg"));}return;}
+        String topic=j.optString("topic","");if(topic.isEmpty())return;
         String symbol=topic.substring(topic.lastIndexOf('.')+1),id=category+":"+symbol;
+        Topic kind=Topic.parse(topic,symbol);if(kind==null)return;
+        FeedTelemetry.Batch batch=new FeedTelemetry.Batch();long published=j.optLong("ts",0);
         try{
-            if(topic.startsWith("orderbook.1.")){
-                JSONObject a=j.getJSONObject("data");if(!"snapshot".equals(j.optString("type"))||!symbol.equals(a.getString("s")))throw new JSONException("Invalid L1 envelope");
-                core.topBook(id,a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a")));
-            }else if(topic.startsWith("orderbook.50.")){
-                JSONObject a=j.getJSONObject("data");String type=j.getString("type");if(!symbol.equals(a.getString("s"))||!("snapshot".equals(type)||"delta".equals(type)))throw new JSONException("Invalid L50 envelope");
-                core.book(id,"snapshot".equals(type),a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a")));
-            }else if(topic.startsWith("kline.1.")){
-                JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);core.candle(id,new Bar(x.getLong("start"),d(x,"open"),d(x,"high"),d(x,"low"),d(x,"close"),d(x,"volume")),x.getBoolean("confirm"),now);}
-            }else if(topic.startsWith("publicTrade.")){
-                JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);String side=x.getString("S");if(symbol.equals(x.getString("s"))&&("Buy".equals(side)||"Sell".equals(side)))core.trades(id,x.getLong("T"),d(x,"p"),d(x,"v"),"Buy".equals(side),x.getString("i"),x.optBoolean("BT",false),now);}
-            }else if(topic.startsWith("allLiquidation.")){
-                JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);if(symbol.equals(x.getString("s")))core.liquidation(id,x.getLong("T"),x.getString("S"),d(x,"v"),d(x,"p"),now);}
-            }else if(topic.startsWith("tickers.")){
-                JSONObject x=j.getJSONObject("data");String type=j.getString("type");if(!("snapshot".equals(type)||"delta".equals(type))||("snapshot".equals(type)||x.has("symbol"))&&!symbol.equals(x.optString("symbol")))throw new JSONException("Invalid ticker envelope");core.ticker(id,"snapshot".equals(type),j.getLong("ts"),now,j.optLong("cs",0),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest"));
+            switch(kind){
+                case L1:{JSONObject a=j.getJSONObject("data");if(!"snapshot".equals(j.optString("type"))||!symbol.equals(a.getString("s")))throw new JSONException("Invalid L1 envelope");
+                    batch.add(core.topBook(id,a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a"))));break;}
+                case L50:{JSONObject a=j.getJSONObject("data");String type=j.getString("type");if(!symbol.equals(a.getString("s"))||!("snapshot".equals(type)||"delta".equals(type)))throw new JSONException("Invalid L50 envelope");
+                    batch.add(core.book(id,"snapshot".equals(type),a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a"))));break;}
+                case M1:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);batch.add(core.candle(id,new Bar(x.getLong("start"),d(x,"open"),d(x,"high"),d(x,"low"),d(x,"close"),d(x,"volume")),x.getBoolean("confirm"),now));}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
+                case TRADES:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);String side=x.getString("S");if(symbol.equals(x.getString("s"))&&("Buy".equals(side)||"Sell".equals(side)))batch.add(core.trades(id,x.getLong("T"),d(x,"p"),d(x,"v"),"Buy".equals(side),x.getString("i"),x.optBoolean("BT",false),now));else batch.add(Outcome.REJECTED);}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
+                case LIQUIDATIONS:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);if(symbol.equals(x.getString("s")))batch.add(core.liquidation(id,x.getLong("T"),x.getString("S"),d(x,"v"),d(x,"p"),now));else batch.add(Outcome.REJECTED);}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
+                case TICKER:{JSONObject x=j.getJSONObject("data");String type=j.getString("type");if(!("snapshot".equals(type)||"delta".equals(type))||("snapshot".equals(type)||x.has("symbol"))&&!symbol.equals(x.optString("symbol")))throw new JSONException("Invalid ticker envelope");
+                    batch.add(core.ticker(id,"snapshot".equals(type),j.getLong("ts"),now,j.optLong("cs",0),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest")));break;}
             }
-        }catch(Exception e){core.error(id,"Ошибка "+topic+": "+e.getClass().getSimpleName()+": "+e.getMessage());}
+        }catch(Exception e){batch.malformed=true;core.error(id,"Ошибка "+topic+": "+e.getClass().getSimpleName());}
+        finally{core.feedMessage(id,kind,published,now,elapsed,SystemClock.elapsedRealtime(),batch);}
     }
     private static final class HttpError extends Exception{final int code;HttpError(int c){super("HTTP "+c);code=c;}}
     private JSONObject get(String path,Map<String,String> params)throws Exception{

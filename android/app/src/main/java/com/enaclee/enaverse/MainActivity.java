@@ -284,6 +284,10 @@ public final class MainActivity extends Activity {
         s.append("\nПокрытие интервала (история): ").append(pc(r.coverage)).append("\n").append(v.scalpJournaled?"Экспериментальная кривая, результат будет проверен.":"Веер — историческое исследование, не прогноз.").append("\n\nЖурнал CScalp +5м:\n").append(v.scalpScore);
         return s.toString();
     }
+    private static String healthLabel(FeedTelemetry.Observation o){
+        if(o.messageAgeMs>=0)return "сообщение "+o.messageAgeMs+" мс назад"+(o.ack==FeedTelemetry.Ack.CONFIRMED?"":" · ACK "+o.ack)+(o.appliedAgeMs<0?" · нет принятых данных":" · принято "+o.appliedAgeMs+" мс назад");
+        switch(o.ack){case CONFIRMED:return "подписка подтверждена, ждём данные";case PENDING:return "ожидание подписки";case REFUSED:return "подписка отклонена";case TIMEOUT:return "нет ответа на подписку";case SEND_FAILED:return "ошибка отправки";case DISCONNECTED:return "нет соединения";default:return "подписка не запрошена";}
+    }
     private static String derivativeStatus(DerivativeState.Snapshot s,DerivativeState.Field field){
         switch(s.get(field).quality){case FRESH:return "";case STALE:return " · устарело";case INVALID:return " · неверные данные";case CLOCK_SKEW:return " · часы";default:return " · нет наблюдения";}
     }
@@ -293,7 +297,8 @@ public final class MainActivity extends Activity {
             String q=v.quote==null?(v.bars.isEmpty()?"—":price(v.bars.get(v.bars.size()-1).c)):price(v.quote.mid());
             chart.update(v,dark);if(chart.interacting())return;
             if(full){set(price,name+"   "+q+(v.quote==null?" · последнее закрытие":""));set(fullInfo,scalpMode&&chart.selectedMinute()<0?(v.scalp==null?"CScalp: расчёт":state(v.scalp.state)):candleDetail(v,true));return;}
-            set(status,overview);set(price,q);set(quoteNote,name+(v.quote==null?" · последнее закрытие, не live-котировка":" · L"+v.quote.depth+" · возраст "+Math.max(0,now-v.quote.event)+" мс"));
+            set(status,overview);set(price,q);StringBuilder sourceHealth=new StringBuilder();for(FeedTelemetry.Observation o:v.feedHealth)if(o.topic==FeedTelemetry.Topic.L1||o.topic==FeedTelemetry.Topic.L50)sourceHealth.append("\n").append(o.topic).append(": ").append(healthLabel(o));
+            set(quoteNote,name+(v.quote==null?" · последнее закрытие, не live-котировка":" · L"+v.quote.depth+" · возраст "+Math.max(0,now-v.quote.event)+" мс")+sourceHealth);
             for(Map.Entry<String,Button> a:assets.entrySet())style(a.getValue(),a.getKey().equals(v.market.asset));
             StringBuilder key=new StringBuilder(v.market.asset);for(Market m:markets)if(m.asset.equals(v.market.asset))key.append("|").append(m.id);
             if(!key.toString().equals(sourceKey)){sourceKey=key.toString();sourceRow.removeAllViews();sources.clear();for(Market m:markets)if(m.asset.equals(v.market.asset)){Button b=btn(m.symbol+" · "+(m.category.equals("spot")?"спот":"фьючерс"));b.setOnClickListener(x->choose(m.id));sources.put(m.id,b);addButton(sourceRow,b);}}

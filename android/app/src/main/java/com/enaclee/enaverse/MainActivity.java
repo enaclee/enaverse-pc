@@ -5,6 +5,8 @@ import android.net.Uri;
 import java.io.*;
 import com.enaclee.enaverse.data.Store;
 import com.enaclee.enaverse.data.ResearchBackup;
+import com.enaclee.enaverse.data.ResearchLedger;
+import com.enaclee.enaverse.data.EvidenceBackup;
 import com.enaclee.enaverse.data.AppUpdater;
 import androidx.core.content.FileProvider;
 import android.os.*;
@@ -25,7 +27,7 @@ import static com.enaclee.enaverse.core.Market.*;
 
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711;
+    private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714;
     private TextView maintenanceStatus,updateStatus;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -131,6 +133,9 @@ public final class MainActivity extends Activity {
         maintenanceStatus=text("Сохраняются свечи, прогнозы, результаты проверки и архив минутных объёмов.",12,true);maintenance.addView(maintenanceStatus);
         Button backup=btn("Сохранить резервную копию");backup.setOnClickListener(v->chooseBackup(false));maintenance.addView(backup);
         Button restore=btn("Восстановить резервную копию");restore.setOnClickListener(v->chooseBackup(true));maintenance.addView(restore);
+        maintenance.addView(text("Архив состояний гипотез хранится отдельно. Переписки ассистента в эти файлы не входят.",12,true));
+        Button exportEvidence=btn("Сохранить архив гипотез");exportEvidence.setOnClickListener(v->chooseBackup(false,true));maintenance.addView(exportEvidence);
+        Button importEvidence=btn("Восстановить архив гипотез");importEvidence.setOnClickListener(v->chooseBackup(true,true));maintenance.addView(importEvidence);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);
         Button about=btn("О приложении");about.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("О приложении").setMessage(BuildIdentity.report()).setPositiveButton("Закрыть",null).show());diagnostics.addView(about);
         Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?BuildIdentity.report()+"\nАнализ остановлен":e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});diagnostics.addView(copy);
@@ -165,28 +170,29 @@ public final class MainActivity extends Activity {
             startActivity(i);
         }catch(Exception e){updateMessage("Установка недоступна: "+e.getMessage());}
     }
-    private void chooseBackup(boolean restore){
+    private void chooseBackup(boolean restore){chooseBackup(restore,false);}
+    private void chooseBackup(boolean restore,boolean evidence){
         if(service==null||service.active()||AnalysisService.maintenance()){set(maintenanceStatus,"Сначала останови анализ.");return;}
-        Runnable open=()->{Intent i=new Intent(restore?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(restore?"*/*":"application/octet-stream");if(!restore)i.putExtra(Intent.EXTRA_TITLE,"ENACORE-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".ena");startActivityForResult(i,restore?IMPORT_BACKUP:EXPORT_BACKUP);};
-        if(restore)new AlertDialog.Builder(this).setTitle("Восстановление истории").setMessage("Только в пустую базу. Существующие исследования не перезаписываются. После восстановления можно запустить анализ.").setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->open.run()).show();else open.run();
+        Runnable open=()->{Intent i=new Intent(restore?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(restore?"*/*":"application/octet-stream");if(!restore)i.putExtra(Intent.EXTRA_TITLE,(evidence?"ENACORE-EVIDENCE-":"ENACORE-")+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+(evidence?".ene":".ena"));startActivityForResult(i,evidence?(restore?IMPORT_EVIDENCE:EXPORT_EVIDENCE):(restore?IMPORT_BACKUP:EXPORT_BACKUP));};
+        if(restore)new AlertDialog.Builder(this).setTitle(evidence?"Восстановление архива гипотез":"Восстановление истории").setMessage("Только в пустую соответствующую базу. Существующие записи не перезаписываются. После восстановления можно запустить анализ.").setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->open.run()).show();else open.run();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP))return;
-        Uri uri=data.getData();boolean restore=request==IMPORT_BACKUP;
+        super.onActivityResult(request,result,data);if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
+        Uri uri=data.getData();boolean restore=request==IMPORT_BACKUP||request==IMPORT_EVIDENCE,evidence=request==EXPORT_EVIDENCE||request==IMPORT_EVIDENCE;
         // The document picker may pause binding. Schedule once after the service connection resumes.
-        ui.post(()->performBackup(uri,restore,0));
+        ui.post(()->performBackup(uri,restore,evidence,0));
     }
-    private void performBackup(Uri uri,boolean restore,int attempt){
-        if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->performBackup(uri,restore,attempt+1),150);return;}
+    private void performBackup(Uri uri,boolean restore,boolean evidence,int attempt){
+        if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->performBackup(uri,restore,evidence,attempt+1),150);return;}
         if(isDestroyed())return;
         final long[] rows={0};final Context app=getApplicationContext();
         boolean ok=AnalysisService.maintain(service,()->{
-            try(Store store=new Store(app)){
-                if(restore){try(InputStream in=app.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Файл недоступен");rows[0]=ResearchBackup.restoreFrom(store.getWritableDatabase(),in);}}
+            try(android.database.sqlite.SQLiteOpenHelper store=evidence?new ResearchLedger(app):new Store(app)){
+                if(restore){try(InputStream in=app.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Файл недоступен");rows[0]=evidence?EvidenceBackup.restoreFrom(store.getWritableDatabase(),in):ResearchBackup.restoreFrom(store.getWritableDatabase(),in);}}
                 else{
                     File tmp=File.createTempFile("research-",".ena",app.getCacheDir());
                     try{
-                        try(OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){rows[0]=ResearchBackup.exportTo(store.getWritableDatabase(),out);}
+                        try(OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){rows[0]=evidence?EvidenceBackup.exportTo(store.getWritableDatabase(),out):ResearchBackup.exportTo(store.getWritableDatabase(),out);}
                         try(InputStream in=new FileInputStream(tmp);OutputStream out=app.getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Файл недоступен");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);out.flush();}
                     }finally{tmp.delete();}
                 }

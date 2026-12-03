@@ -10,7 +10,7 @@ REQUIRED = {
     "AssistantLayoutDeviceTest": {"loginDisappearsAndTranscriptFillsSpace"},
     "AssistantRuntimeDeviceTest": {"toolsRespectScopeAndFormatMarkdown", "databaseCursorPreservesEveryForecastHorizon"},
     "NativeDeviceTest": {"nativeBatchParity"},
-    "ResearchLedgerDeviceTest": {"archiveOnlyStateChangesAndPreserveTransitions"},
+    "ResearchLedgerDeviceTest": {"archiveOnlyStateChangesAndPreserveTransitions", "evidenceBackupRoundtripAndRejectDamage"},
     "StoreDeviceTest": {
         "migrationRetainsHistoryAndJournal",
         "flowArchiveIsImmutableAndMigrationPreservesRows",

@@ -36,7 +36,7 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | A03 | P1 | L13 | Multi-chat and retrieval | NOT_STARTED |
 | A04 | P1 | L02/L13 | Inactive-market archives | NOT_STARTED |
 | A05 | P1 | L13 | Context privacy and budget | NOT_STARTED |
-| A06 | P1 | L00/L13 | Installed SHA vs candidate; reviewable patches | IN_PROGRESS — installed identity wired, CI pending; source selection still later |
+| A06 | P1 | L00/L13 | Installed SHA vs candidate; reviewable patches | IN_PROGRESS — installed identity DEVICE_VERIFIED run 59; source selection still later |
 | U01 | P1 | L12 | Five workspaces | NOT_STARTED |
 | U02 | P1 | L12 | Evidence UX and accessibility | NOT_STARTED |
 | P01 | P2 | L00/L14 | PC/Android scope | IN_PROGRESS — scope documented, PC workflow later |

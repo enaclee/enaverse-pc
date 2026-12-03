@@ -75,7 +75,7 @@ public final class BybitFeed implements AutoCloseable {
             }else if(topic.startsWith("allLiquidation.")){
                 JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);if(symbol.equals(x.getString("s")))core.liquidation(id,x.getLong("T"),x.getString("S"),d(x,"v"),d(x,"p"),now);}
             }else if(topic.startsWith("tickers.")){
-                JSONObject x=j.getJSONObject("data");String type=j.getString("type");if(!symbol.equals(x.getString("symbol"))||!("snapshot".equals(type)||"delta".equals(type)))throw new JSONException("Invalid ticker envelope");core.ticker(id,"snapshot".equals(type),j.getLong("ts"),now,j.optLong("cs",0),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest"));
+                JSONObject x=j.getJSONObject("data");String type=j.getString("type");if(!("snapshot".equals(type)||"delta".equals(type))||("snapshot".equals(type)||x.has("symbol"))&&!symbol.equals(x.optString("symbol")))throw new JSONException("Invalid ticker envelope");core.ticker(id,"snapshot".equals(type),j.getLong("ts"),now,j.optLong("cs",0),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest"));
             }
         }catch(Exception e){core.error(id,"Ошибка "+topic+": "+e.getClass().getSimpleName()+": "+e.getMessage());}
     }

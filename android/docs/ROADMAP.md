@@ -2,7 +2,7 @@
 Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c56fc44e2788592510cdec88d21. Stable android-v7 and PC branches unchanged. Existing Android/PC implementations are distinct; legacy PC paper execution is not imported.
 | Layer | Scope | State |
 |---|---|---|
-| L00 | Baseline / provenance | CODE_READY — candidate CI pending |
+| L00 | Baseline / provenance | DEVICE_VERIFIED — run 59, no physical ARM claim |
 | L01 | Feed reliability | IN_PROGRESS — L01.1 independent ticker fields |
 | L02 | Data lineage / storage | NOT_STARTED |
 | L03 | Capture / replay | NOT_STARTED |

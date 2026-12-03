@@ -8,3 +8,6 @@ Tools: GitHub connector read/tree/commit/update-ref/CI; local JVM and Python ava
 
 ## L01.1 candidate checkpoint
 D05: CODE_READY — DerivativeState wired BybitFeed -> Engine.View -> MainActivity/AssistantContext/diagnostics. Three pure JVM test methods plus JSON assertions added. Snapshot schema now 2. No DB migration. L00 candidate run 59 started; inventory gate passed; final CI not yet verified at time of this change. Do not mark D05 verified until CI. Remaining L01 D04/D06/D08: clock-separated L1/L50, telemetry, metadata and live trace. No dependent model changes.
+
+## Verified checkpoint L00
+Run [59](https://github.com/enaclee/enaverse-pc/actions/runs/47144049986) at a81af58678e1383deb200d600dbc353feb4d4158: build and exact-artifact device-tests succeeded; signed publish skipped. L00 DEVICE_VERIFIED (x86_64 emulator), not model validation. L01.1 review: allow symbol omission on ticker delta, reject conflicting symbol; funding display retains five decimal places of percent instead of rounding small observations to zero. Candidate CI must pass separately. Run identity is Git HEAD, not guessed future commit. No DB or stable-branch changes.

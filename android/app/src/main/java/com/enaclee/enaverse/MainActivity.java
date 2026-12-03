@@ -8,6 +8,7 @@ import com.enaclee.enaverse.data.ResearchBackup;
 import com.enaclee.enaverse.data.ResearchLedger;
 import com.enaclee.enaverse.data.EvidenceBackup;
 import com.enaclee.enaverse.data.EventCaptureReader;
+import com.enaclee.enaverse.data.EventReplay;
 import com.enaclee.enaverse.data.AppUpdater;
 import androidx.core.content.FileProvider;
 import android.os.*;
@@ -194,12 +195,28 @@ public final class MainActivity extends Activity {
         boolean ok=AnalysisService.maintain(service,()->summary[0]=EventCaptureReader.verifyFile(dir,name),error->{
             if(isDestroyed())return;
             if(error!=null){new AlertDialog.Builder(this).setTitle("Запись не подтверждена").setMessage(error+"\nФайл сохранён без изменений.").setPositiveButton("Закрыть",null).show();return;}
-            new AlertDialog.Builder(this).setTitle("Запись проверена").setMessage(summary[0].report()).setNegativeButton("Закрыть",null).setPositiveButton("Экспорт",(d,w)->{
+            new AlertDialog.Builder(this).setTitle("Запись проверена").setMessage(summary[0].report()).setNegativeButton("Закрыть",null).setNeutralButton("Replay",(d,w)->chooseReplay(name,summary[0].lastFrameSequence)).setPositiveButton("Экспорт",(d,w)->{
                 pendingCaptureName=name;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name);
                 try{startActivityForResult(i,EXPORT_CAPTURE);}catch(ActivityNotFoundException e){pendingCaptureName=null;set(captureStatus,"Выбор файла недоступен");}
             }).show();
         });
         if(!ok)set(captureStatus,"Останови анализ и повтори проверку.");
+    }
+    private void chooseReplay(String name,long lastFrame){
+        if(lastFrame<=0){new AlertDialog.Builder(this).setTitle("Replay").setMessage("В записи нет рыночных сообщений.").setPositiveButton("Закрыть",null).show();return;}
+        EditText seq=new EditText(this);seq.setSingleLine(true);seq.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);seq.setText(Long.toString(lastFrame));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Исторический префикс").setMessage("Номер сохранённого события (1–"+lastFrame+"). По умолчанию последнее рыночное сообщение. Пропущенные записи не воспроизводятся.").setView(seq).setNegativeButton("Отмена",null).setPositiveButton("Воспроизвести",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            long n;try{n=Long.parseLong(seq.getText().toString());if(n<1||n>lastFrame)throw new NumberFormatException();}catch(NumberFormatException e){seq.setError("Номер вне диапазона");return;}
+            dialog.dismiss();replayCapture(name,n);
+        }));dialog.show();
+    }
+    private void replayCapture(String name,long sequence){
+        final EventReplay.Result[] result={null};final File dir=captureDirectory();
+        boolean ok=AnalysisService.maintain(service,()->result[0]=EventReplay.replayFile(dir,name,sequence),error->{
+            if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Историческое состояние":"Replay недоступен").setMessage(error==null?result[0].report():error).setPositiveButton("Закрыть",null).show();
+        });
+        if(!ok)set(captureStatus,"Останови анализ и повтори Replay.");
     }
     private void exportCapture(Uri uri,String name,int attempt){
         if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->exportCapture(uri,name,attempt+1),150);return;}

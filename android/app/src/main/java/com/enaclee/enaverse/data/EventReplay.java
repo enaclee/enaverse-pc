@@ -1,0 +1,121 @@
+package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.*;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+/** Isolated prefix replay. File integrity is verified before any result is returned.
+ * Local offer sequence is the decision boundary; no future frame can mutate the prefix.
+ * This is observed-input reconstruction, not original Engine application parity. */
+public final class EventReplay {
+    private EventReplay(){}
+    public static final String VERSION="enc1-prefix-v1";
+    public static final class Result {
+        public final String market,archiveSha256;
+        public final long sequence,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows;
+        public final int generation;
+        public final Market.Quote l1,l50,quote;
+        public final DerivativeState.Snapshot derivatives;
+        public final double buyNotional,sellNotional,blockNotional;
+        Result(State s,String hash){
+            market=s.market;archiveSha256=hash;sequence=s.cutoff;utc=s.utc;elapsed=s.elapsed;generation=s.generation;
+            frames=s.frames;applied=s.applied;ignored=s.ignored;rejected=s.rejected;gaps=s.gaps;resets=s.resets;tradeRows=s.tradeRows;
+            l1=fresh(s.q1,utc,elapsed);l50=fresh(s.q50,utc,elapsed);quote=Market.Quote.prefer(l50,l1,utc,elapsed);
+            derivatives=s.derivatives.snapshot(utc);
+            double b=0,a=0,block=0;
+            // Deliberately partial observed current segment, bounded by OrderFlow's own retention.
+            for(OrderFlow.Candle c:s.flow.snapshot(utc)){b+=c.buy;a+=c.sell;block+=c.block;}
+            buyNotional=b;sellNotional=a;blockNotional=block;
+        }
+        private static Market.Quote fresh(Market.Quote q,long now,long elapsed){return q!=null&&q.fresh(now,elapsed)?q:null;}
+        private static String quoteText(Market.Quote q){return q==null?"нет доступной котировки":String.format(Locale.ROOT,"bid %.10g / ask %.10g · imbalance %.5f",q.bid,q.ask,q.imbalance);}
+        public String report(){
+            StringBuilder s=new StringBuilder(market).append("\n").append(VERSION).append(" · запись №").append(sequence).append(" · ").append(java.time.Instant.ofEpochMilli(utc))
+                .append("\nL1: ").append(quoteText(l1)).append("\nL50: ").append(quoteText(l50))
+                .append("\nКадров до границы: ").append(frames).append(" · обработано строк/снимков: ").append(applied).append(" · пропущено обработчиком: ").append(ignored).append(" · отклонено: ").append(rejected)
+                .append("\nПропуски записи до границы: ").append(gaps).append(" · сбросы состояния: ").append(resets)
+                .append("\nСделок принято с начала префикса: ").append(tradeRows)
+                .append("\nЧастичный наблюдаемый поток текущего сегмента (price × size): buy ").append(buyNotional).append(" / sell ").append(sellNotional).append(" / block ").append(blockNotional);
+            for(DerivativeState.Field f:DerivativeState.Field.values()){DerivativeState.Observation o=derivatives.get(f);s.append("\n").append(f).append(": ").append(o.quality).append(o.quality==DerivativeState.Quality.FRESH?" "+o.value:"");}
+            return s.append("\nТолько сохранённые события до выбранной записи. Не доказана полнота биржевого потока, исходное применение ядром или единицы контракта. M1 и ликвидации в этом режиме не реконструируются.\nSHA-256 архива: ").append(archiveSha256).toString();
+        }
+    }
+    private static final class State implements EventCaptureReader.Observer {
+        final long cutoff;String market,symbol;long previous,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows;int generation=-1;boolean found;
+        final TopBook top=new TopBook();final Book book=new Book();final OrderFlow flow=new OrderFlow();final DerivativeState derivatives=new DerivativeState();
+        Market.Quote q1,q50;
+        State(long cutoff){this.cutoff=cutoff;}
+        @Override public void start(String m){market=m;symbol=m.substring(m.indexOf(':')+1);}
+        void reset(long now){top.reset();book.reset();flow.reset(now);derivatives.reset();q1=q50=null;resets++;}
+        void resetBook(boolean one){if(one){top.resetForRepair();q1=null;}else{book.resetForRepair();q50=null;}}
+        @Override public void record(long seq,long received,long monotonic,int g,String kind,String raw){
+            if(seq>cutoff)return;
+            boolean discontinuity=seq!=previous+1||generation!=-1&&generation!=g||previous>0&&(received<utc||monotonic<elapsed);
+            if(seq>previous+1)gaps+=seq-previous-1;
+            if(discontinuity)reset(received);
+            previous=seq;utc=received;elapsed=monotonic;generation=g;found=seq==cutoff;
+            if(!"FRAME".equals(kind)){
+                switch(kind){
+                    case "CONNECT":case "OPEN":case "DISCONNECT":case "REFRESH":case "STOP_CHANNEL":case "MARKET_REMOVED":case "PARSE_OR_PROCESS_ERROR":reset(received);break;
+                    case "BOOK_RESET":resetBook("1".equals(raw));break;
+                    default:break;
+                }return;
+            }
+            frames++;
+            FeedTelemetry.Topic topic=null;
+            try{
+                JSONObject j=new JSONObject(raw);topic=FeedTelemetry.Topic.parse(j.getString("topic"),symbol);
+                switch(topic){
+                    case L1:case L50:{
+                        JSONObject x=j.getJSONObject("data");String type=j.getString("type");boolean one=topic==FeedTelemetry.Topic.L1;
+                        if(!symbol.equals(x.getString("s"))||!("snapshot".equals(type)||!one&&"delta".equals(type)))throw new JSONException("Invalid book envelope");
+                        long published=j.getLong("ts"),matching=j.optLong("cts",0);
+                        // Conservative replay policy: exchange timestamps later than recorded receipt are not usable.
+                        if(published>received||matching>received)throw new JSONException("Future book time");
+                        Market.Quote old=one?q1:q50;
+                        if(old!=null&&!old.fresh(received,monotonic))resetBook(one);
+                        double[][] b=levels(x.getJSONArray("b")),a=levels(x.getJSONArray("a"));
+                        Market.Quote q=one?top.apply(x.getLong("u"),x.optLong("seq",0),published,matching,received,monotonic,b,a):book.apply("snapshot".equals(type),x.getLong("u"),x.optLong("seq",0),published,matching,received,monotonic,b,a);
+                        if(q==null)ignored++;else{if(one)q1=q;else q50=q;applied++;}break;
+                    }
+                    case TRADES:{
+                        JSONArray rows=j.getJSONArray("data");
+                        for(int i=0;i<rows.length();i++)try{
+                            JSONObject x=rows.getJSONObject(i);String side=x.getString("S");long t=x.getLong("T");
+                            if(!symbol.equals(x.getString("s"))||!("Buy".equals(side)||"Sell".equals(side))||t>received){rejected++;continue;}
+                            if(flow.add(t,num(x,"p"),num(x,"v"),"Buy".equals(side),x.getString("i"),x.optBoolean("BT",false),received)){tradeRows++;applied++;}else ignored++;
+                        }catch(JSONException|IllegalArgumentException ex){rejected++;}
+                        break;
+                    }
+                    case TICKER:{
+                        JSONObject x=j.getJSONObject("data");String type=j.getString("type");long published=j.getLong("ts");
+                        if(published>received||!("snapshot".equals(type)||"delta".equals(type))||("snapshot".equals(type)||x.has("symbol"))&&!symbol.equals(x.optString("symbol")))throw new JSONException("Invalid ticker envelope");
+                        if(derivatives.accept("snapshot".equals(type),published,received,j.optLong("cs",0),optional(x,"markPrice"),optional(x,"indexPrice"),optional(x,"fundingRate"),optional(x,"openInterest")))applied++;else ignored++;
+                        break;
+                    }
+                    // Explicitly unsupported in this phase, not silently simulated.
+                    case M1:case LIQUIDATIONS:ignored++;break;
+                }
+            }catch(JSONException|IllegalArgumentException ex){
+                rejected++;
+                if(topic==FeedTelemetry.Topic.L1||topic==FeedTelemetry.Topic.L50)resetBook(topic==FeedTelemetry.Topic.L1);
+                else if(topic==FeedTelemetry.Topic.TICKER)derivatives.reset();
+            }
+        }
+    }
+    private static double num(JSONObject x,String key)throws JSONException{return Double.parseDouble(x.getString(key));}
+    private static Double optional(JSONObject x,String key){if(!x.has(key))return null;try{double n=num(x,key);return Double.isFinite(n)?n:Double.NaN;}catch(Exception e){return Double.NaN;}}
+    private static double[][] levels(JSONArray a)throws JSONException{
+        if(a.length()>200)throw new JSONException("Too many levels");
+        double[][] out=new double[a.length()][2];for(int i=0;i<a.length();i++){JSONArray r=a.getJSONArray(i);if(r.length()!=2)throw new JSONException("Invalid level");out[i][0]=Double.parseDouble(r.getString(0));out[i][1]=Double.parseDouble(r.getString(1));}return out;
+    }
+    public static Result replay(InputStream in,long sequence)throws IOException{
+        if(sequence<=0)throw new IllegalArgumentException("Invalid decision sequence");
+        State state=new State(sequence);
+        EventCaptureReader.Summary summary=EventCaptureReader.scan(in,state);
+        if(!state.found)throw new IOException("Выбранная запись отсутствует или была пропущена");
+        return new Result(state,summary.sha256);
+    }
+    public static Result replayFile(File dir,String name,long sequence)throws IOException{
+        File f=EventCaptureReader.resolve(dir,name);try(InputStream in=new FileInputStream(f)){return replay(in,sequence);}
+    }
+}

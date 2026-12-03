@@ -13,10 +13,10 @@ public final class EventCaptureReader {
     private EventCaptureReader(){}
     public static final class Summary {
         public final String market,reason,sha256;
-        public final long created,offered,written,dropped,frames,firstReceipt,lastReceipt,bytes;
+        public final long created,offered,written,dropped,frames,firstReceipt,lastReceipt,bytes,lastFrameSequence;
         public final Map<FeedTelemetry.Topic,Long> topics;
-        Summary(String m,String r,String hash,long created,long offered,long written,long dropped,long frames,long first,long last,long bytes,Map<FeedTelemetry.Topic,Long> counts){
-            market=m;reason=r;sha256=hash;this.created=created;this.offered=offered;this.written=written;this.dropped=dropped;this.frames=frames;firstReceipt=first;lastReceipt=last;this.bytes=bytes;
+        Summary(String m,String r,String hash,long created,long offered,long written,long dropped,long frames,long first,long last,long bytes,long lastFrameSequence,Map<FeedTelemetry.Topic,Long> counts){
+            market=m;reason=r;sha256=hash;this.created=created;this.offered=offered;this.written=written;this.dropped=dropped;this.frames=frames;firstReceipt=first;lastReceipt=last;this.bytes=bytes;this.lastFrameSequence=lastFrameSequence;
             topics=Collections.unmodifiableMap(new EnumMap<>(counts));
         }
         public String report(){
@@ -35,7 +35,13 @@ public final class EventCaptureReader {
         }
     }
     private static String hex(byte[] b){StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.ROOT,"%02x",x&255));return s.toString();}
-    public static Summary verify(InputStream source)throws IOException{
+    /** Internal observer; no public consumer sees unverified records. */
+    interface Observer {
+        void start(String market)throws IOException;
+        void record(long seq,long utc,long elapsed,int generation,String kind,String raw)throws IOException;
+    }
+    public static Summary verify(InputStream source)throws IOException{return scan(source,null);}
+    static Summary scan(InputStream source,Observer observer)throws IOException{
         Bounded bounded=new Bounded(new BufferedInputStream(source,65536));
         try{
             MessageDigest hash=MessageDigest.getInstance("SHA-256");DigestInputStream digest=new DigestInputStream(bounded,hash);DataInputStream d=new DataInputStream(digest);
@@ -43,8 +49,9 @@ public final class EventCaptureReader {
             String market=d.readUTF();long created=d.readLong(),limit=d.readLong();
             if(!market.matches("(spot|linear):[A-Z0-9-]{2,45}")||created<=0||limit<1024||limit>EventRecorder.SESSION_BYTES)throw new IOException("Invalid capture header");
             bounded.limit=limit;
+            if(observer!=null)observer.start(market);
             String symbol=market.substring(market.indexOf(':')+1);
-            long count=0,frames=0,previous=0,first=0,last=0;
+            long count=0,frames=0,previous=0,first=0,last=0,lastFrameSequence=0;
             int generation=-1;
             EnumMap<FeedTelemetry.Topic,Long> counts=new EnumMap<>(FeedTelemetry.Topic.class);
             for(FeedTelemetry.Topic topic:FeedTelemetry.Topic.values())if(market.startsWith("linear:")||topic!=FeedTelemetry.Topic.TICKER&&topic!=FeedTelemetry.Topic.LIQUIDATIONS)counts.put(topic,0L);
@@ -56,7 +63,7 @@ public final class EventCaptureReader {
                     if(offered<0||written!=count||lost<0||offered<written||offered-written!=lost||previous>offered||!("STOPPED".equals(reason)||"LIMIT".equals(reason)))throw new IOException("Invalid capture totals");
                     digest.on(false);byte[] expected=hash.digest(),stored=new byte[32];d.readFully(stored);
                     if(!MessageDigest.isEqual(expected,stored)||d.read()!=-1)throw new IOException("Capture checksum or trailing data mismatch");
-                    return new Summary(market,reason,hex(stored),created,offered,written,lost,frames,first,last,bounded.n,counts);
+                    return new Summary(market,reason,hex(stored),created,offered,written,lost,frames,first,last,bounded.n,lastFrameSequence,counts);
                 }
                 if(tag!=EventRecorder.RECORD)throw new IOException("Invalid capture record tag");
                 long seq=d.readLong(),utc=d.readLong(),elapsed=d.readLong();int g=d.readInt();String kind=d.readUTF();int size=d.readInt();
@@ -67,10 +74,11 @@ public final class EventCaptureReader {
                 if("FRAME".equals(kind)){
                     JSONObject event=new JSONObject(raw);FeedTelemetry.Topic topic=FeedTelemetry.Topic.parse(event.optString("topic"),symbol);
                     if(topic==null||market.startsWith("spot:")&&(topic==FeedTelemetry.Topic.TICKER||topic==FeedTelemetry.Topic.LIQUIDATIONS))throw new IOException("Frame outside capture market scope");
-                    frames++;counts.put(topic,counts.get(topic)+1);
+                    frames++;lastFrameSequence=seq;counts.put(topic,counts.get(topic)+1);
                 }else if("BOOK_RESET".equals(kind)){
                     if(!"1".equals(raw)&&!"50".equals(raw))throw new IOException("Invalid book reset");
                 }else if(!"SUB_REQUEST".equals(kind)&&!"SUB_RESULT".equals(kind)&&!raw.isEmpty())throw new IOException("Unexpected control payload");
+                if(observer!=null)observer.record(seq,utc,elapsed,g,kind,raw);
                 if(count==0)first=utc;last=utc;count++;previous=seq;generation=g;
             }
         }catch(EOFException e){throw new IOException("Incomplete capture",e);}

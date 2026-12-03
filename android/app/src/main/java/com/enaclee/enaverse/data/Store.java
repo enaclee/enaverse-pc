@@ -50,6 +50,22 @@ public final class Store extends SQLiteOpenHelper {
             while(c.moveToNext())out.add(new com.enaclee.enaverse.core.FlowResearch.Observation(c.getLong(0),c.getLong(1),c.getDouble(2),c.getDouble(3)));
         }return out;
     }
+    /** Fixed read-only query shapes. No arbitrary SQL from the assistant. */
+    public synchronized org.json.JSONObject assistantRows(String id,String table,long before,int limit)throws org.json.JSONException{
+        if(limit<1||limit>200||before<0)throw new IllegalArgumentException("Invalid query bounds");
+        String columns,time;switch(table){
+            case "bars":columns="t,o,h,l,c,v";time="t";break;
+            case "flow_minutes":columns="t,available_at,buy,sell,block,base,n,method";time="t";break;
+            case "forecast_points":columns="origin,h,anchor,median,lo,hi,actual";time="origin";break;
+            case "scalp_points":columns="origin,h,model,created,anchor,median,lo,hi,actual";time="origin";break;
+            default:throw new IllegalArgumentException("Unknown table");
+        }
+        long cutoff=before==0?Long.MAX_VALUE:before;JSONArray rows=new JSONArray();String order=time+" DESC"+("origin".equals(time)?",h ASC":"");
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT "+columns+" FROM "+table+" WHERE m=? AND "+time+"<? ORDER BY "+order+" LIMIT ?",new String[]{id,Long.toString(cutoff),Integer.toString(limit)})){
+            while(c.moveToNext()){JSONArray row=new JSONArray();for(int i=0;i<c.getColumnCount();i++){switch(c.getType(i)){case Cursor.FIELD_TYPE_NULL:row.put(org.json.JSONObject.NULL);break;case Cursor.FIELD_TYPE_INTEGER:row.put(c.getLong(i));break;case Cursor.FIELD_TYPE_FLOAT:double v=c.getDouble(i);row.put(Double.isFinite(v)?v:org.json.JSONObject.NULL);break;case Cursor.FIELD_TYPE_STRING:row.put(c.getString(i));break;default:throw new IllegalStateException("Unexpected column");}}rows.put(row);}
+        }
+        return new org.json.JSONObject().put("market",id).put("table",table).put("columns",new JSONArray(Arrays.asList(columns.split(",")))).put("rows",rows).put("limit",limit).put("before_exclusive_ms",before).put("captured_at_ms",System.currentTimeMillis());
+    }
     public synchronized long oldest(String id){try(Cursor c=getReadableDatabase().rawQuery("SELECT min(t) FROM bars WHERE m=?",new String[]{id})){return c.moveToFirst()&&!c.isNull(0)?c.getLong(0):0;}}
     public synchronized NavigableMap<Long,Market.Bar> loadResearch(String id,int cap){
         cap=Math.max(1,Math.min(20160,cap));

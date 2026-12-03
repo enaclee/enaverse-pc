@@ -54,6 +54,10 @@ public final class ReplayWindow {
         observations=Collections.unmodifiableNavigableMap(new TreeMap<>(obs));retrospective=Collections.unmodifiableMap(new EnumMap<>(counts));inputSha256=hash();
     }
     public NavigableMap<Long,Market.Bar> eligible(){NavigableMap<Long,Market.Bar> out=new TreeMap<>();for(Observation o:observations.values())out.put(o.bar.t,o.bar);return Collections.unmodifiableNavigableMap(out);}
+    /** Latest recorded availability over the exact eligible contiguous suffix. */
+    public long availabilitySince(long from){
+        long latest=0;for(long t=from;t<end;t+=Market.MIN){Observation o=observations.get(t);if(o==null)return 0;latest=Math.max(latest,o.available);}return latest;
+    }
     public int count(Quality q){return retrospective.get(q);}
     public int contiguousTail(){int n=0;for(long t=end-Market.MIN;t>=start&&observations.containsKey(t);t-=Market.MIN)n++;return n;}
     private String hash(){

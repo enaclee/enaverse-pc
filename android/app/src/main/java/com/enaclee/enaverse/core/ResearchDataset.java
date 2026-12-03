@@ -67,7 +67,7 @@ public final class ResearchDataset {
             Market.Bar last=f.eligible().lastEntry().getValue();s.append("\nПоследняя доступная цена закрытия: ").append(last.c);
             for(int interval:new int[]{5,60,240,1440})s.append("\nКонтекст ").append(interval).append(" мин: ").append(context(origin,interval).size()).append(" полных свечей");
         }else s.append("\nНедостаточно данных для полного входного окна; модель не вызывается.");
-        return s.append("\nИсход прогноза не включён в Replay.").toString();
+        return s.append("\nИсход прогноза не включён в Replay.\n\n").append(FeatureStore.compute(f).report()).toString();
     }
     /** Complete UTC-aligned higher-timeframe bars derived only from eligible M1 inputs.
      * No partial, interpolated or future bars. Not a forecast feature registry (L04). */

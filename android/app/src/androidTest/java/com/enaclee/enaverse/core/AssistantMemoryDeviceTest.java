@@ -5,6 +5,10 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import com.enaclee.enaverse.data.AssistantMemory;
 public class AssistantMemoryDeviceTest {
+    @Test public void chatPaginationKeepsAccountAndOrder(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="assistant-test-"+java.util.UUID.randomUUID()+".db";
+        try(AssistantMemory m=new AssistantMemory(c,name)){for(int i=0;i<25;i++)m.addTurn("A","q"+i,"a"+i);m.addTurn("B","other","private");java.util.List<AssistantMemory.Turn> recent=m.page("A",Long.MAX_VALUE,12);assertEquals(12,recent.size());assertEquals("q13",recent.get(0).question);assertEquals("q24",recent.get(11).question);java.util.List<AssistantMemory.Turn> earlier=m.page("A",recent.get(0).id,12);assertEquals("q1",earlier.get(0).question);assertEquals("q12",earlier.get(11).question);assertEquals(1,m.page("A",earlier.get(0).id,12).size());assertEquals("other",m.page("B",Long.MAX_VALUE,12).get(0).question);}finally{c.deleteDatabase(name);}
+    }
     @Test public void unicodeRecall() {
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="assistant-test-"+java.util.UUID.randomUUID()+".db";
         try(AssistantMemory m=new AssistantMemory(c,name)){m.addTurn("A","ЗОЛОТО не обновляется","Старое решение");for(int i=0;i<21;i++)m.addTurn("A","Другой вопрос "+i,"Ответ");assertTrue(m.relevant("A","золото").contains("Старое решение"));assertTrue(m.relevant("B","золото").isEmpty());}finally{c.deleteDatabase(name);}

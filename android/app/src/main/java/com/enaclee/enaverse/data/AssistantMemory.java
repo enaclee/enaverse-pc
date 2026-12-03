@@ -25,6 +25,17 @@ public final class AssistantMemory extends SQLiteOpenHelper {
         for(Note n:hits){if(count++>=12)break;String excerpt=n.body;if(excerpt.length()>16000){String lower=excerpt.toLowerCase(Locale.ROOT);int at=-1;for(String term:terms){at=lower.indexOf(term);if(at>=0)break;}int begin=at<0?Math.max(0,excerpt.length()-16000):Math.max(0,Math.min(at-2000,excerpt.length()-16000));excerpt="[Выдержка из полной локальной заметки]\n"+excerpt.substring(begin,Math.min(excerpt.length(),begin+16000));}String entry=n.title+"\n"+excerpt+"\n\n";if(out.length()+entry.length()<=64000)out.append(entry);}
         return out.toString();
     }
+    /** UI pagination is separate from the bounded model-context history. No rows are removed. */
+    public static final class Turn {
+        public final long id,created;public final String question,answer;
+        Turn(long id,long created,String question,String answer){this.id=id;this.created=created;this.question=question;this.answer=answer;}
+    }
+    public synchronized List<Turn> page(String profile,long before,int limit){
+        int cap=Math.max(1,Math.min(20,limit));List<Turn> out=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,created,question,answer FROM turns WHERE profile=? AND id<? ORDER BY id DESC LIMIT ?",new String[]{profile,Long.toString(before),Integer.toString(cap)})){
+            while(c.moveToNext())out.add(new Turn(c.getLong(0),c.getLong(1),c.getString(2),c.getString(3)));
+        }Collections.reverse(out);return Collections.unmodifiableList(out);
+    }
     public synchronized String history(String profile){StringBuilder b=new StringBuilder();List<String> entries=new ArrayList<>();int size=0;try(Cursor c=getReadableDatabase().rawQuery("SELECT question,answer FROM turns WHERE profile=? ORDER BY id DESC LIMIT 20",new String[]{profile})){while(c.moveToNext()){String entry="Пользователь: "+c.getString(0)+"\nАссистент: "+c.getString(1)+"\n\n";if(size+entry.length()>32000)break;entries.add(entry);size+=entry.length();}}Collections.reverse(entries);for(String entry:entries)b.append(entry);return b.toString();}
     public synchronized String relevant(String profile,String question){
         LinkedHashSet<String> terms=new LinkedHashSet<>();for(String t:question.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+"))if(t.length()>=4&&terms.size()<6)terms.add(t);

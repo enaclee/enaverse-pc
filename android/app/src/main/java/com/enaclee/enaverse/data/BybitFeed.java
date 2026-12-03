@@ -132,10 +132,25 @@ public final class BybitFeed implements AutoCloseable {
         core.discovery("Срочные gold: найдено "+n+", сверх лимита "+skipped);
         // New contracts subscribe individually; no reset of the other linear feeds.
     }
+    /** Exact symbol lookup: empty list does not imply delisting, failure retains last spec. */
+    private void refreshInstruments()throws InterruptedException,HttpError{
+        for(Market m:core.markets()){
+            if(closed||Thread.currentThread().isInterrupted())return;
+            Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);
+            try{
+                JSONObject result=get("/v5/market/instruments-info",p).getJSONObject("result");
+                long utc=System.currentTimeMillis();InstrumentRegistry.Spec spec=InstrumentRegistry.parseExact(m.category,m.symbol,result,utc,SystemClock.elapsedRealtime());
+                core.instrumentResult(m.id,spec,spec==null?InstrumentRegistry.Fetch.NOT_RETURNED:InstrumentRegistry.Fetch.FOUND,utc);
+            }catch(HttpError ex){core.instrumentResult(m.id,null,InstrumentRegistry.Fetch.ERROR,System.currentTimeMillis());if(ex.code==403||ex.code==429)throw ex;}
+            catch(Exception ex){core.instrumentResult(m.id,null,InstrumentRegistry.Fetch.ERROR,System.currentTimeMillis());}
+            Thread.sleep(250);
+        }
+    }
     private void backfill(){
         if(closed)return;
         try{discover();}catch(HttpError e){core.discovery("Срочные gold: "+e.getMessage()+"; WS остаётся активным");if(e.code==403||e.code==429){for(Market m:core.markets())core.rest(m.id,e.getMessage()+" · пауза REST 15 мин");return;}}
         catch(Exception e){core.discovery("Срочные gold: "+e.getClass().getSimpleName()+": "+e.getMessage());}
+        try{refreshInstruments();}catch(HttpError e){for(Market m:core.markets())core.rest(m.id,e.getMessage()+" · пауза REST 15 мин");return;}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         for(Market m:core.markets()){
             if(closed||Thread.currentThread().isInterrupted())return;
             try{

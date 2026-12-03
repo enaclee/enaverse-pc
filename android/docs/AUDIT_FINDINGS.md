@@ -11,7 +11,7 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | D05 | P0 | L01 | Per-field derivative freshness | DEVICE_VERIFIED (offline build/run 60) — live coverage remains unverified |
 | D06 | P0 | L01 | Separate publish/matching timestamps, sequence | DEVICE_VERIFIED (run 61 offline) — live capture pending |
 | D07 | P1 | L02 | Conflicting duplicate candles | NOT_STARTED |
-| D08 | P1 | L01 | Instrument registry/status | NOT_STARTED |
+| D08 | P1 | L01 | Instrument registry/status | CODE_READY — exact lookup and status gate; CI and live trace pending |
 | D09 | P1 | L03 | History coverage | NOT_STARTED |
 | D10 | P1 | L03/L04 | Microstructure capacity/coverage | NOT_STARTED |
 | D11 | P1 | L03 | Event capture/replay | NOT_STARTED |

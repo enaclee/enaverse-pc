@@ -24,3 +24,5 @@ Run 60 completed successfully (16/16 Android tests), JVM/Lint/ABI passed. L01.2 
 Run 61 verified (16/16). L01.3 FeedTelemetryTest: ACK vs receipt vs application, negative wall delta and null JSON, independent repair/disconnect, lifetime counters, timeout and request ID isolation. Actual integration BybitFeed -> Engine -> View/UI/AssistantContext. Candidate CI pending; no live capture.
 
 L01.3 follow-up: FeedRepairPolicyTest two fixtures (42-topic fairness across pulses, cooldown/eligibility/reset); full operator vs compact assistant diagnostics assertions. CI pending.
+
+Run 62 passed 16/16. L01.4 InstrumentRegistryTest: exact category/symbol, duplicate/missing, decimal preservation, retained failed/empty result, known non-trading/delivery gate, stale monotonic timestamp and invalid precision. Actual caller BybitFeed.refreshInstruments -> Engine -> View/UI/AssistantContext and publication gates. Candidate CI pending.

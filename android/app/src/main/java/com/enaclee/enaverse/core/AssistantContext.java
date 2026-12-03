@@ -18,13 +18,13 @@ public final class AssistantContext {
     }
     private static Object nullable(long n){return n<0?JSONObject.NULL:n;}
     public static String capture(Engine e,String id,long now)throws JSONException{
-        JSONObject out=new JSONObject().put("schema",3).put("installed_build",BuildIdentity.report()).put("captured_at_ms",now).put("market",id).put("scope","public analytical snapshot; missing numeric values are null");
+        JSONObject out=new JSONObject().put("schema",4).put("installed_build",BuildIdentity.report()).put("captured_at_ms",now).put("market",id).put("scope","public analytical snapshot; missing numeric values are null");
         if(e==null)return out.put("engine","STOPPED").toString(2);
         // Engine monitor ensures consistent snapshot; no network or disk operation is initiated here.
         final Engine.View v;final ResearchGraph graph;
         synchronized(e){v=e.view(id,now,60);graph=e.researchGraph(id);out.put("overview",e.overview(now)).put("diagnostics",e.diagnostics(now,false));}
             if(v==null)return out.put("state","NO_MARKET_VIEW").toString(2);
-            out.put("feed_health",feedHealth(v.feedHealth)).put("feed_health_scope","counters since engine start; ages since current subscription; wall offset is not one-way network latency; ignored rows are not proven packet losses").put("bars_fresh",v.barsFresh(now)).put("subscription",v.ack).put("rest",v.rest).put("error",v.error).put("breadth",number(v.breadth));
+            out.put("instrument",v.instrument.json(now,android.os.SystemClock.elapsedRealtime())).put("feed_health",feedHealth(v.feedHealth)).put("feed_health_scope","counters since engine start; ages since current subscription; wall offset is not one-way network latency; ignored rows are not proven packet losses").put("bars_fresh",v.barsFresh(now)).put("subscription",v.ack).put("rest",v.rest).put("error",v.error).put("breadth",number(v.breadth));
             if(v.quote!=null){Market.Quote q=v.quote;out.put("quote",new JSONObject().put("event_ms",q.event).put("event_meaning","exchange publication time").put("published_at_ms",q.publishedAt).put("matching_at_ms",q.matchingAt==0?JSONObject.NULL:q.matchingAt).put("received_ms",q.received).put("received_monotonic_ms",q.receivedElapsed==0?JSONObject.NULL:q.receivedElapsed).put("sequence",q.sequence==0?JSONObject.NULL:q.sequence).put("update_id",q.updateId==0?JSONObject.NULL:q.updateId).put("sequence_reset_at_ms",q.sequenceResetAt==0?JSONObject.NULL:q.sequenceResetAt).put("bid",q.bid).put("ask",q.ask).put("imbalance",q.imbalance).put("depth",q.depth));}
             else out.put("quote",JSONObject.NULL);
             JSONArray bars=new JSONArray();for(Market.Bar b:v.bars)bars.put(new JSONArray().put(b.t).put(b.o).put(b.h).put(b.l).put(b.c).put(b.v));out.put("m1_ohlcv_columns","timestamp_ms,open,high,low,close,volume").put("m1_closed",bars);

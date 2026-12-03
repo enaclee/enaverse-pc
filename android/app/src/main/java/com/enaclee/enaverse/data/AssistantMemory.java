@@ -17,9 +17,11 @@ public final class AssistantMemory extends SQLiteOpenHelper {
     /** Bounded query-aware selection of saved project context; all original notes remain stored. */
     public synchronized String notesFor(String question){
         LinkedHashSet<String> terms=new LinkedHashSet<>();for(String t:question.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+"))if(t.length()>=4&&terms.size()<8)terms.add(t);
-        class Note{String title,body;int score;Note(String t,String b){title=t;body=b;String l=(t+" "+b).toLowerCase(Locale.ROOT);for(String s:terms)if(l.contains(s))score++;}}
-        List<Note> hits=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT title,body FROM notes ORDER BY id DESC LIMIT 1000",null)){while(c.moveToNext()){Note n=new Note(c.getString(0),c.getString(1));if(n.score>0||hits.size()<3)hits.add(n);}}
-        hits.sort(Comparator.comparingInt((Note n)->n.score).reversed());StringBuilder out=new StringBuilder();int count=0;
+        class Note{String title,body;int score,order;Note(String t,String b,int o){title=t;body=b;order=o;String l=(t+" "+b).toLowerCase(Locale.ROOT);for(String s:terms)if(l.contains(s))score++;}}
+        Comparator<Note> best=Comparator.comparingInt((Note n)->n.score).reversed().thenComparingInt(n->n.order);
+        PriorityQueue<Note> queue=new PriorityQueue<>(best.reversed());int order=0;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT title,body FROM notes ORDER BY id DESC LIMIT 1000",null)){while(c.moveToNext()){Note n=new Note(c.getString(0),c.getString(1),order++);if(n.score==0&&n.order>=3)continue;if(queue.size()<12)queue.add(n);else if(best.compare(n,queue.peek())<0){queue.poll();queue.add(n);}}}
+        List<Note> hits=new ArrayList<>(queue);hits.sort(best);StringBuilder out=new StringBuilder();int count=0;
         for(Note n:hits){if(count++>=12)break;String excerpt=n.body;if(excerpt.length()>16000){String lower=excerpt.toLowerCase(Locale.ROOT);int at=-1;for(String term:terms){at=lower.indexOf(term);if(at>=0)break;}int begin=at<0?Math.max(0,excerpt.length()-16000):Math.max(0,Math.min(at-2000,excerpt.length()-16000));excerpt="[Выдержка из полной локальной заметки]\n"+excerpt.substring(begin,Math.min(excerpt.length(),begin+16000));}String entry=n.title+"\n"+excerpt+"\n\n";if(out.length()+entry.length()<=64000)out.append(entry);}
         return out.toString();
     }

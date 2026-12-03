@@ -3,6 +3,7 @@ import android.content.Context;
 import java.util.*;
 import java.util.concurrent.*;
 import com.enaclee.enaverse.data.Store;
+import com.enaclee.enaverse.data.ResearchLedger;
 import static com.enaclee.enaverse.core.Market.*;
 /** Single synchronized writer for market state. Expensive snapshot computation off the socket and UI threads. */
 public final class Engine implements AutoCloseable {
@@ -18,7 +19,7 @@ public final class Engine implements AutoCloseable {
         public boolean barsFresh(long now){return !bars.isEmpty()&&now-bars.get(bars.size()-1).t-MIN<=120000&&now>=bars.get(bars.size()-1).t+MIN;}
     }
     private final Map<String,Feed> feeds=new LinkedHashMap<>();
-    private final Store store;private final StageMonitor supervisor=new StageMonitor();private final Map<String,Map<String,Double>> flowGraph=new HashMap<>();private long flowAt=0,flowArchived=0,feedEpoch=0;
+    private final Store store;private final ResearchLedger ledger;private final DeviceBudget deviceBudget;private ResearchGraph researchGraph;private String ledgerReport="Архив: ожидание";private final StageMonitor supervisor=new StageMonitor();private final Map<String,Map<String,Double>> flowGraph=new HashMap<>();private long flowAt=0,flowArchived=0,feedEpoch=0;
     private final AgentCoordinator agents=new AgentCoordinator();
     private final Map<String,Structure.Result> structures=new HashMap<>();
     private final Map<String,Forecast.Result> forecasts=new HashMap<>();
@@ -30,13 +31,13 @@ public final class Engine implements AutoCloseable {
     private long revision=0,computed=-1;private volatile boolean closed=false;private String computeError="",discovery="Ожидание списка срочных контрактов";
     private Runnable listener=()->{};
     public Engine(Context c){
-        store=new Store(c.getApplicationContext());
+        store=new Store(c.getApplicationContext());ledger=new ResearchLedger(c.getApplicationContext());deviceBudget=new DeviceBudget(c.getApplicationContext());
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
             ()->{try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}},
-            ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}});
+            ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}},deviceBudget::sample);
     }
-    public synchronized void requestScalp(String id){String next=id!=null&&feeds.containsKey(id)?id:"";if(!next.equals(scalpId)){scalpGeneration++;scalpId=next;scalpResult=null;microResult=null;scalpPublished=-1;scalpScore="0 оценённых прогнозов CScalp";scalpAttempt=0;scalpEnd=-1;experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";}}
+    public synchronized void requestScalp(String id){String next=id!=null&&feeds.containsKey(id)?id:"";if(!next.equals(scalpId)){scalpGeneration++;scalpId=next;scalpResult=null;microResult=null;scalpPublished=-1;scalpScore="0 оценённых прогнозов CScalp";scalpAttempt=0;scalpEnd=-1;experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}
     public synchronized List<Market> researchMarkets(){List<Market> out=new ArrayList<>();Feed f=feeds.get(scalpId);if(f!=null){out.add(f.market);Feed peer=feeds.get(researchPeer(f.market));if(peer!=null)out.add(peer.market);}return out;}
     private static String researchPeer(Market m){if(m.asset.equals("GOLD")){if(m.symbol.startsWith("PAXG"))return (m.category.equals("spot")?"linear:":"spot:")+"PAXGUSDT";if(m.category.equals("spot"))return "linear:XAUTUSDT";return "spot:XAUTUSDT";}return (m.category.equals("spot")?"linear:":"spot:")+m.symbol;}
     public synchronized long oldestStored(String id){return closed?0:store.oldest(id);}
@@ -56,12 +57,16 @@ public final class Engine implements AutoCloseable {
         synchronized(this){if(closed||generation!=scalpGeneration||!id.equals(scalpId))return;Feed f=feeds.get(id);if(f==null||f.bars.isEmpty()||f.bars.lastKey()!=end)return;
             long at=System.currentTimeMillis();scalpPublished=-1;
             if(result!=null&&result.origin==end+MIN&&result.passed&&freshQuote(f,at)!=null&&store.scalpForecast(id,result,at))scalpPublished=result.origin;
-            scalpResult=result;microResult=micro;scalpScore=score;if(experience!=null)experienceReport=ResearchExperience.report(experience);hypothesisReport=LeadLagStudy.report(lag,peer);graphReport=graph==null?"Граф: ошибка расчёта":graph.report();}changed();
+            scalpResult=result;microResult=micro;scalpScore=score;if(experience!=null)experienceReport=ResearchExperience.report(experience);hypothesisReport=LeadLagStudy.report(lag,peer);graphReport=graph==null?"Граф: ошибка расчёта":graph.report();researchGraph=graph;}
+        if(graph!=null){String archive=supervisor.run(StageMonitor.Task.LEDGER,()->{synchronized(ledger){if(closed||Thread.currentThread().isInterrupted())return null;try{ledger.record(id,graph,System.currentTimeMillis());return ledger.report(id);}catch(org.json.JSONException ex){throw new IllegalStateException("Evidence encoding",ex);}}});
+            synchronized(this){if(!closed&&generation==scalpGeneration&&id.equals(scalpId)&&archive!=null)ledgerReport=archive;}}
+        changed();
     }
+    public synchronized ResearchGraph researchGraph(String id){return !closed&&scalpId.equals(id)?researchGraph:null;}
     public synchronized void listen(Runnable r){if(!closed)listener=r==null?()->{}:r;}
     private void changed(){Runnable r;synchronized(this){r=listener;}r.run();}
     public synchronized boolean add(Market m){if(closed||feeds.containsKey(m.id)||feeds.size()>=32)return false;feeds.put(m.id,new Feed(m,store.load(m.id)));feedEpoch++;revision++;return true;}
-    public synchronized List<Market> expireDated(long now){List<Market> removed=new ArrayList<>();Iterator<Map.Entry<String,Feed>> it=feeds.entrySet().iterator();while(it.hasNext()){Map.Entry<String,Feed> x=it.next();Market m=x.getValue().market;if(m.deliveryAt>0&&now>=m.deliveryAt){removed.add(m);it.remove();structures.remove(m.id);forecasts.remove(m.id);correlations.remove(m.id);studies.remove(m.id);activities.remove(m.id);frames.remove(m.id);retests.remove(m.id);scores.remove(m.id);published.remove(m.id);if(scalpId.equals(m.id)){scalpGeneration++;scalpId="";scalpResult=null;microResult=null;scalpPublished=-1;scalpScore="0 оценённых прогнозов CScalp";experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";}}}if(!removed.isEmpty()){feedEpoch++;flowGraph.clear();flowAt=0;correlations.clear();revision++;changed();}return removed;}
+    public synchronized List<Market> expireDated(long now){List<Market> removed=new ArrayList<>();Iterator<Map.Entry<String,Feed>> it=feeds.entrySet().iterator();while(it.hasNext()){Map.Entry<String,Feed> x=it.next();Market m=x.getValue().market;if(m.deliveryAt>0&&now>=m.deliveryAt){removed.add(m);it.remove();structures.remove(m.id);forecasts.remove(m.id);correlations.remove(m.id);studies.remove(m.id);activities.remove(m.id);frames.remove(m.id);retests.remove(m.id);scores.remove(m.id);published.remove(m.id);if(scalpId.equals(m.id)){scalpGeneration++;scalpId="";scalpResult=null;microResult=null;scalpPublished=-1;scalpScore="0 оценённых прогнозов CScalp";experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}}if(!removed.isEmpty()){feedEpoch++;flowGraph.clear();flowAt=0;correlations.clear();revision++;changed();}return removed;}
     private static Quote latestQuote(Feed f){return f.top!=null&&(f.quote==null||f.top.event>f.quote.event)?f.top:f.quote;}
     private static Quote freshQuote(Feed f,long now){if(f.quote!=null&&f.quote.fresh(now)&&(f.top==null||!f.top.fresh(now)||f.top.event-f.quote.event<=500))return f.quote;return f.top!=null&&f.top.fresh(now)?f.top:null;}
     public synchronized long quoteAge(String id,long now){Feed f=feeds.get(id);Quote q=f==null?null:latestQuote(f);return q==null?Long.MAX_VALUE:Math.max(0,now-q.event);}
@@ -120,7 +125,7 @@ public final class Engine implements AutoCloseable {
     }
     public synchronized String diagnostics(long now){
         StringBuilder s=new StringBuilder(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(latestQuote(f)==null?"—":now-latestQuote(f).event).append(" | bookDepth=").append(freshQuote(f,now)==null?"—":freshQuote(f,now).depth);}
-        return s.append("\n").append(agents.report()).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(experienceReport).append("\nВычислительные задачи:").append(supervisor.report()).toString();
+        return s.append("\n").append(agents.report()).append("\n").append(deviceBudget.report()).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(ledgerReport).append("\n").append(experienceReport).append("\nВычислительные задачи:").append(supervisor.report()).toString();
     }
     private void computeFlow(){
         final long now=System.currentTimeMillis();final long epoch;Map<String,List<OrderFlow.Sample>> data=new LinkedHashMap<>();
@@ -169,5 +174,6 @@ public final class Engine implements AutoCloseable {
     @Override public void close(){
         synchronized(this){closed=true;listener=()->{};}agents.close();
         synchronized(this){store.close();}
+        synchronized(ledger){ledger.close();}
     }
 }

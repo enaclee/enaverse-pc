@@ -10,8 +10,8 @@ public final class AssistantContext {
         JSONObject out=new JSONObject().put("schema",1).put("captured_at_ms",now).put("market",id).put("scope","public analytical snapshot; missing numeric values are null");
         if(e==null)return out.put("engine","STOPPED").toString(2);
         // Engine monitor ensures consistent snapshot; no network or disk operation is initiated here.
-        final Engine.View v;
-        synchronized(e){v=e.view(id,now,60);out.put("overview",e.overview(now)).put("diagnostics",e.diagnostics(now));}
+        final Engine.View v;final ResearchGraph graph;
+        synchronized(e){v=e.view(id,now,60);graph=e.researchGraph(id);out.put("overview",e.overview(now)).put("diagnostics",e.diagnostics(now));}
             if(v==null)return out.put("state","NO_MARKET_VIEW").toString(2);
             out.put("bars_fresh",v.barsFresh(now)).put("subscription",v.ack).put("rest",v.rest).put("error",v.error).put("breadth",number(v.breadth));
             if(v.quote!=null){Market.Quote q=v.quote;out.put("quote",new JSONObject().put("event_ms",q.event).put("received_ms",q.received).put("bid",q.bid).put("ask",q.ask).put("imbalance",q.imbalance).put("depth",q.depth));}
@@ -30,6 +30,10 @@ public final class AssistantContext {
             if(v.retest!=null){MarketContext.Retest r=v.retest;out.put("retest",new JSONObject().put("state",r.state).put("direction",r.direction).put("age",r.age).put("level",number(r.level)).put("tolerance",number(r.tolerance)).put("trigger",r.trigger));}
             if(v.liquidations!=null){Liquidations.Result r=v.liquidations;out.put("liquidations",new JSONObject().put("longs",number(r.longs)).put("shorts",number(r.shorts)).put("count",r.count).put("partial",r.partial));}
             out.put("derivatives",new JSONObject().put("mark",number(v.mark)).put("index",number(v.index)).put("funding",number(v.funding)).put("open_interest",number(v.oi)).put("timestamp_ms",v.derivTime));
+            if(v.levelStudy!=null){LevelStudy x=v.levelStudy;out.put("level_study",new JSONObject().put("support_n",x.supportN).put("support_break",x.supportBreak).put("support_bounce",x.supportBounce).put("resistance_n",x.resistanceN).put("resistance_break",x.resistanceBreak).put("resistance_bounce",x.resistanceBounce));}
+            if(v.priceActivity!=null){PriceActivity.Result x=v.priceActivity;out.put("price_activity",new JSONObject().put("prices",numbers(x.prices)).put("rms",numbers(x.rms)).put("mean",numbers(x.mean)).put("count",new JSONArray(x.count)).put("vwap_typical",number(x.vwapTypical)).put("observations",x.observations));}
+            if(v.scalp!=null&&v.scalp.structure!=null){ScalpStructure.Result x=v.scalp.structure;JSONArray events=new JSONArray();for(ScalpStructure.Event event:x.events)events.put(new JSONObject().put("at",event.at).put("price",number(event.price)).put("label",event.label).put("direction",event.direction));out.put("scalp_structure",new JSONObject().put("events",events).put("from",x.from).put("to",x.to).put("low",number(x.low)).put("high",number(x.high)));}
+            if(graph!=null){JSONArray edges=new JSONArray();for(ResearchGraph.Link link:graph.links)edges.put(new JSONObject().put("from",link.from).put("to",link.to).put("relation",link.relation.name()).put("state",link.state).put("source_at_ms",link.at));out.put("evidence_graph",edges);}
             out.put("forecast_journal_summary",v.score).put("scalp_journal_summary",v.scalpScore);
         return out.toString(2);
     }

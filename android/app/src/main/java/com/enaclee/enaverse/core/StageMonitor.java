@@ -10,7 +10,7 @@ public final class StageMonitor {
         FRAMES(Agent.MARKET,"timeframes"), RETEST(Agent.MARKET,"retest"), ACTIVITY(Agent.MARKET,"price-activity"),
         CROSS(Agent.MARKET,"cross-market"), FLOW(Agent.MARKET,"cross-flow"),
         SCALP(Agent.RESEARCH,"cscalp"), MICRO(Agent.RESEARCH,"micro-research"), LAG(Agent.RESEARCH,"lead-lag-hypothesis"),
-        FORECAST(Agent.VALIDATION,"forecast"), EXPERIENCE(Agent.VALIDATION,"experience"), GRAPH(Agent.MEMORY,"evidence-graph");
+        FORECAST(Agent.VALIDATION,"forecast"), EXPERIENCE(Agent.VALIDATION,"experience"), GRAPH(Agent.MEMORY,"evidence-graph"), LEDGER(Agent.MEMORY,"research-ledger");
         final Agent agent;final String key;Task(Agent agent,String key){this.agent=agent;this.key=key;}
     }
     private static class Stat {

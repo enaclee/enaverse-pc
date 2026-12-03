@@ -62,3 +62,5 @@ L03.2a third fixture: oversized raw frame creates explicit gap 1,3 and footer co
 L03.2a exact-source standalone JVM: 60 synthetic scenarios, 3240 assertions passed, two exact source blob IDs in PROJECT_STATE. No Android resource or exchange completeness claim. Run 70 build passed; device gate pending.
 
 Run 70: replay SQLite passed; assistant stale count caused one failure. Retry 71 checks exact allowlist. EventCaptureReaderTest fixtures: actual writer roundtrip, oversized gap, truncated/appended/corrupted bytes, rehashed inconsistent footer, wrong market with valid checksum, path rejection. Full CI pending.
+
+L03.2b candidate required EventCaptureDeviceTest.actualPrivateCaptureVerifiesOnlyAfterWriterCloses uses production open/close in private app cache, rejects active file and path traversal, checks actual file/topic counters. Unit tests extended with per-topic counts. No real network capture and no SAF provider instrumentation yet.

@@ -208,11 +208,16 @@ public final class MainActivity extends Activity {
         boolean ok=AnalysisService.maintain(service,()->{
             File f=EventCaptureReader.resolve(dir,name);
             // Reverify after document picker; the private completed file has no writer.
-            EventCaptureReader.verifyFile(dir,name);
+            EventCaptureReader.Summary expected=EventCaptureReader.verifyFile(dir,name);
             try(InputStream in=new FileInputStream(f);OutputStream out=app.getContentResolver().openOutputStream(uri,"wt")){
                 if(out==null)throw new IOException("Файл недоступен");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);out.flush();
             }
-        },error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Запись экспортирована":"Ошибка экспорта").setMessage(error==null?"Исходный файл сохранён.":"Экспорт не подтверждён: "+error).setPositiveButton("Закрыть",null).show();});
+            try(InputStream in=app.getContentResolver().openInputStream(uri)){
+                if(in==null)throw new IOException("Проверка копии недоступна");
+                EventCaptureReader.Summary actual=EventCaptureReader.verify(in);
+                if(!expected.sha256.equals(actual.sha256)||expected.bytes!=actual.bytes)throw new IOException("Копия не совпадает с исходной записью");
+            }
+        },error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Запись экспортирована":"Ошибка экспорта").setMessage(error==null?"Копия повторно прочитана и проверена. Исходный файл сохранён.":"Экспорт не подтверждён: "+error).setPositiveButton("Закрыть",null).show();});
         if(!ok)set(captureStatus,"Останови анализ и повтори экспорт.");
     }
     private void chooseBackup(boolean restore){chooseBackup(restore,false);}

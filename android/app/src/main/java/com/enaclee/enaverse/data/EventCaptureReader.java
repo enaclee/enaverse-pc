@@ -14,11 +14,16 @@ public final class EventCaptureReader {
     public static final class Summary {
         public final String market,reason,sha256;
         public final long created,offered,written,dropped,frames,firstReceipt,lastReceipt,bytes;
-        Summary(String m,String r,String hash,long created,long offered,long written,long dropped,long frames,long first,long last,long bytes){
+        public final Map<FeedTelemetry.Topic,Long> topics;
+        Summary(String m,String r,String hash,long created,long offered,long written,long dropped,long frames,long first,long last,long bytes,Map<FeedTelemetry.Topic,Long> counts){
             market=m;reason=r;sha256=hash;this.created=created;this.offered=offered;this.written=written;this.dropped=dropped;this.frames=frames;firstReceipt=first;lastReceipt=last;this.bytes=bytes;
+            topics=Collections.unmodifiableMap(new EnumMap<>(counts));
         }
         public String report(){
-            return market+" · "+reason+"\nПубличных сообщений: "+frames+" · служебных событий: "+(written-frames)+"\nЗаписано: "+written+" / "+offered+" · пропущено рекордером: "+dropped+"\nРазмер: "+bytes+" байт\nSHA-256: "+sha256+"\nЦелостность файла подтверждена; полнота биржевого потока и принятие данных ядром не доказаны.";
+            StringBuilder s=new StringBuilder(market).append(" · ").append("LIMIT".equals(reason)?"достигнут лимит":"запись завершена").append("\nПубличных сообщений: ").append(frames).append(" · служебных событий: ").append(written-frames);
+            for(Map.Entry<FeedTelemetry.Topic,Long> e:topics.entrySet())s.append("\n").append(e.getKey()).append(": ").append(e.getValue());
+            if(written>0)s.append("\nПервое / последнее записанное событие (UTC): ").append(java.time.Instant.ofEpochMilli(firstReceipt)).append(" / ").append(java.time.Instant.ofEpochMilli(lastReceipt));
+            return s.append("\nЗаписано: ").append(written).append(" / ").append(offered).append(" · пропущено рекордером: ").append(dropped).append("\nРазмер: ").append(bytes).append(" байт\nSHA-256: ").append(sha256).append("\nЦелостность файла подтверждена; полнота биржевого потока и принятие данных ядром не доказаны.").toString();
         }
     }
     private static final class Bounded extends FilterInputStream{
@@ -41,6 +46,8 @@ public final class EventCaptureReader {
             String symbol=market.substring(market.indexOf(':')+1);
             long count=0,frames=0,previous=0,first=0,last=0;
             int generation=-1;
+            EnumMap<FeedTelemetry.Topic,Long> counts=new EnumMap<>(FeedTelemetry.Topic.class);
+            for(FeedTelemetry.Topic topic:FeedTelemetry.Topic.values())if(market.startsWith("linear:")||topic!=FeedTelemetry.Topic.TICKER&&topic!=FeedTelemetry.Topic.LIQUIDATIONS)counts.put(topic,0L);
             for(;;){
                 if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Capture verification interrupted");
                 int tag=d.readUnsignedByte();
@@ -49,7 +56,7 @@ public final class EventCaptureReader {
                     if(offered<0||written!=count||lost<0||offered<written||offered-written!=lost||previous>offered||!("STOPPED".equals(reason)||"LIMIT".equals(reason)))throw new IOException("Invalid capture totals");
                     digest.on(false);byte[] expected=hash.digest(),stored=new byte[32];d.readFully(stored);
                     if(!MessageDigest.isEqual(expected,stored)||d.read()!=-1)throw new IOException("Capture checksum or trailing data mismatch");
-                    return new Summary(market,reason,hex(stored),created,offered,written,lost,frames,first,last,bounded.n);
+                    return new Summary(market,reason,hex(stored),created,offered,written,lost,frames,first,last,bounded.n,counts);
                 }
                 if(tag!=EventRecorder.RECORD)throw new IOException("Invalid capture record tag");
                 long seq=d.readLong(),utc=d.readLong(),elapsed=d.readLong();int g=d.readInt();String kind=d.readUTF();int size=d.readInt();
@@ -60,7 +67,7 @@ public final class EventCaptureReader {
                 if("FRAME".equals(kind)){
                     JSONObject event=new JSONObject(raw);FeedTelemetry.Topic topic=FeedTelemetry.Topic.parse(event.optString("topic"),symbol);
                     if(topic==null||market.startsWith("spot:")&&(topic==FeedTelemetry.Topic.TICKER||topic==FeedTelemetry.Topic.LIQUIDATIONS))throw new IOException("Frame outside capture market scope");
-                    frames++;
+                    frames++;counts.put(topic,counts.get(topic)+1);
                 }else if("BOOK_RESET".equals(kind)){
                     if(!"1".equals(raw)&&!"50".equals(raw))throw new IOException("Invalid book reset");
                 }else if(!"SUB_REQUEST".equals(kind)&&!"SUB_RESULT".equals(kind)&&!raw.isEmpty())throw new IOException("Unexpected control payload");

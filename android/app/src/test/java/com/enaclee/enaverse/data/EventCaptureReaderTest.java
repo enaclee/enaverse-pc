@@ -15,7 +15,7 @@ public class EventCaptureReaderTest {
             r.offer(1,1,1,"OPEN","");r.offer(2,2,1,"FRAME","x".repeat(65537));
             r.offer(3,3,1,"FRAME","{\"topic\":\"publicTrade.BTCUSDT\",\"data\":[]}");r.close();
             File f=dir.listFiles()[0];byte[] bytes=Files.readAllBytes(f.toPath());EventCaptureReader.Summary s=verify(bytes);
-            assertEquals(3,s.offered);assertEquals(2,s.written);assertEquals(1,s.dropped);assertEquals(1,s.frames);assertEquals(bytes.length,s.bytes);
+            assertEquals(3,s.offered);assertEquals(2,s.written);assertEquals(1,s.dropped);assertEquals(1,s.frames);assertEquals(bytes.length,s.bytes);assertEquals(Long.valueOf(1),s.topics.get(com.enaclee.enaverse.core.FeedTelemetry.Topic.TRADES));assertEquals(Long.valueOf(0),s.topics.get(com.enaclee.enaverse.core.FeedTelemetry.Topic.L50));
             assertEquals(s.sha256,EventCaptureReader.verifyFile(dir,f.getName()).sha256);
             rejected(Arrays.copyOf(bytes,bytes.length-1));rejected(Arrays.copyOf(bytes,bytes.length+1));byte[] bad=bytes.clone();bad[bad.length-1]^=1;rejected(bad);
             try{EventCaptureReader.resolve(dir,"../escape.enc");fail();}catch(IOException expected){}

@@ -4,7 +4,7 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 |---|---|---|
 | L00 | Baseline / provenance | DEVICE_VERIFIED — run 59, no physical ARM claim |
 | L01 | Feed reliability | IN_PROGRESS — L01.1–4 offline verified (run 63); physical live trace pending |
-| L02 | Data lineage / storage | IN_PROGRESS — L02.1 candidate bar lineage and conflicts |
+| L02 | Data lineage / storage | IN_PROGRESS — L02.1 verified / L02.2a gate CI / L02.2b outcome evidence candidate |
 | L03 | Capture / replay | NOT_STARTED |
 | L04 | Shared features | NOT_STARTED |
 | L05 | Regime detection | NOT_STARTED |

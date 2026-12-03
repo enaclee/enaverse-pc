@@ -107,11 +107,11 @@ public class StoreDeviceTest{
                 SQLiteDatabase db=source.getWritableDatabase();db.execSQL("DROP TABLE scalp_points");db.setVersion(3);
             }
             try(Store source=new Store(c,a);Store target=new Store(c,b)){
-                assertEquals(5,source.getReadableDatabase().getVersion());assertEquals(1,source.load(id).size());
+                assertEquals(6,source.getReadableDatabase().getVersion());assertEquals(1,source.load(id).size());
                 java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
                 assertEquals(1,com.enaclee.enaverse.data.ResearchBackup.exportTo(source.getWritableDatabase(),out));
                 String[] lines=out.toString("UTF-8").split("\n");
-                String body=lines[0].replace("\"schema\":5","\"schema\":3")+"\n"+lines[1]+"\n";
+                String body=lines[0].replace("\"schema\":6","\"schema\":3")+"\n"+lines[1]+"\n";
                 byte[] bytes=body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
                 StringBuilder hex=new StringBuilder();for(byte v:hash)hex.append(String.format(Locale.US,"%02x",v&255));
@@ -166,6 +166,63 @@ public class StoreDeviceTest{
             assertTrue(s.forecast(valid,f,origin+100,100));assertTrue(s.scalpForecast(valid,r,origin+100));
             assertFalse(s.forecast(valid,f,origin+200,100));assertFalse(s.scalpForecast(valid,r,origin+200));
         }finally{c.deleteDatabase(name);}
+    }
+    @Test public void observedOutcomesAreAtomicAndRetainRealTimes()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String a="outcomes-"+UUID.randomUUID()+".db",b="outcome-copy-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long now=System.currentTimeMillis(),origin=(now/MIN-10)*MIN;
+        double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+        Forecast.Result f=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",100,50,45,origin,1,2,2,.8,.2,0,0,mid,lo,hi);
+        ScalpStudy.Result r=new ScalpStudy.Result("HISTORICAL_SCREEN_PASSED",origin,100,300,100,32,true,true,1,2,2,.8,.7,.3,new double[][]{mid.clone()},lo,mid,hi,ScalpStructure.compute(new TreeMap<>()));
+        try(Store s=new Store(c,a);Store restored=new Store(c,b)){
+            s.write(id,Collections.singletonList(bar(origin-MIN,100)));
+            assertTrue(s.forecast(id,f,origin+100,100));assertTrue(s.scalpForecast(id,r,origin+100));
+            assertEquals(0,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
+            s.writeObserved(id,Collections.singletonList(bar(origin,101)),Store.BarSource.REST_HISTORY,now,0);
+            org.json.JSONArray row=s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").getJSONArray(0);
+            assertEquals(origin,row.getLong(0));assertEquals(1,row.getInt(1));assertEquals(origin+MIN,row.getLong(2));assertEquals(now,row.getLong(3));assertTrue(row.getLong(4)>=now);assertTrue(row.getLong(5)>=row.getLong(4));
+            assertEquals(row.toString(),s.assistantRows(id,"scalp_outcomes",0,0,10).getJSONArray("rows").getJSONArray(0).toString());
+            s.writeObserved(id,Arrays.asList(bar(origin+MIN,102),bar(origin+MIN,999)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
+            assertEquals(1,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
+            assertTrue(s.assistantRows(id,"forecast_points",0,0,10).getJSONArray("rows").getJSONArray(1).isNull(6));
+            assertTrue(s.assistantRows(id,"scalp_points",0,0,10).getJSONArray("rows").getJSONArray(1).isNull(8));
+            // A later discrepancy never rewrites an already observed result.
+            s.writeObserved(id,Collections.singletonList(bar(origin,888)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
+            assertEquals(row.toString(),s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").getJSONArray(0).toString());
+            assertEquals(101,s.assistantRows(id,"forecast_points",0,0,10).getJSONArray("rows").getJSONArray(0).getDouble(6),0);
+            s.writeObserved(id,Arrays.asList(bar(origin+2*MIN,103),bar(origin+3*MIN,104),bar(origin+4*MIN,105)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
+            assertEquals(4,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
+            try(Cursor q=s.getReadableDatabase().rawQuery("SELECT actual,actual_at FROM forecasts WHERE m=?",new String[]{id})){assertTrue(q.moveToFirst());assertEquals(105,q.getDouble(0),0);assertEquals(origin+5*MIN,q.getLong(1));}
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();long count=com.enaclee.enaverse.data.ResearchBackup.exportTo(s.getWritableDatabase(),out);
+            assertEquals(count,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(restored.getWritableDatabase(),new java.io.ByteArrayInputStream(out.toByteArray())));
+            assertEquals(s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").toString(),restored.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").toString());
+            assertEquals(s.assistantRows(id,"scalp_outcomes",0,0,10).getJSONArray("rows").toString(),restored.assistantRows(id,"scalp_outcomes",0,0,10).getJSONArray("rows").toString());
+        }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
+    }
+    @Test public void migration5DoesNotInventLegacyOutcomeTimes()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String a="outcomes-v5-"+UUID.randomUUID()+".db",b="outcomes-v5-restore-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long now=System.currentTimeMillis(),origin=(now/MIN-10)*MIN;
+        double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+        try{
+            try(Store s=new Store(c,a)){
+                s.write(id,Collections.singletonList(bar(origin-MIN,100)));
+                Forecast.Result f=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",100,50,45,origin,1,2,2,.8,.2,0,0,mid,lo,hi);
+                assertTrue(s.forecast(id,f,origin+100,100));s.write(id,Collections.singletonList(bar(origin,101)));
+                SQLiteDatabase db=s.getWritableDatabase();db.execSQL("DROP TABLE forecast_outcomes");db.execSQL("DROP TABLE scalp_outcomes");db.setVersion(5);
+            }
+            try(Store s=new Store(c,a);Store target=new Store(c,b)){
+                assertEquals(6,s.getReadableDatabase().getVersion());assertEquals(101,s.assistantRows(id,"forecast_points",0,0,10).getJSONArray("rows").getJSONArray(0).getDouble(6),0);
+                assertEquals(0,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
+                s.writeObserved(id,Collections.singletonList(bar(origin,101)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
+                assertEquals(0,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();long rows=com.enaclee.enaverse.data.ResearchBackup.exportTo(s.getWritableDatabase(),out);
+                String[] lines=out.toString("UTF-8").split("\n");StringBuilder body=new StringBuilder(lines[0].replace("\"schema\":6","\"schema\":5")).append("\n");for(int i=1;i<lines.length-1;i++)body.append(lines[i]).append("\n");
+                byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                String legacy=body.toString()+new org.json.JSONObject().put("rows",rows).put("sha256",com.enaclee.enaverse.data.ResearchBackup.hex(hash)).toString()+"\n";
+                assertEquals(rows,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(legacy.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+                assertEquals(101,target.assistantRows(id,"forecast_points",0,0,10).getJSONArray("rows").getJSONArray(0).getDouble(6),0);
+                assertEquals(0,target.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
+            }
+        }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
     }
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();

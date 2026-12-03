@@ -34,3 +34,5 @@ Run 64 failed Java compilation (ResearchBackup duplicate local n); corrected in 
 L02.2a candidate: PredictionGateTest malformed ranges/time and StoreDeviceTest.publicationGateAppliesToBothModels missing/mismatched/late/conflicting anchors, preexisting target, accepted valid and duplicate rejection. No schema migration for gate. Run full Android tests before marking verified.
 
 L02.2a standalone exact-source JVM 30103 assertions and SQLite 11 assertions passed locally. Boundary and nonfinite fixtures carried into JUnit. These are synthetic checks only. Run 65 build successful, emulator pending; gate candidate not yet promoted.
+
+Run 65 verified 17/17 Android tests. L02.2b candidate: observedOutcomesAreAtomicAndRetainRealTimes (both families, delayed receipt, conflict before/after resolution, terminal mirror, backup roundtrip); migration5DoesNotInventLegacyOutcomeTimes (v5 migration, repeated old bar, v5 backup import). All prior tests retained. Candidate not yet CI verified.

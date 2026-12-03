@@ -13,11 +13,11 @@ import com.enaclee.enaverse.core.ScalpStudy;
 import com.enaclee.enaverse.core.PredictionGate;
 public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
-    public Store(Context c,String name){super(c,name,null,5);setWriteAheadLoggingEnabled(true);}
+    public Store(Context c,String name){super(c,name,null,6);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
-        createPoints(d);createFlow(d);createScalp(d);createLineage(d);
+        createPoints(d);createFlow(d);createScalp(d);createLineage(d);createOutcomes(d);
     }
     private void createPoints(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS forecast_points(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL,anchor REAL NOT NULL,median REAL NOT NULL,lo REAL NOT NULL,hi REAL NOT NULL,actual REAL,PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
@@ -36,8 +36,12 @@ public final class Store extends SQLiteOpenHelper {
         d.execSQL("CREATE TABLE IF NOT EXISTS bar_lineage(m TEXT NOT NULL,t INTEGER NOT NULL,source TEXT NOT NULL,received_at INTEGER NOT NULL,published_at INTEGER,available_at INTEGER,PRIMARY KEY(m,t)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE IF NOT EXISTS bar_conflicts(m TEXT NOT NULL,t INTEGER NOT NULL,n INTEGER NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,source TEXT NOT NULL,o REAL NOT NULL,h REAL NOT NULL,l REAL NOT NULL,c REAL NOT NULL,v REAL NOT NULL,PRIMARY KEY(m,t)) WITHOUT ROWID");
     }
+    private void createOutcomes(SQLiteDatabase d){
+        for(String table:new String[]{"forecast_outcomes","scalp_outcomes"})
+            d.execSQL("CREATE TABLE IF NOT EXISTS "+table+"(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL CHECK(h BETWEEN 1 AND 5),target_close INTEGER NOT NULL,received_at INTEGER NOT NULL,available_at INTEGER NOT NULL,recorded_at INTEGER NOT NULL,CHECK(target_close=origin+h*60000 AND target_close<=received_at AND received_at<=available_at AND available_at<=recorded_at),PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
+    }
     @Override public void onUpgrade(SQLiteDatabase d,int old,int next){
-        if(next==5&&old>=1&&old<=4){if(old==1)createPoints(d);if(old<=2)createFlow(d);if(old<=3)createScalp(d);createLineage(d);return;}
+        if(next==6&&old>=1&&old<=5){if(old==1)createPoints(d);if(old<=2)createFlow(d);if(old<=3)createScalp(d);if(old<=4)createLineage(d);createOutcomes(d);return;}
         throw new IllegalStateException("Missing non-destructive migration "+old+"->"+next);
     }
     public synchronized int writeFlow(Map<String,List<OrderFlow.Sample>> data,long now){
@@ -65,6 +69,7 @@ public final class Store extends SQLiteOpenHelper {
             case "flow_minutes":columns="t,available_at,buy,sell,block,base,n,method";time="t";break;
             case "forecast_points":columns="origin,h,anchor,median,lo,hi,actual";time="origin";break;
             case "scalp_points":columns="origin,h,model,created,anchor,median,lo,hi,actual";time="origin";break;
+            case "forecast_outcomes":case "scalp_outcomes":columns="origin,h,target_close,received_at,available_at,recorded_at";time="origin";break;
             default:throw new IllegalArgumentException("Unknown table");
         }
         long cutoff=before==0?Long.MAX_VALUE:before;JSONArray rows=new JSONArray();boolean points="origin".equals(time);
@@ -120,10 +125,12 @@ public final class Store extends SQLiteOpenHelper {
                     }
                 }
             }
-            // Resolve only outstanding prospective observations, once per batch, against immutable closed bars.
+            // Legacy import/test compatibility only: no invented observation or resolution metadata.
+            if(source==null){
             d.execSQL("UPDATE forecasts SET actual=(SELECT b.c FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000),actual_at=origin+300000 WHERE m=? AND actual IS NULL AND created<origin+300000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000)",new Object[]{id});
             d.execSQL("UPDATE forecast_points SET actual=(SELECT b.c FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000) WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM forecasts f WHERE f.m=forecast_points.m AND f.origin=forecast_points.origin AND f.created>=f.origin AND f.created<f.origin+forecast_points.h*60000) AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000)",new Object[]{id});
             d.execSQL("UPDATE scalp_points SET actual=(SELECT b.c FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000) WHERE m=? AND actual IS NULL AND created<origin+h*60000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000)",new Object[]{id});
+            }
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
         // Timestamp only after successful bar transaction: store-readable, not exchange availability.
@@ -132,7 +139,36 @@ public final class Store extends SQLiteOpenHelper {
             long available=System.currentTimeMillis();
             if(available>=received){d.beginTransaction();try{for(long t:observed)d.execSQL("UPDATE bar_lineage SET available_at=? WHERE m=? AND t=? AND available_at IS NULL",new Object[]{available,id,t});d.setTransactionSuccessful();}finally{d.endTransaction();}}
         }
+        if(source!=null)resolveObserved(d,id);
         return new WriteResult(canonical,inserted,conflicts);
+    }
+    /** Resolve pending points using observed, committed bar lineage only.
+     * recorded_at is the local UTC sample inside the resolution transaction, not exact disk commit time.
+     * Both point actual and evidence row commit atomically. Legacy actuals never receive invented metadata. */
+    private static void resolveObserved(SQLiteDatabase d,String id){
+        d.beginTransaction();
+        try{
+            long recorded=System.currentTimeMillis();
+            resolveFamily(d,id,recorded,false);
+            resolveFamily(d,id,recorded,true);
+            // Old aggregate column retains its original target-close meaning for backward compatibility.
+            d.execSQL("UPDATE forecasts SET actual=(SELECT p.actual FROM forecast_points p WHERE p.m=forecasts.m AND p.origin=forecasts.origin AND p.h=5),actual_at=origin+300000 WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM forecast_outcomes o JOIN forecast_points p ON p.m=o.m AND p.origin=o.origin AND p.h=o.h WHERE o.m=forecasts.m AND o.origin=forecasts.origin AND o.h=5 AND p.actual IS NOT NULL)",new Object[]{id});
+            d.setTransactionSuccessful();
+        }finally{d.endTransaction();}
+    }
+    private static void resolveFamily(SQLiteDatabase d,String id,long recorded,boolean scalp){
+        // Identifiers selected from fixed internal constants, never supplied by model or user.
+        String points=scalp?"scalp_points":"forecast_points",outcomes=scalp?"scalp_outcomes":"forecast_outcomes";
+        String parent=scalp?"":" JOIN forecasts f ON f.m=p.m AND f.origin=p.origin";
+        String created=scalp?"p.created":"f.created";
+        d.execSQL("INSERT INTO "+outcomes+"(m,origin,h,target_close,received_at,available_at,recorded_at) "+
+            "SELECT p.m,p.origin,p.h,p.origin+p.h*60000,l.received_at,l.available_at,? FROM "+points+" p"+parent+
+            " JOIN bars b ON b.m=p.m AND b.t=p.origin+(p.h-1)*60000 JOIN bar_lineage l ON l.m=b.m AND l.t=b.t"+
+            " WHERE p.m=? AND p.actual IS NULL AND p.h BETWEEN 1 AND 5 AND "+created+">=p.origin AND "+created+"<p.origin+p.h*60000"+
+            " AND l.received_at>=p.origin+p.h*60000 AND l.available_at>=l.received_at AND l.available_at<=?"+
+            " AND NOT EXISTS(SELECT 1 FROM bar_conflicts x WHERE x.m=b.m AND x.t=b.t)",new Object[]{recorded,id,recorded});
+        d.execSQL("UPDATE "+points+" SET actual=(SELECT b.c FROM bars b WHERE b.m="+points+".m AND b.t="+points+".origin+("+points+".h-1)*60000)"+
+            " WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM "+outcomes+" o WHERE o.m="+points+".m AND o.origin="+points+".origin AND o.h="+points+".h)",new Object[]{id});
     }
     /** Known availability only; conflicts conservatively quarantined at all times. */
     public synchronized NavigableMap<Long,Market.Bar> loadAsOf(String id,long decision,int cap){

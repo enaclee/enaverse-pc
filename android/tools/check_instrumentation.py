@@ -21,6 +21,8 @@ REQUIRED = {
         "serviceNotExportedAndNoTradingPermissions",
         "observedLineageAndConflictsSurviveBackup",
         "publicationGateAppliesToBothModels",
+        "observedOutcomesAreAtomicAndRetainRealTimes",
+        "migration5DoesNotInventLegacyOutcomeTimes",
     },
 }
 

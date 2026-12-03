@@ -54,3 +54,5 @@ Run 68 verified 21/21. L03.1 ReplayWindowTest covers immutable inputs, stable ha
 L03.1 device fixture also checks stored inactive market catalog, lexical cursor and retained historical rows. Candidate CI pending.
 
 L03.1 local verification: 59/59 exact-source JVM assertions (compile-only JSON stubs, no JSON execution) and 10/10 SQLite synthetic checks (reference predicates; not Android). Query plan uses PK on each of three joined tables. Android CI still required for new layer.
+
+Run 70: 22/23 device tests, failed stale tool count. Replay fixture passed. Exact allowlist and stopped-engine argument regression added; retry pending.

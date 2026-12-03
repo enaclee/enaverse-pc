@@ -78,3 +78,5 @@ Run 73 verified 24/24. Final L03 candidate: required DatasetDeviceTest freeze/ro
 L03 optional application markers: unit fixture checks paired marker, prefix before/after marker, old records without marker, invalid unpaired marker. Actual live trace pending.
 
 HistoryPageTest checks real JSON schema parser on synthetic exact/empty/wrong identity/duplicate/out-of-window/future/nonzero retCode fixtures. Cursor is immutable; only caller advances after DB write. Not proof of actual API access.
+
+L03 aggregate local exact-source harness: 3442 assertions passed, 500 seeded datasets, 50 binary roundtrips, 130 fixed pages, real temp-file readback/corruption. See L03_ACCEPTANCE.md for blob hashes/limitations. EventReplayTest adds deterministic diagnostic snapshot hash and partial flow coverage assertion. Final candidate CI pending.

@@ -19,7 +19,7 @@ public class EventReplayTest {
             r.offer(T+2,4,1,"FRAME","x".repeat(65537));r.offer(T+3,5,1,"FRAME",book("delta",2,101));r.offer(T+4,6,1,"FRAME",book("snapshot",3,101));
             r.offer(T+5,7,1,"STOP_CHANNEL","");r.close();
             EventReplay.Result a=replay(dir,2);assertNotNull(a.l50);assertEquals(100,a.l50.bid,0);assertEquals(0,a.tradeRows);assertEquals(0,a.gaps);
-            EventReplay.Result b=replay(dir,3);assertEquals(1,b.tradeRows);assertEquals(202,b.buyNotional,0);assertEquals(100,b.l50.bid,0);
+            EventReplay.Result b=replay(dir,3);assertEquals(1,b.tradeRows);assertEquals(202,b.buyNotional,0);assertEquals(1,b.observedFlowMinutes);assertEquals(1,b.partialFlowMinutes);assertEquals(0,b.settledFlowMinutes);assertEquals(100,b.l50.bid,0);
             try{replay(dir,4);fail();}catch(IOException expected){}
             EventReplay.Result c=replay(dir,5);assertNull(c.l50);assertEquals(1,c.gaps);assertEquals(0,c.buyNotional,0);
             assertEquals(101,replay(dir,6).l50.bid,0);assertNull(replay(dir,7).l50);
@@ -28,7 +28,7 @@ public class EventReplayTest {
             try{
                 EventRecorder alternate=new EventRecorder(other,"linear:BTCUSDT",65536,false);
                 alternate.offer(T,1,1,"OPEN","");alternate.offer(T,2,1,"FRAME",book("snapshot",1,100));alternate.offer(T+1,3,1,"FRAME",book("snapshot",2,99));alternate.close();
-                EventReplay.Result same=replay(other,2);assertEquals(a.inputSha256,same.inputSha256);assertNotEquals(a.archiveSha256,same.archiveSha256);assertEquals(a.l50.bid,same.l50.bid,0);
+                EventReplay.Result same=replay(other,2);assertEquals(a.inputSha256,same.inputSha256);assertEquals(a.snapshotSha256,same.snapshotSha256);assertEquals(a.snapshotSha256,replay(dir,2).snapshotSha256);assertNotEquals(a.archiveSha256,same.archiveSha256);assertEquals(a.l50.bid,same.l50.bid,0);
             }finally{for(File f:other.listFiles())f.delete();other.delete();}
             byte[] data=Files.readAllBytes(dir.listFiles()[0].toPath());data[data.length-1]^=1;
             try{EventReplay.replay(new ByteArrayInputStream(data),2);fail("Corrupt suffix accepted");}catch(IOException expected){}

@@ -12,7 +12,7 @@ public final class EventReplay {
     private EventReplay(){}
     public static final String VERSION="enc1-prefix-v2";
     public static final class Result {
-        public final String market,archiveSha256,inputSha256;
+        public final String market,archiveSha256,inputSha256,snapshotSha256;
         public final long sequence,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames,applicationResults,recordedApplied,recordedIgnored,recordedRejected,applicationErrors;
         public final int generation;
         public final Market.Quote l1,l50,quote;
@@ -20,6 +20,7 @@ public final class EventReplay {
         public final double buyNotional,sellNotional,blockNotional;
         public final NavigableMap<Long,Market.Bar> closedBars;
         public final long candleConflicts;
+        public final int observedFlowMinutes,settledFlowMinutes,partialFlowMinutes;
         public final Liquidations.Result liquidations;
         Result(State s,String hash){
             market=s.market;archiveSha256=hash;inputSha256=s.inputHash();sequence=s.cutoff;utc=s.utc;elapsed=s.elapsed;generation=s.generation;
@@ -29,8 +30,31 @@ public final class EventReplay {
             closedBars=Collections.unmodifiableNavigableMap(new TreeMap<>(s.bars));candleConflicts=s.candleConflicts;liquidations=s.liq.result(utc);
             double b=0,a=0,block=0;
             // Deliberately partial observed current segment, bounded by OrderFlow's own retention.
-            for(OrderFlow.Candle c:s.flow.snapshot(utc)){b+=c.buy;a+=c.sell;block+=c.block;}
+            List<OrderFlow.Candle> flow=s.flow.snapshot(utc,s.bars);
+            for(OrderFlow.Candle c:flow){b+=c.buy;a+=c.sell;block+=c.block;}
             buyNotional=b;sellNotional=a;blockNotional=block;
+            observedFlowMinutes=flow.size();settledFlowMinutes=s.flow.settled(utc,s.bars).size();
+            partialFlowMinutes=observedFlowMinutes-settledFlowMinutes;
+            snapshotSha256=snapshotHash(flow);
+        }
+        /** Deterministic fingerprint of returned diagnostic state, not the full original engine/model. */
+        private String snapshotHash(List<OrderFlow.Candle> flow){
+            try{
+                MessageDigest hash=MessageDigest.getInstance("SHA-256");
+                try(DataOutputStream d=new DataOutputStream(new DigestOutputStream(new OutputStream(){public void write(int b){}public void write(byte[] b,int off,int len){}},hash))){
+                    d.writeUTF(VERSION);d.writeUTF(market);d.writeUTF(inputSha256);d.writeLong(sequence);d.writeLong(utc);d.writeLong(elapsed);d.writeInt(generation);
+                    for(long n:new long[]{frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames,applicationResults,recordedApplied,recordedIgnored,recordedRejected,applicationErrors,candleConflicts})d.writeLong(n);
+                    for(Market.Quote q:new Market.Quote[]{l1,l50,quote}){
+                        d.writeBoolean(q!=null);if(q!=null){d.writeLong(q.publishedAt);d.writeLong(q.matchingAt);d.writeLong(q.received);d.writeLong(q.receivedElapsed);d.writeLong(q.sequence);d.writeLong(q.updateId);d.writeLong(q.sequenceResetAt);d.writeDouble(q.bid);d.writeDouble(q.ask);d.writeDouble(q.imbalance);d.writeInt(q.depth);}
+                    }
+                    for(DerivativeState.Field f:DerivativeState.Field.values()){DerivativeState.Observation o=derivatives.get(f);d.writeUTF(f.name());d.writeUTF(o.quality.name());d.writeLong(o.publishedAt);d.writeLong(o.receivedAt);d.writeDouble(o.value);}
+                    d.writeInt(closedBars.size());for(Market.Bar b:closedBars.values()){d.writeLong(b.t);d.writeDouble(b.o);d.writeDouble(b.h);d.writeDouble(b.l);d.writeDouble(b.c);d.writeDouble(b.v);}
+                    d.writeBoolean(liquidations!=null);if(liquidations!=null){d.writeDouble(liquidations.longs);d.writeDouble(liquidations.shorts);d.writeInt(liquidations.count);d.writeBoolean(liquidations.partial);}
+                    d.writeInt(observedFlowMinutes);d.writeInt(settledFlowMinutes);d.writeInt(partialFlowMinutes);
+                    for(OrderFlow.Candle c:flow){d.writeLong(c.t);d.writeDouble(c.buy);d.writeDouble(c.sell);d.writeDouble(c.block);d.writeDouble(c.base);d.writeInt(c.count);d.writeBoolean(c.partial);}
+                }
+                StringBuilder s=new StringBuilder();for(byte b:hash.digest())s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();
+            }catch(IOException|GeneralSecurityException ex){throw new IllegalStateException("Snapshot fingerprint failed",ex);}
         }
         private static Market.Quote fresh(Market.Quote q,long now,long elapsed){return q!=null&&q.fresh(now,elapsed)?q:null;}
         private static String quoteText(Market.Quote q){return q==null?"нет доступной котировки":String.format(Locale.ROOT,"bid %.10g / ask %.10g · imbalance %.5f",q.bid,q.ask,q.imbalance);}
@@ -43,12 +67,13 @@ public final class EventReplay {
                 .append("\nКадров неподдерживаемых типов: ").append(unsupportedFrames)
                 .append("\nПропуски записи до границы: ").append(gaps).append(" · сбросы состояния: ").append(resets)
                 .append("\nСделок принято с начала префикса: ").append(tradeRows)
+                .append("\nМинутный поток method=1: наблюдалось ").append(observedFlowMinutes).append(" · сверено по правилам OrderFlow ").append(settledFlowMinutes).append(" · неполных/несверенных ").append(partialFlowMinutes)
                 .append("\nЧастичный наблюдаемый поток текущего сегмента (price × size): buy ").append(buyNotional).append(" / sell ").append(sellNotional).append(" / block ").append(blockNotional);
             for(DerivativeState.Field f:DerivativeState.Field.values()){DerivativeState.Observation o=derivatives.get(f);s.append("\n").append(f).append(": ").append(o.quality).append(o.quality==DerivativeState.Quality.FRESH?" "+o.value:"");}
             s.append("\nЗакрытых M1 текущего сегмента: ").append(closedBars.size()).append(" · конфликтов: ").append(candleConflicts);
             if(liquidations!=null)s.append("\nЛиквидации, частичный наблюдаемый поток (price × size): ").append(liquidations.count).append(" · Buy ").append(liquidations.longs).append(" / Sell ").append(liquidations.shorts);
             else s.append("\nЛиквидации: нет наблюдений");
-            return s.append("\nТолько сохранённые входные события до выбранной записи. Отметки live-обработки — диагностические, не доказательство точного снимка модели. Replay использует входы по получению, не точное время публикации результата ядра. Не доказана полнота биржевого потока или единицы контракта. Ликвидации не имеют гарантированного уникального ID; возможны дубликаты.\nSHA-256 архива: ").append(archiveSha256).append("\nSHA-256 входного префикса: ").append(inputSha256).toString();
+            return s.append("\nТолько сохранённые входные события до выбранной записи. Отметки live-обработки — диагностические, не доказательство точного снимка модели. Replay использует входы по получению, не точное время публикации результата ядра. Не доказана полнота биржевого потока или единицы контракта. Ликвидации не имеют гарантированного уникального ID; возможны дубликаты.\nSHA-256 архива: ").append(archiveSha256).append("\nSHA-256 входного префикса: ").append(inputSha256).append("\nSHA-256 диагностического состояния: ").append(snapshotSha256).toString();
         }
     }
     private static final class State implements EventCaptureReader.Observer {

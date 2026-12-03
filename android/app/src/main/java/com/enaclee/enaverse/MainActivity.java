@@ -104,6 +104,7 @@ public final class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(12)+i.getSystemWindowInsetLeft(),dp(10)+i.getSystemWindowInsetTop(),dp(12)+i.getSystemWindowInsetRight(),dp(10)+i.getSystemWindowInsetBottom());return i;});
         LinearLayout title=horizontal();TextView name=text("enaverse",26,false);name.setTypeface(null,Typeface.BOLD);title.addView(name,new LinearLayout.LayoutParams(0,-2,1));theme=btn(dark?"Светлая":"Тёмная");theme.setOnClickListener(v->{saveViewport();dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();build();render();});title.addView(theme);root.addView(title);
         root.addView(text("ENACORE 7 · рыночная аналитика",12,true));
+        Button assistant=btn("Ассистент · память и расчёты");assistant.setOnClickListener(v->startActivity(new Intent(this,AssistantActivity.class).putExtra("market",selected).putExtra("dark",dark)));root.addView(assistant);
         LinearLayout state=card("Состояние ядра");status=text("Подключение…",13,true);state.addView(status);
         run=btn("Запустить анализ");run.setOnClickListener(v->{if(service!=null&&service.active())stopSession();else startSession();});state.addView(run);
         assetRow=horizontal();for(String a:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE","GOLD")){Button b=btn(a);assets.put(a,b);b.setOnClickListener(v->choose("linear:"+(a.equals("GOLD")?"XAUUSDT":a+"USDT")));addButton(assetRow,b);}horizontalScroll(root,assetRow);

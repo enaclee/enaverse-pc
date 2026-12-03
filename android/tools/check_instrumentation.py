@@ -6,6 +6,7 @@ from pathlib import Path
 
 REQUIRED = {
     "AssistantMemoryDeviceTest": {"unicodeRecall", "historyPersistsAndProfilesSeparate", "chatPaginationKeepsAccountAndOrder"},
+    "AssistantLayoutDeviceTest": {"loginDisappearsAndTranscriptFillsSpace"},
     "NativeDeviceTest": {"nativeBatchParity"},
     "ResearchLedgerDeviceTest": {"archiveOnlyStateChangesAndPreserveTransitions"},
     "StoreDeviceTest": {

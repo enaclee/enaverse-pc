@@ -14,3 +14,5 @@ Run [59](https://github.com/enaclee/enaverse-pc/actions/runs/47144049986) at a81
 
 ## L01.2 candidate checkpoint
 D06 CODE_READY: Quote/TopBook/Book and BybitFeed use separate exchange clocks, sequence and local monotonic receipt; independent bounded L1/L50 repair, unchanged 5s freshness. Four unit fixtures in QuoteClockTest cover heartbeat, stale after wall correction, reorder, service restart, flow basis and cross-depth selection. D04 still not attributed: no physical trace. D08 metadata registry still pending; D05 L01.1 run 60 pending at preparation. No dependent L02/model modifications. Candidate must pass CI before next dependent layer. No schema migration.
+
+L01.2 review: prevent sequence comparison after single-depth repair/invalid book; WS 403/429 minimum 15-minute cooldown; fifth quote fixture. L01.1 run 60 build/unit/Lint/native passed, device test pending at preparation. No dependent stage started.

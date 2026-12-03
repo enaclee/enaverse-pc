@@ -6,15 +6,16 @@ public final class Book {
     private boolean ready=false;private long update=-1,lastSequence=0,lastPublished=0,resetAt=0;private Market.Quote lastQuote;private boolean matchingClock;
     private final long[] seconds=new long[60];private final double[] ofi=new double[60],normalized=new double[60];private final int[] counts=new int[60];private long flowStart=0,lastEvent=0;
     public void reset(){ready=false;update=-1;lastSequence=lastPublished=resetAt=0;lastQuote=null;matchingClock=false;bids.clear();asks.clear();clearFlow(0);}
+    public void resetForRepair(){reset();resetAt=-1;}
     private void clearFlow(long start){Arrays.fill(seconds,-1);Arrays.fill(counts,0);Arrays.fill(ofi,0);Arrays.fill(normalized,0);flowStart=start;lastEvent=0;}
     public Market.Quote apply(boolean snapshot,long u,long event,long receive,double[][] b,double[][] a){
         return apply(snapshot,u,0,event,0,receive,0,b,a);
     }
     public Market.Quote apply(boolean snapshot,long u,long seq,long published,long matching,long receive,long elapsed,double[][] b,double[][] a){
-        if(u<=0||seq<0){reset();throw new IllegalArgumentException("book update");}
+        if(u<=0||seq<0){resetForRepair();throw new IllegalArgumentException("book update");}
         if(snapshot){
             if(ready&&published<lastPublished)return null;
-            long restart=resetAt;
+            long restart=resetAt<0?published:resetAt;
             if(ready&&(u<update||seq>0&&lastSequence>0&&seq<lastSequence))restart=published;
             reset();resetAt=restart;
         }else if(!ready||u<=update||published<lastPublished||seq>0&&lastSequence>0&&seq<lastSequence)return null;
@@ -30,7 +31,7 @@ public final class Book {
             if(ready&&matchingClock==usesMatching&&q.fresh(receive,elapsed)&&receive-event<=Market.Quote.TTL_MS&&event>=lastEvent){double nb=bids.firstEntry().getValue(),na=asks.firstEntry().getValue();double change=(q.bid>=pb?nb:0)-(q.bid<=pb?qb:0)-(q.ask<=pa?na:0)+(q.ask>=pa?qa:0);double depth=(qb+qa+nb+na)/4;long sec=event/1000;int slot=(int)(sec%60);if(seconds[slot]!=sec){seconds[slot]=sec;counts[slot]=0;ofi[slot]=normalized[slot]=0;}ofi[slot]+=change;normalized[slot]+=change/depth;counts[slot]++;}
             else if(ready)clearFlow(event);
             lastEvent=event;matchingClock=usesMatching;lastPublished=published;if(seq>0)lastSequence=seq;lastQuote=q;ready=true;update=u;return q;
-        }catch(RuntimeException e){reset();throw e;}
+        }catch(RuntimeException e){resetForRepair();throw e;}
     }
     public static final class Flow {public final double ofi,normalizedMean;public final int count;public final boolean partial;Flow(double v,double n,int c,boolean p){ofi=v;normalizedMean=n;count=c;partial=p;}}
     public Flow flow(long now){return flow(now,-1);}

@@ -24,7 +24,7 @@ public final class BybitFeed implements AutoCloseable {
                     }
                 }
                 @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{message(category,new JSONObject(raw),utc,elapsed);}catch(Exception e){core.discovery("Ошибка сообщения "+category+": "+e.getClass().getSimpleName());}}}
-                @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()));}
+                @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
                 @Override public void onClosing(WebSocket s,int code,String reason){s.close(code,reason);}
             });
@@ -54,8 +54,9 @@ public final class BybitFeed implements AutoCloseable {
                 }catch(JSONException ex){core.error(m.id,"Ошибка повторной подписки L"+depth);}
             }
         }
-        synchronized void retry(int g,String why){
-            if(!current(g)||pending)return;generation++;opened=false;WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,delay,TimeUnit.MILLISECONDS);
+        synchronized void retry(int g,String why){retry(g,why,0);}
+        synchronized void retry(int g,String why,long minimumDelayMs){
+            if(!current(g)||pending)return;generation++;opened=false;WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,Math.max(delay,minimumDelayMs),TimeUnit.MILLISECONDS);
         }
         synchronized void pulse(){if(closed)return;if(category.equals("linear"))for(Market m:core.expireDated(System.currentTimeMillis()))remove(m);if(ws!=null){if(SystemClock.elapsedRealtime()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis(),SystemClock.elapsedRealtime());}}
         synchronized void refresh(){if(closed)return;generation++;if(ws!=null)ws.cancel();ws=null;connect();}

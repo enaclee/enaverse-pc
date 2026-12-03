@@ -64,7 +64,7 @@ public final class Market {
             if(!a)return b?depth1:null;if(!b)return depth50;
             if(depth50.sequence>0&&depth1.sequence>0&&depth50.sequenceResetAt==0&&depth1.sequenceResetAt==0&&depth50.sequence!=depth1.sequence)
                 return depth50.sequence>depth1.sequence?depth50:depth1;
-            if(depth50.bid==depth1.bid&&depth50.ask==depth1.ask&&depth50.sequence>0&&depth50.sequence==depth1.sequence)return depth50;
+            if(depth50.sequenceResetAt==0&&depth1.sequenceResetAt==0&&depth50.bid==depth1.bid&&depth50.ask==depth1.ask&&depth50.sequence>0&&depth50.sequence==depth1.sequence)return depth50;
             return depth50.publishedAt>depth1.publishedAt?depth50:depth1;
         }
     }

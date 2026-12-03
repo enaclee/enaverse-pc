@@ -34,6 +34,15 @@ public class QuoteClockTest {
         assertEquals(T+3,reset.sequenceResetAt);assertNull(book.flow(T+3,E+3));
         assertEquals(40,depth.sequence);
     }
+    @Test public void individualRepairCannotCompareUnknownSequenceGeneration(){
+        TopBook top=new TopBook();Book book=new Book();
+        Quote l50=book.apply(true,8,90,T,T,T,E,B,A);
+        top.resetForRepair();
+        Quote repaired=top.apply(5,2,T+1,T+1,T+1,E+1,B,A);
+        assertEquals(T+1,repaired.sequenceResetAt);assertSame(repaired,Quote.prefer(l50,repaired,T+1,E+1));
+        book.resetForRepair();Quote rebuilt=book.apply(true,1,2,T+2,T+2,T+2,E+2,B,A);
+        assertEquals(T+2,rebuilt.sequenceResetAt);assertSame(rebuilt,Quote.prefer(rebuilt,repaired,T+2,E+2));
+    }
     @Test public void selectDepthBySequenceOnlyInComparableGeneration(){
         TopBook top=new TopBook();Book book=new Book();
         Quote l50=book.apply(true,8,90,T+5,T,T+5,E+5,B,A);

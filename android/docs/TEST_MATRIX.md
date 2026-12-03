@@ -16,3 +16,5 @@ L01.1: DerivativeStateTest (3 tests): missing delta field, invalid numeric input
 L00 candidate run 59: full build, Lint, ABI/zip alignment and exact APK emulator test successful, including installed SHA. Signed release skipped. Manual instrumentation requires expected_sha argument for CI identity assertion.
 
 L01.2: QuoteClockTest (4 fixtures), existing CoreTest book/OFI and ScalpTest quote freshness retained. Actual path: BybitFeed.message -> Engine.topBook/book -> TopBook/Book -> Quote.prefer/age -> MainActivity, MarketChart and AssistantContext. Clock and sequence fixtures are synthetic, not captured market evidence. CI pending.
+
+L01.2 review adds fifth QuoteClockTest fixture: single-depth repair marks the sequence generation unknown; even matching seq does not override publication time. All previous cases retained.

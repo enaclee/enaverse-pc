@@ -22,7 +22,7 @@ public final class AssistantContext {
         if(e==null)return out.put("engine","STOPPED").toString(2);
         // Engine monitor ensures consistent snapshot; no network or disk operation is initiated here.
         final Engine.View v;final ResearchGraph graph;
-        synchronized(e){v=e.view(id,now,60);graph=e.researchGraph(id);out.put("overview",e.overview(now)).put("diagnostics",e.diagnostics(now));}
+        synchronized(e){v=e.view(id,now,60);graph=e.researchGraph(id);out.put("overview",e.overview(now)).put("diagnostics",e.diagnostics(now,false));}
             if(v==null)return out.put("state","NO_MARKET_VIEW").toString(2);
             out.put("feed_health",feedHealth(v.feedHealth)).put("feed_health_scope","counters since engine start; ages since current subscription; wall offset is not one-way network latency; ignored rows are not proven packet losses").put("bars_fresh",v.barsFresh(now)).put("subscription",v.ack).put("rest",v.rest).put("error",v.error).put("breadth",number(v.breadth));
             if(v.quote!=null){Market.Quote q=v.quote;out.put("quote",new JSONObject().put("event_ms",q.event).put("event_meaning","exchange publication time").put("published_at_ms",q.publishedAt).put("matching_at_ms",q.matchingAt==0?JSONObject.NULL:q.matchingAt).put("received_ms",q.received).put("received_monotonic_ms",q.receivedElapsed==0?JSONObject.NULL:q.receivedElapsed).put("sequence",q.sequence==0?JSONObject.NULL:q.sequence).put("update_id",q.updateId==0?JSONObject.NULL:q.updateId).put("sequence_reset_at_ms",q.sequenceResetAt==0?JSONObject.NULL:q.sequenceResetAt).put("bid",q.bid).put("ask",q.ask).put("imbalance",q.imbalance).put("depth",q.depth));}

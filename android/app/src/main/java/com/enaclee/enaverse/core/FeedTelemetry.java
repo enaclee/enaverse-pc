@@ -38,6 +38,7 @@ public final class FeedTelemetry {
             requests=c.requests;refusals=c.refusals;timeouts=c.timeouts;sendFailures=c.sendFailures;
         }
         private static String ms(long value){return value<0?"—":value+"ms";}
+        public String compact(){return topic+":"+ack+"/recv="+ms(messageAgeMs)+"/applied="+ms(appliedAgeMs)+"/errors="+(rejected+malformed+processingFailures);}
         public String summary(){return topic+" "+ack+" · msg="+messages+" · applied="+applied+" · ignored="+ignored+" · rejected="+rejected+" · malformed="+malformed+" · procFail="+processingFailures+" · recvAge="+ms(messageAgeMs)+" · appliedRecvAge="+ms(appliedAgeMs)+" · ACK="+ms(ackDelayMs)+" · process="+ms(processingMs)+" · max="+ms(maxProcessingMs)+" · wallOffset="+(wallDeltaMs==Long.MIN_VALUE?"—":wallDeltaMs+"ms")+" · req/refused/timeout/sendFail="+requests+"/"+refusals+"/"+timeouts+"/"+sendFailures;}
     }
     private final EnumMap<Topic,Counter> counters=new EnumMap<>(Topic.class);

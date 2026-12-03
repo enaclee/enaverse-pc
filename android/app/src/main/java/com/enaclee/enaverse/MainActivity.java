@@ -9,6 +9,7 @@ import com.enaclee.enaverse.data.ResearchLedger;
 import com.enaclee.enaverse.data.EvidenceBackup;
 import com.enaclee.enaverse.data.EventCaptureReader;
 import com.enaclee.enaverse.data.EventReplay;
+import com.enaclee.enaverse.data.DatasetArchive;
 import com.enaclee.enaverse.data.AppUpdater;
 import androidx.core.content.FileProvider;
 import android.os.*;
@@ -146,6 +147,10 @@ public final class MainActivity extends Activity {
             final String id=selected;new AlertDialog.Builder(this).setTitle("Запись "+id).setMessage("Только публичные WebSocket-события этого рынка. До 32 МиБ за сессию, до 128 МиБ суммарно. При заполнении запись остановится, анализ продолжится. Старые файлы не удаляются. Проверка и экспорт доступны в архиве событий после остановки анализа.").setNegativeButton("Отмена",null).setPositiveButton("Запустить",(d,w)->startSession(id)).show();
         });captureCard.addView(captureButton);
         Button captureArchive=btn("Архив событий · проверка и экспорт");captureArchive.setOnClickListener(v->chooseCapture());captureCard.addView(captureArchive);
+        LinearLayout datasets=card("HISTORICAL_RESEARCH · датасеты");
+        datasets.addView(text("Фиксированные M1-выборки текущего рынка. Строгая доступность, без обучения и без подмены пропусков.",12,true));
+        Button freeze=btn("Зафиксировать датасет");freeze.setOnClickListener(v->chooseDataset());datasets.addView(freeze);
+        Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);
         Button about=btn("О приложении");about.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("О приложении").setMessage(BuildIdentity.report()).setPositiveButton("Закрыть",null).show());diagnostics.addView(about);
         Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?BuildIdentity.report()+"\nАнализ остановлен":e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});diagnostics.addView(copy);
@@ -179,6 +184,41 @@ public final class MainActivity extends Activity {
             Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(i);
         }catch(Exception e){updateMessage("Установка недоступна: "+e.getMessage());}
+    }
+    private File datasetDirectory(){return new File(getFilesDir(),"research-datasets");}
+    private void chooseDataset(){
+        if(service==null||service.active()||AnalysisService.maintenance()){set(maintenanceStatus,"Сначала останови анализ.");return;}
+        final String id=selected;LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        EditText days=new EditText(this);days.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);days.setText("14");days.setHint("Дней: 1–14");form.addView(days);
+        EditText lookback=new EditText(this);lookback.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);lookback.setText("60");lookback.setHint("Lookback минут");form.addView(lookback);
+        EditText horizon=new EditText(this);horizon.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);horizon.setText("5");horizon.setHint("Горизонт: 1–5");form.addView(horizon);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Датасет "+id).setMessage("Последние 1–14 суток. Разделение 60/20/20 по времени, embargo = горизонт, входы и исходы не пересекают границы. Локальная доступность; старые данные могут дать 0 пригодных примеров.").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int n,l,h;try{n=Integer.parseInt(days.getText().toString());l=Integer.parseInt(lookback.getText().toString());h=Integer.parseInt(horizon.getText().toString());if(n<1||n>14||l<1||l>4500||h<1||h>5||n*1440/5<l+2*h)throw new NumberFormatException();}catch(NumberFormatException e){days.setError("Проверь диапазон и длину разделов");return;}
+            long end=System.currentTimeMillis()/MIN*MIN,start=end-n*1440L*MIN,train=start+n*1440L*3/5*MIN,validation=start+n*1440L*4/5*MIN;
+            dialog.dismiss();freezeDataset(id,start,end,train,validation,l,h);
+        }));dialog.show();
+    }
+    private void freezeDataset(String id,long start,long end,long train,long validation,int lookback,int horizon){
+        final File dir=datasetDirectory();final String[] report={null};final Context app=getApplicationContext();
+        boolean ok=AnalysisService.maintain(service,()->{
+            try(Store store=new Store(app)){
+                ResearchDataset ds=store.freezeDataset(id,start,end,train,validation,lookback,horizon,horizon);
+                File f=DatasetArchive.save(dir,ds);DatasetArchive.Verified v=DatasetArchive.open(dir,f.getName());
+                report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;
+            }
+        },error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Датасет сохранён":"Датасет не сохранён").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+        if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+    }
+    private void browseDatasets(){
+        if(service==null||service.active()||AnalysisService.maintenance()){set(maintenanceStatus,"Сначала останови анализ.");return;}
+        final File dir=datasetDirectory();File[] entries=dir.listFiles((d,n)->n.matches("dataset-[0-9a-f]{64}\\.end"));
+        if(entries==null||entries.length==0){new AlertDialog.Builder(this).setTitle("Датасеты").setMessage("Сохранённых датасетов нет.").setPositiveButton("Закрыть",null).show();return;}
+        Arrays.sort(entries,Comparator.comparingLong(File::lastModified).reversed());String[] names=new String[Math.min(entries.length,128)];for(int i=0;i<names.length;i++)names[i]=entries[i].getName();
+        new AlertDialog.Builder(this).setTitle("Датасеты").setItems(names,(d,i)->{
+            final String[] report={null};boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,names[i]);report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;},error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Датасет проверен":"Ошибка датасета").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+            if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+        }).setNegativeButton("Закрыть",null).show();
     }
     private File captureDirectory(){return new File(getFilesDir(),"event-captures");}
     private void chooseCapture(){

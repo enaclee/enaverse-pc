@@ -68,3 +68,5 @@ L03.2b candidate required EventCaptureDeviceTest.actualPrivateCaptureVerifiesOnl
 Run 71 verified 23/23. L03.2c EventReplayTest tests prefix isolation, missing record, gap reset and snapshot recovery, trade totals, terminal reset, corrupt future suffix, malformed book and clock reversal. Candidate CI pending.
 
 L03.2c review: independent suffix fingerprint test, ticker delta field provenance, duplicate and future trades, unsupported frame counts; required Android EventCaptureDeviceTest extended to verified prefix reconstruction. Candidate CI pending.
+
+L03.3 DatasetArchiveTest: split boundaries, late feature, future conflict, target separation, rolling coverage vs brute-force, readback/digest and damage. Android integration test pending.

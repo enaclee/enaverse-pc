@@ -18,3 +18,5 @@ L00 candidate run 59: full build, Lint, ABI/zip alignment and exact APK emulator
 L01.2: QuoteClockTest (4 fixtures), existing CoreTest book/OFI and ScalpTest quote freshness retained. Actual path: BybitFeed.message -> Engine.topBook/book -> TopBook/Book -> Quote.prefer/age -> MainActivity, MarketChart and AssistantContext. Clock and sequence fixtures are synthetic, not captured market evidence. CI pending.
 
 L01.2 review adds fifth QuoteClockTest fixture: single-depth repair marks the sequence generation unknown; even matching seq does not override publication time. All previous cases retained.
+
+Run 60 completed successfully (16/16 Android tests), JVM/Lint/ABI passed. L01.2 local standalone JVM assertions 19/19, exact source blob IDs in PROJECT_STATE; not a full Android integration or live test. L01.2 CI still required.

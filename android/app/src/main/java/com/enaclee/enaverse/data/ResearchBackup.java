@@ -108,10 +108,10 @@ public final class ResearchBackup {
                 if(!a.isNull(6)){long at=integer(a,6);if(at<received||at>System.currentTimeMillis()+Market.MIN)throw new JSONException("Invalid availability");v.put("available_at",at);}break;
             }
             case 6:{
-                long n=integer(a,3),first=integer(a,4),seen=integer(a,5);String source=string(a,6);Store.BarSource.valueOf(source);
-                if(n<=0||first<stamp+Market.MIN||seen<first||seen>System.currentTimeMillis()+Market.MIN)throw new JSONException("Invalid conflict");
+                long conflictCount=integer(a,3),first=integer(a,4),seen=integer(a,5);String source=string(a,6);Store.BarSource.valueOf(source);
+                if(conflictCount<=0||first<stamp+Market.MIN||seen<first||seen>System.currentTimeMillis()+Market.MIN)throw new JSONException("Invalid conflict");
                 Market.Bar other=new Market.Bar(stamp,positive(a,7),positive(a,8),positive(a,9),positive(a,10),nonnegative(a,11));
-                v.put("n",n);v.put("first_seen",first);v.put("last_seen",seen);v.put("source",source);v.put("o",other.o);v.put("h",other.h);v.put("l",other.l);v.put("c",other.c);v.put("v",other.v);break;
+                v.put("n",conflictCount);v.put("first_seen",first);v.put("last_seen",seen);v.put("source",source);v.put("o",other.o);v.put("h",other.h);v.put("l",other.l);v.put("c",other.c);v.put("v",other.v);break;
             }
             default:throw new JSONException("Invalid table");
         }return v;

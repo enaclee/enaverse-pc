@@ -23,9 +23,32 @@ public class EventReplayTest {
             try{replay(dir,4);fail();}catch(IOException expected){}
             EventReplay.Result c=replay(dir,5);assertNull(c.l50);assertEquals(1,c.gaps);assertEquals(0,c.buyNotional,0);
             assertEquals(101,replay(dir,6).l50.bid,0);assertNull(replay(dir,7).l50);
-            assertEquals(a.archiveSha256,replay(dir,6).archiveSha256);
+            assertEquals(a.archiveSha256,replay(dir,6).archiveSha256);assertNotEquals(a.inputSha256,replay(dir,6).inputSha256);
+            File other=Files.createTempDirectory("prefix-independent").toFile();
+            try{
+                EventRecorder alternate=new EventRecorder(other,"linear:BTCUSDT",65536,false);
+                alternate.offer(T,1,1,"OPEN","");alternate.offer(T,2,1,"FRAME",book("snapshot",1,100));alternate.offer(T+1,3,1,"FRAME",book("snapshot",2,99));alternate.close();
+                EventReplay.Result same=replay(other,2);assertEquals(a.inputSha256,same.inputSha256);assertNotEquals(a.archiveSha256,same.archiveSha256);assertEquals(a.l50.bid,same.l50.bid,0);
+            }finally{for(File f:other.listFiles())f.delete();other.delete();}
             byte[] data=Files.readAllBytes(dir.listFiles()[0].toPath());data[data.length-1]^=1;
             try{EventReplay.replay(new ByteArrayInputStream(data),2);fail("Corrupt suffix accepted");}catch(IOException expected){}
+        }finally{for(File f:dir.listFiles())f.delete();dir.delete();}
+    }
+    @Test public void tickerDeltaAndDuplicateTradesNeverUseFutureObservation()throws Exception{
+        File dir=Files.createTempDirectory("prefix-ticker").toFile();
+        try{
+            EventRecorder r=new EventRecorder(dir,"linear:BTCUSDT",65536,false);
+            r.offer(T,1,1,"FRAME","{\"topic\":\"tickers.BTCUSDT\",\"type\":\"delta\",\"ts\":"+T+",\"data\":{\"markPrice\":\"99\"}}");
+            r.offer(T+1,2,1,"FRAME","{\"topic\":\"tickers.BTCUSDT\",\"type\":\"snapshot\",\"ts\":"+T+",\"data\":{\"symbol\":\"BTCUSDT\",\"markPrice\":\"100\",\"indexPrice\":\"101\"}}");
+            r.offer(T+2,3,1,"FRAME","{\"topic\":\"tickers.BTCUSDT\",\"type\":\"delta\",\"ts\":"+(T+2)+",\"data\":{\"markPrice\":\"102\"}}");
+            r.offer(T+3,4,1,"FRAME",trade(T));r.offer(T+4,5,1,"FRAME",trade(T));r.offer(T+5,6,1,"FRAME",trade(T+6));
+            r.offer(T+6,7,1,"FRAME","{\"topic\":\"kline.1.BTCUSDT\",\"data\":[]}");r.close();
+            assertEquals(DerivativeState.Quality.NOT_OBSERVED,replay(dir,1).derivatives.get(DerivativeState.Field.MARK).quality);
+            assertEquals(100,replay(dir,2).derivatives.get(DerivativeState.Field.MARK).value,0);
+            EventReplay.Result result=replay(dir,7);assertEquals(102,result.derivatives.get(DerivativeState.Field.MARK).value,0);
+            assertEquals(101,result.derivatives.get(DerivativeState.Field.INDEX).value,0);
+            assertEquals(T+1,result.derivatives.get(DerivativeState.Field.INDEX).receivedAt);
+            assertEquals(1,result.tradeRows);assertEquals(202,result.buyNotional,0);assertEquals(1,result.unsupportedFrames);assertEquals(1,result.rejected);
         }finally{for(File f:dir.listFiles())f.delete();dir.delete();}
     }
     @Test public void malformedBookAndClockReversalFailClosed()throws Exception{

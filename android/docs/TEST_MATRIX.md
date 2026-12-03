@@ -66,3 +66,5 @@ Run 70: replay SQLite passed; assistant stale count caused one failure. Retry 71
 L03.2b candidate required EventCaptureDeviceTest.actualPrivateCaptureVerifiesOnlyAfterWriterCloses uses production open/close in private app cache, rejects active file and path traversal, checks actual file/topic counters. Unit tests extended with per-topic counts. No real network capture and no SAF provider instrumentation yet.
 
 Run 71 verified 23/23. L03.2c EventReplayTest tests prefix isolation, missing record, gap reset and snapshot recovery, trade totals, terminal reset, corrupt future suffix, malformed book and clock reversal. Candidate CI pending.
+
+L03.2c review: independent suffix fingerprint test, ticker delta field provenance, duplicate and future trades, unsupported frame counts; required Android EventCaptureDeviceTest extended to verified prefix reconstruction. Candidate CI pending.

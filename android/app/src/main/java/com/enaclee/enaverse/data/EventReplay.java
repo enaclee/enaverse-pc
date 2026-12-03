@@ -1,6 +1,8 @@
 package com.enaclee.enaverse.data;
 import com.enaclee.enaverse.core.*;
 import java.io.*;
+import java.security.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.json.*;
 /** Isolated prefix replay. File integrity is verified before any result is returned.
@@ -10,15 +12,15 @@ public final class EventReplay {
     private EventReplay(){}
     public static final String VERSION="enc1-prefix-v1";
     public static final class Result {
-        public final String market,archiveSha256;
-        public final long sequence,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows;
+        public final String market,archiveSha256,inputSha256;
+        public final long sequence,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames;
         public final int generation;
         public final Market.Quote l1,l50,quote;
         public final DerivativeState.Snapshot derivatives;
         public final double buyNotional,sellNotional,blockNotional;
         Result(State s,String hash){
-            market=s.market;archiveSha256=hash;sequence=s.cutoff;utc=s.utc;elapsed=s.elapsed;generation=s.generation;
-            frames=s.frames;applied=s.applied;ignored=s.ignored;rejected=s.rejected;gaps=s.gaps;resets=s.resets;tradeRows=s.tradeRows;
+            market=s.market;archiveSha256=hash;inputSha256=s.inputHash();sequence=s.cutoff;utc=s.utc;elapsed=s.elapsed;generation=s.generation;
+            frames=s.frames;applied=s.applied;ignored=s.ignored;rejected=s.rejected;gaps=s.gaps;resets=s.resets;tradeRows=s.tradeRows;unsupportedFrames=s.unsupportedFrames;
             l1=fresh(s.q1,utc,elapsed);l50=fresh(s.q50,utc,elapsed);quote=Market.Quote.prefer(l50,l1,utc,elapsed);
             derivatives=s.derivatives.snapshot(utc);
             double b=0,a=0,block=0;
@@ -32,23 +34,37 @@ public final class EventReplay {
             StringBuilder s=new StringBuilder(market).append("\n").append(VERSION).append(" · запись №").append(sequence).append(" · ").append(java.time.Instant.ofEpochMilli(utc))
                 .append("\nL1: ").append(quoteText(l1)).append("\nL50: ").append(quoteText(l50))
                 .append("\nКадров до границы: ").append(frames).append(" · обработано строк/снимков: ").append(applied).append(" · пропущено обработчиком: ").append(ignored).append(" · отклонено: ").append(rejected)
+                .append("\nКадров неподдерживаемых типов: ").append(unsupportedFrames)
                 .append("\nПропуски записи до границы: ").append(gaps).append(" · сбросы состояния: ").append(resets)
                 .append("\nСделок принято с начала префикса: ").append(tradeRows)
                 .append("\nЧастичный наблюдаемый поток текущего сегмента (price × size): buy ").append(buyNotional).append(" / sell ").append(sellNotional).append(" / block ").append(blockNotional);
             for(DerivativeState.Field f:DerivativeState.Field.values()){DerivativeState.Observation o=derivatives.get(f);s.append("\n").append(f).append(": ").append(o.quality).append(o.quality==DerivativeState.Quality.FRESH?" "+o.value:"");}
-            return s.append("\nТолько сохранённые события до выбранной записи. Не доказана полнота биржевого потока, исходное применение ядром или единицы контракта. M1 и ликвидации в этом режиме не реконструируются.\nSHA-256 архива: ").append(archiveSha256).toString();
+            return s.append("\nТолько сохранённые события до выбранной записи. Не доказана полнота биржевого потока, исходное применение ядром или единицы контракта. M1 и ликвидации в этом режиме не реконструируются.\nSHA-256 архива: ").append(archiveSha256).append("\nSHA-256 входного префикса: ").append(inputSha256).toString();
         }
     }
     private static final class State implements EventCaptureReader.Observer {
-        final long cutoff;String market,symbol;long previous,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows;int generation=-1;boolean found;
+        final long cutoff;String market,symbol;long previous,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames;int generation=-1;boolean found;
         final TopBook top=new TopBook();final Book book=new Book();final OrderFlow flow=new OrderFlow();final DerivativeState derivatives=new DerivativeState();
         Market.Quote q1,q50;
-        State(long cutoff){this.cutoff=cutoff;}
-        @Override public void start(String m){market=m;symbol=m.substring(m.indexOf(':')+1);}
+        final MessageDigest input;
+        final DataOutputStream fingerprint;
+        State(long cutoff){
+            this.cutoff=cutoff;
+            try{input=MessageDigest.getInstance("SHA-256");}
+            catch(GeneralSecurityException ex){throw new IllegalStateException(ex);}
+            fingerprint=new DataOutputStream(new DigestOutputStream(new OutputStream(){public void write(int b){}public void write(byte[] b,int off,int len){}},input));
+        }
+        @Override public void start(String m)throws IOException{
+            market=m;symbol=m.substring(m.indexOf(':')+1);
+            fingerprint.writeUTF(VERSION);fingerprint.writeUTF(m);fingerprint.writeLong(cutoff);
+        }
+        String inputHash(){StringBuilder s=new StringBuilder();for(byte b:input.digest())s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
         void reset(long now){top.reset();book.reset();flow.reset(now);derivatives.reset();q1=q50=null;resets++;}
         void resetBook(boolean one){if(one){top.resetForRepair();q1=null;}else{book.resetForRepair();q50=null;}}
-        @Override public void record(long seq,long received,long monotonic,int g,String kind,String raw){
+        @Override public void record(long seq,long received,long monotonic,int g,String kind,String raw)throws IOException{
             if(seq>cutoff)return;
+            byte[] data=raw.getBytes(StandardCharsets.UTF_8);
+            fingerprint.writeLong(seq);fingerprint.writeLong(received);fingerprint.writeLong(monotonic);fingerprint.writeInt(g);fingerprint.writeUTF(kind);fingerprint.writeInt(data.length);fingerprint.write(data);
             boolean discontinuity=seq!=previous+1||generation!=-1&&generation!=g||previous>0&&(received<utc||monotonic<elapsed);
             if(seq>previous+1)gaps+=seq-previous-1;
             if(discontinuity)reset(received);
@@ -93,7 +109,7 @@ public final class EventReplay {
                         break;
                     }
                     // Explicitly unsupported in this phase, not silently simulated.
-                    case M1:case LIQUIDATIONS:ignored++;break;
+                    case M1:case LIQUIDATIONS:unsupportedFrames++;break;
                 }
             }catch(JSONException|IllegalArgumentException ex){
                 rejected++;

@@ -65,13 +65,18 @@ public final class Engine implements AutoCloseable {
         changed();
     }
     /** Read-only bounded assistant archive query; do not hold engine monitor during disk I/O. */
+    public org.json.JSONObject archivedMarkets(String after,int limit)throws org.json.JSONException{
+        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.archivedMarkets(after,limit);}
+    }
     public ReplayWindow replayWindow(String id,long decision,int minutes){
-        synchronized(this){if(closed||!feeds.containsKey(id))throw new IllegalArgumentException("Unknown active market");}
-        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.replayWindow(id,decision,minutes);}
+        final boolean active;
+        synchronized(this){if(closed)throw new IllegalStateException("Engine stopped");active=feeds.containsKey(id);}
+        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");if(!active&&!store.hasArchivedMarket(id))throw new IllegalArgumentException("Unknown market");return store.replayWindow(id,decision,minutes);}
     }
     public org.json.JSONObject assistantRows(String id,String table,long before,int afterH,int limit)throws org.json.JSONException{
-        synchronized(this){if(closed||!feeds.containsKey(id))throw new IllegalArgumentException("Unknown or stopped market");}
-        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.assistantRows(id,table,before,afterH,limit);}
+        final boolean active;
+        synchronized(this){if(closed)throw new IllegalStateException("Engine stopped");active=feeds.containsKey(id);}
+        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");if(!active&&!store.hasArchivedMarket(id))throw new IllegalArgumentException("Unknown market");return store.assistantRows(id,table,before,afterH,limit);}
     }
     public synchronized ResearchGraph researchGraph(String id){return !closed&&scalpId.equals(id)?researchGraph:null;}
     public synchronized void listen(Runnable r){if(!closed)listener=r==null?()->{}:r;}

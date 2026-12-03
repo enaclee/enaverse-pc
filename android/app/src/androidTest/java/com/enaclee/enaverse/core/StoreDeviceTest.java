@@ -255,6 +255,14 @@ public class StoreDeviceTest{
             assertFalse(s.replayWindow(id,decision+1,6).eligible().containsKey(end-MIN));
             assertEquals(2,again.json(true).getJSONArray("eligible_rows").length());
             assertEquals(0,s.replayWindow("spot:BTCUSDT",decision,6).eligible().size());
+            String retired="linear:XAUTUSDT-OLD";
+            s.write(retired,Collections.singletonList(bar(end-MIN,50)));
+            assertTrue(s.hasArchivedMarket(retired));assertFalse(s.hasArchivedMarket("spot:BTCUSDT"));
+            org.json.JSONObject first=s.archivedMarkets("",1);
+            assertEquals(id,first.getJSONArray("markets").getString(0));assertTrue(first.getBoolean("has_more"));
+            org.json.JSONObject second=s.archivedMarkets(first.getString("next_after"),1);
+            assertEquals(retired,second.getJSONArray("markets").getString(0));assertFalse(second.getBoolean("has_more"));assertTrue(second.isNull("next_after"));
+            assertEquals(1,s.assistantRows(retired,"bars",0,0,10).getJSONArray("rows").length());
             try{s.replayWindow(id,System.currentTimeMillis()+60000,6);fail();}catch(IllegalArgumentException expected){}
         }finally{c.deleteDatabase(name);}
     }

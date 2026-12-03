@@ -171,6 +171,24 @@ public final class Store extends SQLiteOpenHelper {
         d.execSQL("UPDATE "+points+" SET actual=(SELECT b.c FROM bars b WHERE b.m="+points+".m AND b.t="+points+".origin+("+points+".h-1)*60000)"+
             " WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM "+outcomes+" o WHERE o.m="+points+".m AND o.origin="+points+".origin AND o.h="+points+".h)",new Object[]{id});
     }
+    /** Read-only catalog includes retired instruments; no subscription is opened. */
+    public synchronized org.json.JSONObject archivedMarkets(String after,int limit)throws org.json.JSONException{
+        if(after==null||!after.isEmpty()&&!after.matches("(spot|linear):[A-Z0-9-]{2,45}")||limit<1||limit>100)throw new IllegalArgumentException("Invalid archive cursor");
+        JSONArray ids=new JSONArray();String next=after;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT DISTINCT m FROM bars WHERE m>? ORDER BY m LIMIT ?",new String[]{after,Integer.toString(limit+1)})){
+            boolean more=false;
+            while(c.moveToNext()){
+                if(ids.length()==limit){more=true;break;}
+                String id=c.getString(0);if(!id.matches("(spot|linear):[A-Z0-9-]{2,45}"))throw new IllegalStateException("Unsupported archived market identity");
+                ids.put(id);next=id;
+            }
+            return new org.json.JSONObject().put("markets",ids).put("has_more",more).put("next_after",more?next:org.json.JSONObject.NULL);
+        }
+    }
+    public synchronized boolean hasArchivedMarket(String id){
+        if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}"))return false;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bars WHERE m=? LIMIT 1",new String[]{id})){return c.moveToFirst();}
+    }
     /** Single cursor snapshot over a fixed M1 interval. Never fills gaps or mutates live state. */
     public synchronized ReplayWindow replayWindow(String id,long decision,int minutes){
         if(decision>System.currentTimeMillis())throw new IllegalArgumentException("Replay decision is in the future");

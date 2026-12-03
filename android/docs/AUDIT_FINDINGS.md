@@ -34,7 +34,7 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | A01 | P1 | L13 | Bounded source search/continuation | NOT_STARTED |
 | A02 | P1 | L13 | Actual tool protocol compatibility | NOT_STARTED |
 | A03 | P1 | L13 | Multi-chat and retrieval | NOT_STARTED |
-| A04 | P1 | L02/L13 | Inactive-market archives | NOT_STARTED |
+| A04 | P1 | L02/L13 | Inactive-market archives | CODE_READY — archive catalog and historical read path; offline UI/CI pending |
 | A05 | P1 | L13 | Context privacy and budget | NOT_STARTED |
 | A06 | P1 | L00/L13 | Installed SHA vs candidate; reviewable patches | IN_PROGRESS — installed identity DEVICE_VERIFIED run 59; source selection still later |
 | U01 | P1 | L12 | Five workspaces | NOT_STARTED |

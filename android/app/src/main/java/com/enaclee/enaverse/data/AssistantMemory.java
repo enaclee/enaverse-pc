@@ -6,7 +6,8 @@ import java.util.*;
 /** Separate app-private SQLite database. Never included in market backup or sent automatically. */
 public final class AssistantMemory extends SQLiteOpenHelper {
     public static final int MAX_NOTE=32000,MAX_MESSAGE=24000;
-    public AssistantMemory(Context c){super(c,"assistant-memory.db",null,1);setWriteAheadLoggingEnabled(true);}
+    public AssistantMemory(Context c){this(c,"assistant-memory.db");}
+    public AssistantMemory(Context c,String name){super(c,name,null,1);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE notes(id INTEGER PRIMARY KEY, created INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)");d.execSQL("CREATE TABLE turns(id INTEGER PRIMARY KEY, profile TEXT NOT NULL, created INTEGER NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL)");d.execSQL("CREATE INDEX turns_profile ON turns(profile,id)");}
     @Override public void onUpgrade(SQLiteDatabase d,int old,int next){throw new IllegalStateException("Unsupported memory migration");}
     public synchronized void addNote(String title,String body){body=checked(body,MAX_NOTE);ContentValues v=new ContentValues();v.put("created",System.currentTimeMillis());v.put("title",checked(title,200));v.put("body",body);getWritableDatabase().insertOrThrow("notes",null,v);}
@@ -17,11 +18,13 @@ public final class AssistantMemory extends SQLiteOpenHelper {
     public synchronized String relevant(String profile,String question){
         LinkedHashSet<String> terms=new LinkedHashSet<>();for(String t:question.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+"))if(t.length()>=4&&terms.size()<6)terms.add(t);
         if(terms.isEmpty())return "";
-        StringBuilder where=new StringBuilder();List<String> args=new ArrayList<>();args.add(profile);
-        for(String t:terms){if(where.length()>0)where.append(" OR ");where.append("(instr(lower(question),?)>0 OR instr(lower(answer),?)>0)");args.add(t);args.add(t);}
-        StringBuilder b=new StringBuilder();try(Cursor c=getReadableDatabase().rawQuery("SELECT question,answer FROM turns WHERE profile=? AND ("+where+") AND id NOT IN (SELECT id FROM turns WHERE profile=? ORDER BY id DESC LIMIT 20) ORDER BY id DESC LIMIT 8",appendProfile(args,profile))){while(c.moveToNext()){String entry="Пользователь: "+c.getString(0)+"\nАссистент: "+c.getString(1)+"\n\n";if(b.length()+entry.length()>16000)break;b.append(entry);}}return b.toString();
+        // SQLite lower() is ASCII-only by default; use Unicode-aware Java lowercase for Russian.
+        StringBuilder b=new StringBuilder();try(Cursor c=getReadableDatabase().rawQuery("SELECT question,answer FROM turns WHERE profile=? ORDER BY id DESC LIMIT 1000 OFFSET 20",new String[]{profile})){
+            int matched=0;while(c.moveToNext()&&matched<8){String q=c.getString(0),a=c.getString(1),normalized=(q+" "+a).toLowerCase(Locale.ROOT);
+                boolean hit=false;for(String t:terms)if(normalized.contains(t)){hit=true;break;}if(!hit)continue;
+                String entry="Пользователь: "+q+"\nАссистент: "+a+"\n\n";if(b.length()+entry.length()>16000)continue;b.append(entry);matched++;}
+        }return b.toString();
     }
-    private static String[] appendProfile(List<String> args,String profile){args.add(profile);return args.toArray(new String[0]);}
     public synchronized int noteCount(){try(Cursor c=getReadableDatabase().rawQuery("SELECT count(*) FROM notes",null)){c.moveToFirst();return c.getInt(0);}}
     public synchronized void clearNotes(){getWritableDatabase().delete("notes",null,null);}
     public synchronized void clearHistory(String profile){getWritableDatabase().delete("turns","profile=?",new String[]{profile});}

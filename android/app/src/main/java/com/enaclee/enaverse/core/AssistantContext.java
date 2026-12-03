@@ -10,8 +10,8 @@ public final class AssistantContext {
         JSONObject out=new JSONObject().put("schema",1).put("captured_at_ms",now).put("market",id).put("scope","public analytical snapshot; missing numeric values are null");
         if(e==null)return out.put("engine","STOPPED").toString(2);
         // Engine monitor ensures consistent snapshot; no network or disk operation is initiated here.
-        synchronized(e){
-            Engine.View v=e.view(id,now,60);out.put("overview",e.overview(now)).put("diagnostics",e.diagnostics(now));
+        final Engine.View v;
+        synchronized(e){v=e.view(id,now,60);out.put("overview",e.overview(now)).put("diagnostics",e.diagnostics(now));}
             if(v==null)return out.put("state","NO_MARKET_VIEW").toString(2);
             out.put("bars_fresh",v.barsFresh(now)).put("subscription",v.ack).put("rest",v.rest).put("error",v.error).put("breadth",number(v.breadth));
             if(v.quote!=null){Market.Quote q=v.quote;out.put("quote",new JSONObject().put("event_ms",q.event).put("received_ms",q.received).put("bid",q.bid).put("ask",q.ask).put("imbalance",q.imbalance).put("depth",q.depth));}
@@ -31,7 +31,6 @@ public final class AssistantContext {
             if(v.liquidations!=null){Liquidations.Result r=v.liquidations;out.put("liquidations",new JSONObject().put("longs",number(r.longs)).put("shorts",number(r.shorts)).put("count",r.count).put("partial",r.partial));}
             out.put("derivatives",new JSONObject().put("mark",number(v.mark)).put("index",number(v.index)).put("funding",number(v.funding)).put("open_interest",number(v.oi)).put("timestamp_ms",v.derivTime));
             out.put("forecast_journal_summary",v.score).put("scalp_journal_summary",v.scalpScore);
-        }
         return out.toString(2);
     }
 }

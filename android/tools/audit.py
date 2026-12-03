@@ -3,14 +3,16 @@ import hashlib,re
 root=Path(__file__).resolve().parents[1]
 src=root/"app/src/main/java/com/enaclee/enaverse"
 files=list(src.rglob("*.java"))
-expected={"AnalysisService","MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","LevelStudy","Forecast","Engine","Liquidations","PriceActivity","MarketContext","OrderFlow","StageMonitor","ChartSeries","ScalpStudy","ScalpStructure","FlowResearch","ResearchBackup","AppUpdater","Store","BybitFeed","NativeKnn","FeatureCache","ResearchEvidence","AgentCoordinator","ResearchExperience","LeadLagStudy","ResearchGraph","DataQuality","AssistantContext","AssistantMemory","AssistantPrompt","AssistantActivity"}
+expected={"AnalysisService","MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","LevelStudy","Forecast","Engine","Liquidations","PriceActivity","MarketContext","OrderFlow","StageMonitor","ChartSeries","ScalpStudy","ScalpStructure","FlowResearch","ResearchBackup","AppUpdater","Store","BybitFeed","NativeKnn","FeatureCache","ResearchEvidence","AgentCoordinator","ResearchExperience","LeadLagStudy","ResearchGraph","DataQuality","AssistantContext","AssistantMemory","AssistantPrompt","AssistantActivity","AssistantVault","AssistantOAuthProtocol","AssistantOpenAI"}
 assert expected=={p.stem for p in files}, "inventory mismatch"
 for p in sorted(files):
     s=p.read_text()
     expected_package="com.enaclee.enaverse"+("."+str(p.parent.relative_to(src)).replace("/",".") if p.parent!=src else "")
     assert f"package {expected_package};" in s,p
     assert not re.search(r"/v5/(order|position|wallet|account|trade)/",s),p
-    assert "http://" not in s,p
+    # Official inbound OAuth loopback only; no external cleartext networking.
+    checked=s.replace('"http://127.0.0.1:"+port+"/auth/callback"', "") if p.stem=="AssistantOpenAI" else s
+    assert "http://" not in checked,p
     assert not re.search(r"(?i)(paperEnabled|class Paper|api[_-]?secret|X-BAPI-API-KEY)",s),p
     print(hashlib.sha256(p.read_bytes()).hexdigest()[:16],p.relative_to(root))
 manifest=(root/"app/src/main/AndroidManifest.xml").read_text()

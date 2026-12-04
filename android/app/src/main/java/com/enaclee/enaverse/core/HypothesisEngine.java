@@ -21,13 +21,13 @@ public final class HypothesisEngine{
         public final ResearchDataset own;public final String hash,peerId,sourceHash;public final boolean basisCompatible;
         private final TreeMap<Long,ResearchDataset.Row> peer=new TreeMap<>();
         private final TreeMap<Long,FlowResearch.Observation> flow=new TreeMap<>();
-        private final JSONArray flowEvidence;
+        private final JSONArray flowEvidence;private final boolean flowRequested;
         public Input(ResearchDataset own,String hash,String peerId,Collection<ResearchDataset.Row> peerRows,boolean basisCompatible,JSONArray evidence)throws JSONException{
             if(own.lookback<LOOKBACK||hash==null||!hash.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Hypothesis requires verified lookback >=31");
             this.own=own;this.hash=hash;this.peerId=peerId;this.basisCompatible=basisCompatible;
             if(peerRows!=null)for(ResearchDataset.Row r:peerRows){if(r.bar.t<own.start||r.bar.t>=own.validationEnd)continue;if(peer.put(r.bar.t,r)!=null)throw new IllegalArgumentException("Duplicate peer row");}
             if(peer.size()>ResearchDataset.MAX_MINUTES)throw new IllegalArgumentException("Peer quota");
-            flowEvidence=evidence==null?new JSONArray():new JSONArray(evidence.toString());
+            flowRequested=evidence!=null;flowEvidence=evidence==null?new JSONArray():new JSONArray(evidence.toString());
             if(flowEvidence.length()>FlowAblationStudy.MAX_FLOW)throw new IllegalArgumentException("Flow quota");
             long prev=0;for(int i=0;i<flowEvidence.length();i++){
                 JSONArray a=flowEvidence.getJSONArray(i);if(a.length()!=4)throw new IllegalArgumentException("Flow row shape");
@@ -37,7 +37,7 @@ public final class HypothesisEngine{
             }
             sourceHash=RidgeReturnModel.sha(flowEvidence.toString());
         }
-        public boolean hasFlow(){return flowEvidence.length()>0;}
+        public boolean hasFlow(){return flowRequested;}
         public static Input single(ResearchDataset d,String hash)throws JSONException{return new Input(d,hash,null,null,false,null);}
         public static Input multi(MultiMarketStudy.Dataset ds,String hash,int horizon)throws JSONException{
             Market a=ds.catalog.get(ds.selected);String id=Engine.researchPeer(a);Market b=ds.catalog.get(id);
@@ -49,7 +49,7 @@ public final class HypothesisEngine{
     public static JSONObject protocol(Input in)throws JSONException{
         ResearchDataset d=in.own;
         return new JSONObject().put("version",VERSION).put("catalog_version",CandidateGenerator.VERSION).put("dataset_sha",in.hash).put("market",d.market).put("peer",in.peerId==null?JSONObject.NULL:in.peerId)
-            .put("flow_sha",in.sourceHash).put("flow_rows",in.flowEvidence).put("basis_compatible",in.basisCompatible).put("horizon",d.horizon).put("start",d.start).put("train_end",d.trainEnd).put("validation_end",d.validationEnd).put("frozen",d.frozen)
+            .put("flow_requested",in.hasFlow()).put("flow_sha",in.sourceHash).put("flow_rows",in.flowEvidence).put("basis_compatible",in.basisCompatible).put("horizon",d.horizon).put("start",d.start).put("train_end",d.trainEnd).put("validation_end",d.validationEnd).put("frozen",d.frozen)
             .put("lookback",d.lookback).put("delay_ms",d.decisionDelayMs).put("embargo",d.embargo).put("templates",CandidateGenerator.catalog()).put("lambda",LAMBDA).put("max_train",MAX_TRAIN).put("max_outer",MAX_ORIGINS)
             .put("minimum_train",100).put("minimum_outer",MIN_OUTER).put("minimum_blocks",6).put("redundancy_abs_r",REDUNDANT)
             .put("selection","fixed 13 trials, TRAIN-only variance/support/coefficient sign/redundancy; no outer selection, all trials retained")
@@ -61,10 +61,10 @@ public final class HypothesisEngine{
         long o,latest;double anchor,base,vol;double[] f=new double[Template.values().length];String hash;
         Frame(){Arrays.fill(f,Double.NaN);}
     }
-    private static RegimeDetector.State regime(ResearchDataset d,Map<Long,ResearchDataset.Row> rows,long o){
+    private static RegimeDetector.State regime(ResearchDataset d,Map<Long,ResearchDataset.Row> rows,long o,JSONArray identity)throws JSONException{
         ReplayWindow.Builder b=new ReplayWindow.Builder(d.market,o+d.decisionDelayMs,525);
         for(long t=o-525*MIN;t<o;t+=MIN){ResearchDataset.Row r=rows.get(t);if(!eligible(r,o+d.decisionDelayMs))return RegimeDetector.State.UNKNOWN;b.add(new ReplayWindow.Observation(r.bar,r.source,r.received,r.available),0);}
-        return RegimeDetector.observe(b.finish(),Double.NaN,false).readings.get(0).raw;
+        ReplayWindow w=b.finish();identity.put(new JSONArray().put("regime").put(o).put(w.inputSha256));return RegimeDetector.observe(w,Double.NaN,false).readings.get(0).raw;
     }
     private static int direction(RegimeDetector.State s){return s==RegimeDetector.State.TREND_UP?1:s==RegimeDetector.State.TREND_DOWN?-1:0;}
     private static boolean usable(RegimeDetector.State s){return s!=RegimeDetector.State.UNKNOWN&&s!=RegimeDetector.State.ILLQ_OR_DATA_GAP;}
@@ -83,7 +83,7 @@ public final class HypothesisEngine{
         if(volume>0)f.f[Template.VOLUME.ordinal()]=Math.signum(f.base)*Math.log1p(b[0].v/volume);
         f.f[Template.RESIDUAL.ordinal()]=log(b[0].c,b[3].c)-f.base;
         if(d.lookback>=530){
-            RegimeDetector.State a=regime(d,rows,o),z=regime(d,rows,o-5*MIN);
+            RegimeDetector.State a=regime(d,rows,o,identity),z=regime(d,rows,o-5*MIN,identity);
             if(usable(a)&&usable(z))f.f[Template.REGIME_TRANS.ordinal()]=direction(a)-direction(z);
         }
         // All lag candidates use precisely the same peer rows, not independent pair selection.

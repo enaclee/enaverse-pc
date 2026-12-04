@@ -54,7 +54,7 @@ public final class MultiMarketArchive {
     public static synchronized String run(File dir,MultiMarketStudy.Dataset ds)throws Exception{return runInternal(dir,ds,0);}
     public static synchronized String runScalpV2(File dir,MultiMarketStudy.Dataset ds)throws Exception{return runInternal(dir,ds,1);}
     public static synchronized String runScalpCalibration(File dir,MultiMarketStudy.Dataset ds)throws Exception{return runInternal(dir,ds,2);}
-    private static String runInternal(File dir,MultiMarketStudy.Dataset ds,int mode)throws Exception{
+    public static synchronized Verified saveVerified(File dir,MultiMarketStudy.Dataset ds)throws Exception{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Archive directory");budget(dir,LIMIT);
         File tmp=File.createTempFile("multi-",".pending",dir);Verified v;
         try{
@@ -62,6 +62,10 @@ public final class MultiMarketArchive {
             v=open(tmp);if(!h.equals(v.sha))throw new IOException("Snapshot readback");
             File dest=new File(dir,h+".enmkt");if(dest.exists()){if(!h.equals(open(dest).sha))throw new IOException("Existing archive damaged");}else if(!tmp.renameTo(dest))throw new IOException("Snapshot commit");
         }finally{if(tmp.exists())tmp.delete();}
+        return v;
+    }
+    private static String runInternal(File dir,MultiMarketStudy.Dataset ds,int mode)throws Exception{
+        Verified v=saveVerified(dir,ds);
         ResearchStudyRegistry.Study<MultiMarketStudy.Dataset> study=mode==2?ResearchStudyRegistry.SCALP_CAL:ResearchStudyRegistry.SCALP;
         JSONObject manifest=mode!=0?study.protocol(v.dataset,v.sha).put("build",BuildConfig.SOURCE_SHA):new JSONObject().put("version",MultiMarketStudy.VERSION).put("dataset_sha",v.sha).put("build",BuildConfig.SOURCE_SHA).put("dataset_frozen_at_utc_ms",v.dataset.frozen).put("statistics",ValidationStatistics.VERSION).put("hypothesis","strict historical input parity and paired forecast skill").put("feature_gate",HistoricalSampleGate.VERSION).put("horizons",new JSONArray(Arrays.asList(1,2,3,4,5))).put("maximum_origins",MultiMarketStudy.MAX_ORIGINS).put("decision_delay_ms",MultiMarketStudy.DELAY).put("embargo_minutes",MultiMarketStudy.EMBARGO).put("selection","no outer selection").put("multiplicity","descriptive all trials; no inferential promotion").put("acceptance","INSUFFICIENT_EVIDENCE: bounded development only").put("scope","fixed default catalog; outer VALIDATION; actual legacy Forecast and CScalp own/peer; paired persistence; no promotion");
         return ResearchExperimentArchive.run(dir,manifest,mode!=0,LIMIT,TOTAL,

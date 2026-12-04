@@ -72,6 +72,12 @@ public final class HoldoutRegistry extends SQLiteOpenHelper {
         for(Trial t:rows)markets.computeIfAbsent(t.market,k->new ArrayList<>()).add(t);
         int overlaps=0;for(List<Trial> list:markets.values()){list.sort(Comparator.comparingLong(t->t.start));long end=0;for(Trial t:list){if(t.start<end)overlaps++;end=Math.max(end,t.end);}}return overlaps;
     }
+    public synchronized void requireUnused(String market,long start,long end){
+        if(start>=end)throw new IllegalArgumentException("Invalid development range");
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM trials WHERE m=? AND start<? AND end>? LIMIT 1",new String[]{market,Long.toString(end),Long.toString(start)})){
+            if(c.moveToFirst())throw new IllegalStateException("Reserved TEST overlaps hypothesis development; choose new data");
+        }
+    }
     public synchronized String run(DatasetArchive.Verified v)throws Exception{
         JSONObject fixed=FrozenHoldout.freeze(v.dataset,v.sha256);
         String manifest=new JSONObject().put("build",BuildConfig.SOURCE_SHA).put("fixed",fixed).toString(),id=sha(manifest);

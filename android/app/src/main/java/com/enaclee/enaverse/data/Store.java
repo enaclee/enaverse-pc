@@ -201,18 +201,19 @@ public final class Store extends SQLiteOpenHelper {
         }
     }
     /** Capture bars and archived execution summaries in the same stopped-maintenance snapshot. */
-    public synchronized String freezeFlowStudy(String id,long start,long end,int horizon,java.io.File datasets,java.io.File reports)throws Exception{
+    public synchronized String freezeFlowStudy(String id,long start,long end,int horizon,java.io.File datasets,java.io.File reports)throws Exception{return freezeFlowStudy(id,start,end,horizon,datasets,reports,null,false);}
+    public synchronized String freezeFlowStudy(String id,long start,long end,int horizon,java.io.File datasets,java.io.File reports,HypothesisJournal jobs,boolean retest)throws Exception{
         long train=start+(end-start)/Market.MIN*3/5*Market.MIN,validation=start+(end-start)/Market.MIN*4/5*Market.MIN;
         SQLiteDatabase db=getReadableDatabase();ResearchDataset ds;List<com.enaclee.enaverse.core.FlowResearch.Observation> flow=new ArrayList<>();
         db.beginTransactionNonExclusive();
         try{
-            ds=freezeDataset(id,start,end,train,validation,2,horizon,horizon,30000);
+            ds=freezeDataset(id,start,end,train,validation,jobs==null?2:com.enaclee.enaverse.core.HypothesisEngine.LOOKBACK,horizon,horizon,30000);
             try(Cursor c=db.rawQuery("SELECT t,available_at,buy,sell FROM flow_minutes WHERE m=? AND method=1 AND t>=? AND t<? AND available_at<=? ORDER BY t LIMIT 5001",new String[]{id,Long.toString(start),Long.toString(validation),Long.toString(ds.frozen)})){
                 while(c.moveToNext()){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Flow snapshot interrupted");flow.add(new com.enaclee.enaverse.core.FlowResearch.Observation(c.getLong(0),c.getLong(1),c.getDouble(2),c.getDouble(3)));}
             }db.setTransactionSuccessful();
         }finally{db.endTransaction();}
         java.io.File file=DatasetArchive.save(datasets,ds);DatasetArchive.Verified verified=DatasetArchive.open(datasets,file.getName());
-        return WalkForwardArchive.runFlow(reports,verified,flow);
+        return jobs==null?WalkForwardArchive.runFlow(reports,verified,flow):jobs.run(new com.enaclee.enaverse.core.HypothesisEngine.Input(verified.dataset,verified.sha256,null,null,false,com.enaclee.enaverse.core.FlowAblationStudy.evidence(verified.dataset,flow)),retest);
     }
     /** Freeze current archive rows in one read transaction; no synthetic historical availability. */
     public synchronized ResearchDataset freezeDataset(String id,long start,long end,long trainEnd,long validationEnd,int lookback,int horizon,int embargo,int delay){

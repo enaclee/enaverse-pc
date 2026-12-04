@@ -289,7 +289,12 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
         form.addView(text("Модель",14,false));Spinner family=new Spinner(this);family.setAdapter(historyAdapter(new String[]{"Все семейства","Forecast","CScalp"}));form.addView(family);
         form.addView(text("Период",14,false));Spinner period=new Spinner(this);period.setAdapter(historyAdapter(new String[]{"1 сутки","3 суток","7 суток"}));period.setSelection(2);form.addView(period);
-        form.addView(text("Сборка",14,false));Spinner builds=new Spinner(this);builds.setAdapter(historyAdapter(new String[]{"Все сборки","Текущая сборка"}));form.addView(builds);
+        form.addView(text("Сборка",14,false));Spinner builds=new Spinner(this);builds.setAdapter(historyAdapter(new String[]{"Все сборки","Текущая сборка","Неизвестная версия","Точная SHA"}));form.addView(builds);
+        EditText buildSha=new EditText(this);buildSha.setSingleLine(true);buildSha.setTextColor(fg());buildSha.setHintTextColor(muted());buildSha.setHint("40 символов SHA");buildSha.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});buildSha.setVisibility(View.GONE);form.addView(buildSha);
+        builds.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long itemId){buildSha.setVisibility(pos==3?View.VISIBLE:View.GONE);buildSha.setError(null);}
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p){buildSha.setVisibility(View.GONE);}
+        });
         form.addView(text("Статус",14,false));Spinner statuses=new Spinner(this);statuses.setAdapter(historyAdapter(new String[]{"Не опубликовано","Все статусы","Опубликовано","Точная причина"}));form.addView(statuses);
         EditText reason=new EditText(this);reason.setTextColor(fg());reason.setHintTextColor(muted());reason.setSingleLine(true);reason.setHint("QUOTE_UNAVAILABLE");reason.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});reason.setVisibility(View.GONE);form.addView(reason);
         statuses.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
@@ -302,7 +307,9 @@ public final class MainActivity extends Activity {
             int pos=statuses.getSelectedItemPosition();String filter=pos==0?"NOT_PUBLISHED":pos==1?"":pos==2?"PUBLISHED":reason.getText().toString().trim().toUpperCase(Locale.ROOT);
             if(pos==3&&(!filter.matches("[A-Z0-9_]{1,80}")||"NOT_PUBLISHED".equals(filter))){reason.setError("Введи точный код причины");return;}
             if(historyBusy){Toast.makeText(this,"Предыдущий запрос ещё выполняется",Toast.LENGTH_SHORT).show();return;}
-            loadAttemptHistory(id,new String[]{"","FORECAST","CSCALP"}[family.getSelectedItemPosition()],new int[]{1,3,7}[period.getSelectedItemPosition()],builds.getSelectedItemPosition()==0?"":BuildConfig.SOURCE_SHA,filter,System.currentTimeMillis());dialog.dismiss();
+            int buildPosition=builds.getSelectedItemPosition();String build=buildPosition==0?"":buildPosition==1?BuildConfig.SOURCE_SHA:buildPosition==2?"UNKNOWN":buildSha.getText().toString().trim().toLowerCase(Locale.ROOT);
+            if(buildPosition==3&&!build.matches("[0-9a-f]{40}")){buildSha.setError("Нужны 40 шестнадцатеричных символов");return;}
+            loadAttemptHistory(id,new String[]{"","FORECAST","CSCALP"}[family.getSelectedItemPosition()],new int[]{1,3,7}[period.getSelectedItemPosition()],build,filter,System.currentTimeMillis());dialog.dismiss();
         });
     }
     private void loadAttemptHistory(String id,String family,int days,String build,String filter,long asOf){

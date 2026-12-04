@@ -44,6 +44,10 @@ public class ModelAttemptDeviceTest {
             assertEquals(0,j.statusHistory(id,"FORECAST",1,"","JOURNAL_REJECTED",now+10).getLong("total_observed_status_rows"));
             assertEquals(1,j.statusHistory(id,"FORECAST",1,"","JOURNAL_REJECTED",now+30).getLong("total_observed_status_rows"));
             assertEquals(0,j.statusHistory(id,"",1,"","NO_SUCH_STATUS",now+30).getLong("total_observed_status_rows"));
+            String build=com.enaclee.enaverse.BuildConfig.SOURCE_SHA;
+            assertEquals(4,j.statusHistory(id,"",7,build,"",now+30).getLong("total_observed_status_rows"));
+            String other="a".repeat(40).equals(build)?"b".repeat(40):"a".repeat(40);
+            assertEquals(0,j.statusHistory(id,"",7,other,"",now+30).getLong("total_observed_status_rows"));
             assertTrue(all.getString("limitations").contains("Missing rows are unknown"));
             try{j.statusHistory(id,"FORECAST",1,"","' OR 1=1",now+10);fail();}catch(IllegalArgumentException expected){}
         }finally{c.deleteDatabase(name);}

@@ -55,7 +55,7 @@ public final class ModelAttemptJournal extends SQLiteOpenHelper {
      * Each row is the first occurrence of one status in a minute/build/family/market.
      * Filters apply to both summary and bounded detail; observed timestamp cutoff is explicit. */
     public synchronized org.json.JSONObject statusHistory(String id,String family,int days,String build,String filter,long asOf)throws org.json.JSONException{
-        if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}")||family==null||!Arrays.asList("","FORECAST","CSCALP").contains(family)||days<1||days>7||build==null||(!build.isEmpty()&&!build.matches("[0-9a-f]{40}"))||filter==null||(!filter.isEmpty()&&!"NOT_PUBLISHED".equals(filter)&&!filter.matches("[A-Z0-9_]{1,80}"))||asOf<=days*1440L*Market.MIN)throw new IllegalArgumentException("Invalid attempt history filter");
+        if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}")||family==null||!Arrays.asList("","FORECAST","CSCALP").contains(family)||days<1||days>7||build==null||(!build.isEmpty()&&!"UNKNOWN".equals(build)&&!build.matches("[0-9a-f]{40}"))||filter==null||(!filter.isEmpty()&&!"NOT_PUBLISHED".equals(filter)&&!filter.matches("[A-Z0-9_]{1,80}"))||asOf<=days*1440L*Market.MIN)throw new IllegalArgumentException("Invalid attempt history filter");
         long start=asOf-days*1440L*Market.MIN;
         List<String> args=new ArrayList<>(Arrays.asList(id,Long.toString(start),Long.toString(asOf)));
         String where=" WHERE m=? AND observed>=? AND observed<=?";

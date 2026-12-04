@@ -180,3 +180,5 @@ L13 groundwork: required AssistantMemoryDeviceTest.actualContextExclusionsRecove
 Required ModelAttemptDeviceTest.filteredStatusHistoryIsObservedNotScheduled: real SQLite filtering, duplicate status, same-minute transition, other market/family, time cutoff, invalid filter, unknown missingness. Actual History UI caller wired; physical UI test pending.
 
 Owner retirement: historical assistant test entries above are archival, no longer applicable. Dedicated chat-only tests removed; mandatory ArchiveQueryDeviceTest preserves archive pagination and SQL rejection regression. WorkspaceDeviceTest verifies absent chat navigation/manifest activity and legacy workspace fallback. All other analytical tests retained. New CI pending.
+
+Post-removal: StoreDeviceTest migrated to archiveRows without changing its assertions. FeedTelemetryTest and DerivativeStateTest assert native observations instead of removed chat serialization; status history tests now verify build matching and mismatch. CI pending.

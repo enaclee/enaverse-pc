@@ -7,9 +7,10 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * Fixed outer VALIDATION, K selected inside TRAIN; no TEST, no live publication.
  * All four candidates train on the SAME rows (peer required even for own ablation). */
 public final class ScalpV2Study {
-    public static final String VERSION="cscalp-v2-matched-development-v1";
+    public static final String VERSION="cscalp-v2-matched-development-v2";
     public static final int MAX_TRAIN=512,MIN_TRAIN=100,MIN_TUNE=30,MAX_ORIGINS=32;
     private static final int[] KS={16,32};
+    private static final double[] GROUP_WEIGHTS={1,.5,2};
     private static final String[] NAMES={"cscalp-v2-own-equal","cscalp-v2-own-weighted","cscalp-v2-peer-equal","cscalp-v2-peer-weighted"};
     private static final double[] Q={.1,.5,.9};
     private ScalpV2Study(){}
@@ -49,14 +50,14 @@ public final class ScalpV2Study {
         Neighbor(Sample s,double d){this.s=s;this.d=d;}
     }
     private static final class Fit{
-        final List<Sample> rows;final int dim;final double[] center,scale;
-        Fit(List<Sample> rows,int dim){
-            this.rows=Collections.unmodifiableList(new ArrayList<>(rows));this.dim=dim;center=new double[dim];scale=new double[dim];
+        final List<Sample> rows;final int dim;final double[] center,scale;final double groupWeight;
+        Fit(List<Sample> rows,int dim,double groupWeight){
+            this.rows=Collections.unmodifiableList(new ArrayList<>(rows));this.dim=dim;this.groupWeight=groupWeight;center=new double[dim];scale=new double[dim];
             for(int j=0;j<dim;j++){double[] a=new double[rows.size()];for(int i=0;i<a.length;i++)a[i]=rows.get(i).f[j];Arrays.sort(a);center[j]=q(a,.5);scale[j]=Math.max(j==3?.1:1,q(a,.75)-q(a,.25));}
         }
         List<Neighbor> nearest(double[] f,long exclude,int k){
             List<Neighbor> a=new ArrayList<>(rows.size());
-            for(Sample s:rows){if(s.origin==exclude)continue;double d=0;for(int j=0;j<dim;j++){double z=(f[j]-s.f[j])/scale[j];d+=z*z/dim;}a.add(new Neighbor(s,Math.sqrt(d)));}
+            for(Sample s:rows){if(s.origin==exclude)continue;double d=0,total=0;for(int j=0;j<dim;j++){double w=dim==5?(j==4?groupWeight:1):(j<2?groupWeight:1);double z=(f[j]-s.f[j])/scale[j];d+=w*z*z;total+=w;}a.add(new Neighbor(s,Math.sqrt(d/total)));}
             a.sort(Comparator.comparingDouble((Neighbor n)->n.d).thenComparingLong(n->n.s.origin));
             if(a.size()<k)throw new IllegalArgumentException("Insufficient neighbors");return new ArrayList<>(a.subList(0,k));
         }
@@ -81,26 +82,26 @@ public final class ScalpV2Study {
             .put("train_end",ds.trainEnd).put("validation_end",ds.validationEnd).put("dataset_frozen",ds.frozen)
             .put("hypothesis","peer feature and distance weighting improve analog forecasts on matched eligibility")
             .put("models",new JSONArray(Arrays.asList(NAMES))).put("features",new JSONArray(Arrays.asList("return3_bps","return10_bps","range20_bps","log_relative_volume","peer_return_difference_bps")))
-            .put("feature_weights","equal normalized feature weights; peer adds fifth feature").put("scale","training median/IQR, floor 1 bps or 0.1 log volume")
-            .put("K_candidates",new JSONArray().put(16).put(32)).put("inner_selection","chronological 70/30 TRAIN, purge 5m labels plus 5m embargo, mean MAE over all 5 horizons, lower K wins ties")
-            .put("weighting","equal or 1/(1+distance); empirical inverse CDF").put("density","training leave-one-out Kth distance P95; abstain above threshold")
+            .put("feature_weights","own: group weight on two return features; peer: group weight on peer difference; others 1").put("group_weight_candidates",new JSONArray().put(1).put(.5).put(2)).put("scale","training median/IQR, floor 1 bps or 0.1 log volume")
+            .put("K_candidates",new JSONArray().put(16).put(32)).put("inner_selection","chronological 70/30 TRAIN, purge 5m labels plus 5m embargo, mean MAE over all 5 horizons; fixed trial order K ascending, group weights 1/.5/2, first exact tie wins")
+            .put("baselines",new JSONArray().put("persistence").put("unconditional-training-median")).put("weighting","equal or 1/(1+distance); empirical inverse CDF").put("density","training leave-one-out Kth distance P95; abstain above threshold")
             .put("min_train",MIN_TRAIN).put("min_tune",MIN_TUNE).put("max_train",MAX_TRAIN).put("max_origins",MAX_ORIGINS)
             .put("label","log(target close/last eligible close)*10000").put("delay_ms",MultiMarketStudy.DELAY).put("embargo_minutes",5)
-            .put("statistics",ValidationStatistics.VERSION).put("multiple_testing","all 4 variants x 5 horizons descriptive, all inner K trials recorded; no promotion")
+            .put("statistics",ValidationStatistics.VERSION).put("multiple_testing","all 4 variants x 5 horizons descriptive, all 24 inner K/weight trials recorded; no promotion")
             .put("acceptance","development only; independent future results and calibration required");
     }
     public static JSONObject protocol(MultiMarketStudy.Dataset ds,String hash)throws JSONException{return protocol0(ds,hash);}
     private static final class Loss{
-        final ValidationStatistics evidence=new ValidationStatistics();int n,issued,covered;double abs,sq,bias,base,width,interval;double[] pin=new double[3];
-        void add(long o,double y,double[] p){
-            evidence.add(o,y,p[1]);n++;double e=p[1]-y;abs+=Math.abs(e);sq+=e*e;bias+=e;base+=Math.abs(y);width+=p[2]-p[0];if(y>=p[0]&&y<=p[2])covered++;
+        final ValidationStatistics evidence=new ValidationStatistics();int n,issued,covered;double abs,sq,bias,base,medianBase,width,interval;double[] pin=new double[3];
+        void add(long o,double y,double[] p,double trainMedian){
+            evidence.add(o,y,p[1]);n++;double e=p[1]-y;abs+=Math.abs(e);sq+=e*e;bias+=e;base+=Math.abs(y);medianBase+=Math.abs(y-trainMedian);width+=p[2]-p[0];if(y>=p[0]&&y<=p[2])covered++;
             interval+=p[2]-p[0]+10*Math.max(0,p[0]-y)+10*Math.max(0,y-p[2]);
             for(int j=0;j<3;j++){double r=y-p[j];pin[j]+=r>=0?Q[j]*r:(Q[j]-1)*r;}
         }
         Object avg(double x){return n==0?JSONObject.NULL:x/n;}
         JSONObject json(int scheduled)throws JSONException{
             JSONArray p=new JSONArray();for(double x:pin)p.put(avg(x));
-            return new JSONObject().put("evidence",evidence.json(scheduled,issued,20)).put("mae",avg(abs)).put("baseline_mae",avg(base)).put("rmse",n==0?JSONObject.NULL:Math.sqrt(sq/n)).put("bias",avg(bias)).put("coverage",avg(covered)).put("width",avg(width)).put("interval_score",avg(interval)).put("pinball",p);
+            return new JSONObject().put("evidence",evidence.json(scheduled,issued,20)).put("mae",avg(abs)).put("baseline_mae",avg(base)).put("train_median_mae",avg(medianBase)).put("skill_vs_train_median",medianBase>0?1-abs/medianBase:JSONObject.NULL).put("rmse",n==0?JSONObject.NULL:Math.sqrt(sq/n)).put("bias",avg(bias)).put("coverage",avg(covered)).put("width",avg(width)).put("interval_score",avg(interval)).put("pinball",p);
         }
     }
     private static Loss[][] losses(){Loss[][] a=new Loss[4][5];for(int i=0;i<4;i++)for(int j=0;j<5;j++)a[i][j]=new Loss();return a;}
@@ -121,19 +122,20 @@ public final class ScalpV2Study {
             for(Sample s:train){if(s.origin+10*MIN<=boundary&&s.available<=boundary)inner.add(s);else if(s.origin>=boundary+5*MIN)tune.add(s);}
         }
         boolean ready=inner.size()>=MIN_TRAIN&&tune.size()>=MIN_TUNE;
-        Fit[] fit=new Fit[4];int[] chosen=new int[4];double[] threshold=new double[4];
+        Fit[] fit=new Fit[4];int[] chosen=new int[4];double[] threshold=new double[4],chosenWeight=new double[4],trainMedian=new double[5];
+        if(ready)for(int h=0;h<5;h++){double[] labels=new double[train.size()];for(int j=0;j<labels.length;j++)labels[j]=train.get(j).path[h];Arrays.sort(labels);trainMedian[h]=q(labels,.5);}
         JSONArray models=new JSONArray();
         for(int i=0;i<4;i++){
             cancel();JSONObject m=new JSONObject().put("model",NAMES[i]);
             if(ready){
-                int dim=i<2?4:5;boolean weighted=i%2==1;Fit f=new Fit(inner,dim);double best=Double.POSITIVE_INFINITY;JSONArray trials=new JSONArray();
-                for(int k:KS){
+                int dim=i<2?4:5;boolean weighted=i%2==1;double best=Double.POSITIVE_INFINITY;JSONArray trials=new JSONArray();
+                for(int k:KS)for(double weight:GROUP_WEIGHTS){Fit f=new Fit(inner,dim,weight);
                     double loss=0;for(Sample s:tune){cancel();double[][] p=predict(f.nearest(s.f,0,k),weighted);for(int h=0;h<5;h++)loss+=Math.abs(p[h][1]-s.path[h]);}
-                    loss/=tune.size()*5;trials.put(new JSONObject().put("K",k).put("mae_all_horizons",loss));
-                    if(loss<best){best=loss;chosen[i]=k;}
+                    loss/=tune.size()*5;trials.put(new JSONObject().put("K",k).put("group_weight",weight).put("mae_all_horizons",loss));
+                    if(loss<best){best=loss;chosen[i]=k;chosenWeight[i]=weight;}
                 }
-                fit[i]=new Fit(train,dim);threshold[i]=fit[i].density(chosen[i]);
-                m.put("state","FIT").put("K",chosen[i]).put("center",arr(fit[i].center)).put("scale",arr(fit[i].scale)).put("density_threshold",threshold[i]).put("inner_trials",trials);
+                fit[i]=new Fit(train,dim,chosenWeight[i]);threshold[i]=fit[i].density(chosen[i]);
+                m.put("state","FIT").put("K",chosen[i]).put("group_weight",chosenWeight[i]).put("center",arr(fit[i].center)).put("scale",arr(fit[i].scale)).put("density_threshold",threshold[i]).put("inner_trials",trials);
             }else m.put("state","INSUFFICIENT_TRAIN_TUNE");
             models.put(m);
         }
@@ -166,20 +168,20 @@ public final class ScalpV2Study {
                 if(y==null){targets.put(target.put("state","TARGET_UNAVAILABLE"));continue;}
                 double actual=log(y.bar.c,anchor);if(!ModelAdapter.bounded(actual)){targets.put(target.put("state","TARGET_NUMERIC_RANGE"));continue;}
                 target.put("state","OBSERVED").put("actual",actual).put("available",y.available);
-                for(int i=0;i<4;i++)if(predictions[i]!=null){separate[i][h-1].add(o,actual,predictions[i][h-1]);if(all)common[i][h-1].add(o,actual,predictions[i][h-1]);}
+                for(int i=0;i<4;i++)if(predictions[i]!=null){separate[i][h-1].add(o,actual,predictions[i][h-1],trainMedian[h-1]);if(all)common[i][h-1].add(o,actual,predictions[i][h-1],trainMedian[h-1]);}
                 targets.put(target);
             }slots.put(slot.put("targets",targets));
         }
-        return new JSONObject().put("protocol",protocol).put("training_origins",ids(train)).put("inner_fit_origins",ids(inner)).put("inner_tune_origins",ids(tune)).put("models",models)
+        return new JSONObject().put("protocol",protocol).put("training_origins",ids(train)).put("inner_fit_origins",ids(inner)).put("inner_tune_origins",ids(tune)).put("models",models).put("train_median",ready?arr(trainMedian):JSONObject.NULL)
             .put("scheduled",scheduled).put("eligible_inputs",eligibleInputs).put("stride_minutes",stride/MIN).put("slots",slots).put("paired_persistence",metrics(separate,scheduled)).put("common_four_models",metrics(common,scheduled))
-            .put("limits","Fixed outer VALIDATION, not rolling refit. Matched cohort requires peer even for own; not production own coverage. Empirical quantiles uncalibrated; density threshold and equal weights engineering choices. No TEST, no live publication, no proof of skill. At most 32 origins: statistical gate cannot pass.");
+            .put("limits","Fixed outer VALIDATION, not rolling refit. Matched cohort requires peer even for own; not production own coverage. Empirical quantiles uncalibrated; density threshold and weight search grid engineering choices. No TEST, no live publication, no proof of skill. At most 32 origins: statistical gate cannot pass.");
     }
     public static String report(JSONObject out)throws JSONException{
         StringBuilder s=new StringBuilder("L07.2 · CScalp v2\nОкон ").append(out.getInt("scheduled")).append(" · общие доступные входы ").append(out.getInt("eligible_inputs")).append("\nTRAIN ").append(out.getJSONArray("training_origins").length());
         JSONObject m=out.getJSONObject("paired_persistence");JSONArray models=out.getJSONArray("models");
         for(int i=0;i<4;i++){
-            JSONObject model=models.getJSONObject(i);s.append("\n\n").append(NAMES[i]).append(" · ").append(model.getString("state"));if(model.has("K"))s.append(" · K=").append(model.getInt("K"));
-            JSONArray a=m.getJSONArray(NAMES[i]);for(int h=0;h<5;h++){JSONObject l=a.getJSONObject(h),e=l.getJSONObject("evidence");s.append("\n+").append(h+1).append("м · n=").append(e.getInt("scored")).append(" · MAE ").append(l.get("mae")).append(" / база ").append(l.get("baseline_mae"));}
+            JSONObject model=models.getJSONObject(i);s.append("\n\n").append(NAMES[i]).append(" · ").append(model.getString("state"));if(model.has("K"))s.append(" · K=").append(model.getInt("K")).append(" · вес ").append(model.getDouble("group_weight"));
+            JSONArray a=m.getJSONArray(NAMES[i]);for(int h=0;h<5;h++){JSONObject l=a.getJSONObject(h),e=l.getJSONObject("evidence");s.append("\n+").append(h+1).append("м · n=").append(e.getInt("scored")).append(" · MAE ").append(l.get("mae")).append(" / база ").append(l.get("baseline_mae")).append(" · медиана TRAIN ").append(l.get("train_median_mae"));}
         }
         return s.append("\n\n").append(out.getString("limits")).toString();
     }

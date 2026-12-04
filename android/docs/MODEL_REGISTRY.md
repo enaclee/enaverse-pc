@@ -20,3 +20,5 @@ walk-forward-development-v2 candidate removes redundant zero-slope entry (same a
 | ridge-return-v1 | fixed regularized return regression, train-only scaling, residual quantiles | ModelLibraryStudy via stopped-maintenance dataset menu | fixed development protocol, artifact and paired metrics; CI pending | RESEARCH_ONLY / NOT_VALIDATED |
 
 CScalp v2 development candidates: cscalp-v2-own-equal, cscalp-v2-own-weighted, cscalp-v2-peer-equal, cscalp-v2-peer-weighted; caller ScalpV2Study via MultiMarketArchive.runScalpV2, matched peer-required inputs, inner K selection, robust scaling, density/OOD abstention. All RESEARCH_ONLY / NOT_VALIDATED. Fixed feature weights and fixed outer fit; no live deployment.
+
+CScalp v2 protocol v2: K/feature group weight selected only on inner tune; paired persistence and TRAIN median. No promotion.

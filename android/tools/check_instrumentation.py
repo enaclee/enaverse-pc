@@ -13,6 +13,7 @@ REQUIRED = {
     "EventCaptureDeviceTest": {"actualPrivateCaptureVerifiesOnlyAfterWriterCloses"},
     "DatasetDeviceTest": {"frozenDatasetDoesNotChangeWhenMarketArchiveChanges"},
     "MultiMarketDeviceTest": {"fixedCatalogRoundtripAndNoFuturePeerOrTestAccess"},
+    "ScalpV2DeviceTest": {"actualMatchedAnalogExperimentAndFutureMutation"},
     "ModelLibraryDeviceTest": {"deterministicArtifactCausalFitAndOod", "libraryDagDoesNotUseTestAndRetainsDenominator"},
     "FrozenHoldoutDeviceTest": {"testPricesCannotAlterFitAndOverlappingTrialIsConsumed"},
     "WalkForwardDeviceTest": {"testPartitionMutationCannotChangeWalkForwardAndTrainIsPurged"},

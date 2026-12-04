@@ -18,3 +18,5 @@ Actual-model-cohort-v1 candidate: Forecast legacy and dynamically selected CScal
 walk-forward-development-v2 candidate removes redundant zero-slope entry (same as train median), same fixed weights and selection. Local real reference showed no robust skill, no promotion.
 
 | ridge-return-v1 | fixed regularized return regression, train-only scaling, residual quantiles | ModelLibraryStudy via stopped-maintenance dataset menu | fixed development protocol, artifact and paired metrics; CI pending | RESEARCH_ONLY / NOT_VALIDATED |
+
+CScalp v2 development candidates: cscalp-v2-own-equal, cscalp-v2-own-weighted, cscalp-v2-peer-equal, cscalp-v2-peer-weighted; caller ScalpV2Study via MultiMarketArchive.runScalpV2, matched peer-required inputs, inner K selection, robust scaling, density/OOD abstention. All RESEARCH_ONLY / NOT_VALIDATED. Fixed feature weights and fixed outer fit; no live deployment.

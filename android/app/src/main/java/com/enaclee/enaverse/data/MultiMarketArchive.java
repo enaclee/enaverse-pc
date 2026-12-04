@@ -60,7 +60,9 @@ public final class MultiMarketArchive {
         budget(dir,b.length);File tmp=File.createTempFile("multi-",".pending",dir);
         try{try(FileOutputStream out=new FileOutputStream(tmp)){out.write(b);out.getFD().sync();}if(!Arrays.equals(b,readBytes(tmp))||!tmp.renameTo(dest))throw new IOException("Report commit");}finally{if(tmp.exists())tmp.delete();}
     }
-    public static synchronized String run(File dir,MultiMarketStudy.Dataset ds)throws Exception{
+    public static synchronized String run(File dir,MultiMarketStudy.Dataset ds)throws Exception{return runInternal(dir,ds,false);}
+    public static synchronized String runScalpV2(File dir,MultiMarketStudy.Dataset ds)throws Exception{return runInternal(dir,ds,true);}
+    private static String runInternal(File dir,MultiMarketStudy.Dataset ds,boolean scalpV2)throws Exception{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Archive directory");budget(dir,LIMIT);
         File tmp=File.createTempFile("multi-",".pending",dir);Verified v;
         try{
@@ -68,7 +70,7 @@ public final class MultiMarketArchive {
             v=open(tmp);if(!h.equals(v.sha))throw new IOException("Snapshot readback");
             File dest=new File(dir,h+".enmkt");if(dest.exists()){if(!h.equals(open(dest).sha))throw new IOException("Existing archive damaged");}else if(!tmp.renameTo(dest))throw new IOException("Snapshot commit");
         }finally{if(tmp.exists())tmp.delete();}
-        JSONObject manifest=new JSONObject().put("version",MultiMarketStudy.VERSION).put("dataset_sha",v.sha).put("build",BuildConfig.SOURCE_SHA).put("dataset_frozen_at_utc_ms",v.dataset.frozen).put("statistics",ValidationStatistics.VERSION).put("hypothesis","strict historical input parity and paired forecast skill").put("feature_gate",HistoricalSampleGate.VERSION).put("horizons",new JSONArray(Arrays.asList(1,2,3,4,5))).put("maximum_origins",MultiMarketStudy.MAX_ORIGINS).put("decision_delay_ms",MultiMarketStudy.DELAY).put("embargo_minutes",MultiMarketStudy.EMBARGO).put("selection","no outer selection").put("multiplicity","descriptive all trials; no inferential promotion").put("acceptance","INSUFFICIENT_EVIDENCE: bounded development only").put("scope","fixed default catalog; outer VALIDATION; actual legacy Forecast and CScalp own/peer; paired persistence; no promotion");
+        JSONObject manifest=scalpV2?ScalpV2Study.protocol(v.dataset,v.sha).put("build",BuildConfig.SOURCE_SHA):new JSONObject().put("version",MultiMarketStudy.VERSION).put("dataset_sha",v.sha).put("build",BuildConfig.SOURCE_SHA).put("dataset_frozen_at_utc_ms",v.dataset.frozen).put("statistics",ValidationStatistics.VERSION).put("hypothesis","strict historical input parity and paired forecast skill").put("feature_gate",HistoricalSampleGate.VERSION).put("horizons",new JSONArray(Arrays.asList(1,2,3,4,5))).put("maximum_origins",MultiMarketStudy.MAX_ORIGINS).put("decision_delay_ms",MultiMarketStudy.DELAY).put("embargo_minutes",MultiMarketStudy.EMBARGO).put("selection","no outer selection").put("multiplicity","descriptive all trials; no inferential promotion").put("acceptance","INSUFFICIENT_EVIDENCE: bounded development only").put("scope","fixed default catalog; outer VALIDATION; actual legacy Forecast and CScalp own/peer; paired persistence; no promotion");
         byte[] manifestBytes=manifest.toString().getBytes(StandardCharsets.UTF_8);String id=ResearchBackup.hex(digest().digest(manifestBytes));saveBytes(dir,new File(dir,id+".protocol"),manifestBytes);
         File result=new File(dir,id+".result");JSONObject out;
         if(result.exists()){
@@ -76,10 +78,10 @@ public final class MultiMarketArchive {
             if(!id.equals(envelope.getString("protocol_sha"))||!ResearchBackup.hex(digest().digest(payload.getBytes(StandardCharsets.UTF_8))).equals(envelope.getString("sha256")))throw new IOException("Report checksum");
             out=new JSONObject(payload);
         }else{
-            out=MultiMarketStudy.evaluate(v.dataset,v.sha);String payload=out.toString();
+            out=scalpV2?ScalpV2Study.evaluate(v.dataset,v.sha):MultiMarketStudy.evaluate(v.dataset,v.sha);String payload=out.toString();
             JSONObject envelope=new JSONObject().put("protocol_sha",id).put("payload",payload).put("sha256",ResearchBackup.hex(digest().digest(payload.getBytes(StandardCharsets.UTF_8))));
             saveBytes(dir,result,envelope.toString().getBytes(StandardCharsets.UTF_8));
         }
-        return MultiMarketStudy.report(out)+"\nОтчёт: "+result.getName();
+        return (scalpV2?ScalpV2Study.report(out):MultiMarketStudy.report(out))+"\nОтчёт: "+result.getName();
     }
 }

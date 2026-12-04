@@ -124,3 +124,5 @@ FrozenHoldoutDeviceTest also checks report JSON roundtrip/recomputed metrics and
 AtomicProvenanceDeviceTest extends capacity estimate insufficient-history check. Candidate CI pending.
 
 L07.1 required ModelLibraryDeviceTest: deterministic golden constant response, artifact roundtrip and corruption, future label rejection, OOD and cutoff refusal, actual research DAG TEST mutation invariance and paired denominator/purge. Synthetic fixtures not market skill. CI pending.
+
+Required ScalpV2DeviceTest: actual fit and analog predictions on synthetic matched inputs, K trials, no TEST mutation impact, training cutoff, quantile order, delayed peer rejection, bounded full denominator. CI pending.

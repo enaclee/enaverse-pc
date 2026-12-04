@@ -380,8 +380,8 @@ public final class MainActivity extends Activity {
         }).setNegativeButton("Закрыть",null).show();
     }
     private void lifecycleDialog(){
-        new AlertDialog.Builder(this).setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production"},(d,i)->{
-            if(i==0||i==1||i==5)new AlertDialog.Builder(this).setTitle("Горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->runLifecycle(null,i,h+1)).show();else runLifecycle(null,i,1);
+        new AlertDialog.Builder(this).setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production","Проверить отдельное OOS-окно · 12 суток"},(d,i)->{
+            if(i==0||i==1||i==5||i==6)new AlertDialog.Builder(this).setTitle("Горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->runLifecycle(null,i,h+1)).show();else runLifecycle(null,i,1);
         }).setNegativeButton("Отмена",null).show();
     }
     private void runLifecycle(String name,int mode,int h){
@@ -394,6 +394,7 @@ public final class MainActivity extends Activity {
             if(mode==1){report[0]=life.register(market,h);return;}
             try(Store store=new Store(app)){
                 if(mode==2){report[0]=life.seal(store);return;}
+                if(mode==6){report[0]=life.qualify(store,market,h);return;}
                 DatasetArchive.Verified v;
                 if(name!=null)v=DatasetArchive.open(datasets,name);
                 else{

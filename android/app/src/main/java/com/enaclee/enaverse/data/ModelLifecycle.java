@@ -18,12 +18,13 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
     public static final long STEP=30*MIN,GRACE=30*MIN;
     public static final int SLOTS=672,MAX_CANDIDATES=32,CHUNK=32768,MAX_REPORT=4*1024*1024;
     private static final long TOTAL=64L*1024*1024;
-    private final File location;
+    private final File location;private final Context app;
     public ModelLifecycle(Context c){this(c,NAME);}
-    public ModelLifecycle(Context c,String name){super(c,name,null,1);location=c.getDatabasePath(name);setWriteAheadLoggingEnabled(true);}
+    public ModelLifecycle(Context c,String name){super(c,name,null,1);app=c.getApplicationContext();location=c.getDatabasePath(name);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE candidates(id TEXT PRIMARY KEY,market TEXT NOT NULL,horizon INTEGER NOT NULL,build TEXT NOT NULL,created INTEGER NOT NULL,train_start INTEGER NOT NULL,validation_end INTEGER NOT NULL,protocol TEXT NOT NULL,artifact TEXT,report_sha TEXT,state TEXT NOT NULL,error TEXT)");
         d.execSQL("CREATE TABLE evidence(id TEXT NOT NULL,kind TEXT NOT NULL,part INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(id,kind,part)) WITHOUT ROWID");
+        d.execSQL("CREATE TABLE qualifications(candidate TEXT PRIMARY KEY,start INTEGER NOT NULL,end INTEGER NOT NULL,state TEXT NOT NULL,sha TEXT,error TEXT)");
         d.execSQL("CREATE TABLE cohorts(id TEXT PRIMARY KEY,candidate TEXT NOT NULL UNIQUE,registered INTEGER NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,state TEXT NOT NULL,seal_sha TEXT)");
         d.execSQL("CREATE TABLE observations(cohort TEXT NOT NULL,origin INTEGER NOT NULL,payload TEXT NOT NULL,sha TEXT NOT NULL,PRIMARY KEY(cohort,origin)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE confirmations(cohort TEXT NOT NULL,origin INTEGER NOT NULL,confirmed INTEGER NOT NULL,PRIMARY KEY(cohort,origin)) WITHOUT ROWID");
@@ -60,7 +61,8 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             budget(d,MAX_REPORT);ContentValues a=new ContentValues();a.put("id",id);a.put("market",ds.market);a.put("horizon",ds.horizon);a.put("build",BuildConfig.SOURCE_SHA);a.put("created",now);a.put("train_start",ds.start);a.put("validation_end",ds.validationEnd);a.put("protocol",protocol.toString());a.put("state","TRAINING");d.insertOrThrow("candidates",null,a);event(d,id,"REGISTERED",v.sha256,now);d.setTransactionSuccessful();
         }finally{d.endTransaction();}
         try{
-            JSONObject report=LifecycleStudy.evaluate(ds,v.sha256);JSONObject expected=new JSONObject(protocol.toString());expected.remove("build");if(!expected.toString().equals(report.getJSONObject("protocol").toString()))throw new IOException("Protocol mismatch");
+            JSONObject report=LifecycleStudy.evaluate(ds,v.sha256);
+            if(!report.isNull("artifact")){RidgeReturnModel.Fitted fit=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(report.getJSONObject("artifact"));report.put("calibration",LifecycleQualification.calibration(report,fit));if("SHADOW_ELIGIBLE_RESEARCH".equals(report.getString("state")))report.put("state","FROZEN_DEVELOPMENT_CALIBRATOR".equals(report.getJSONObject("calibration").getString("state"))?"OOS_PENDING":"CALIBRATION_INSUFFICIENT");}JSONObject expected=new JSONObject(protocol.toString());expected.remove("build");if(!expected.toString().equals(report.getJSONObject("protocol").toString()))throw new IOException("Protocol mismatch");
             d.beginTransaction();try{
                 ContentValues a=new ContentValues();a.put("state",report.getString("state"));a.put("report_sha",save(d,id,"TRAIN",report));if(!report.isNull("artifact"))a.put("artifact",report.getJSONObject("artifact").toString());
                 if(d.update("candidates",a,"id=? AND state='TRAINING'",new String[]{id})!=1)throw new IOException("Candidate state changed");event(d,id,"TRAIN_RESULT",report.getString("state"),System.currentTimeMillis());d.setTransactionSuccessful();
@@ -68,12 +70,40 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             return "L10 · "+id+"\n"+report.getString("state")+"\nMAE "+report.get("mae")+" / persistence "+report.get("zero_mae")+" / median "+report.get("median_mae")+"\nОценено "+report.getInt("scored")+"/"+report.getInt("scheduled")+"\nИсторический экран, не независимый OOS.";
         }catch(Exception e){ContentValues a=new ContentValues();a.put("state","FAILED");a.put("error",e.getClass().getSimpleName());d.update("candidates",a,"id=? AND state='TRAINING'",new String[]{id});throw e;}
     }
-    public synchronized void recoverInterrupted(){ContentValues a=new ContentValues();a.put("state","FAILED");a.put("error","INTERRUPTED_BEFORE_COMMIT");getWritableDatabase().update("candidates",a,"state='TRAINING'",null);}
+    public synchronized void recoverInterrupted(){ContentValues a=new ContentValues();a.put("state","FAILED");a.put("error","INTERRUPTED_BEFORE_COMMIT");SQLiteDatabase d=getWritableDatabase();d.beginTransaction();try{d.update("candidates",a,"state='TRAINING' OR state='OOS_RUNNING'",null);d.update("qualifications",a,"state='RUNNING'",null);d.setTransactionSuccessful();}finally{d.endTransaction();}}
     private RidgeReturnModel.Fitted artifact(SQLiteDatabase d,String id)throws Exception{
         try(Cursor c=d.rawQuery("SELECT artifact,protocol FROM candidates WHERE id=?",new String[]{id})){
             if(!c.moveToFirst()||c.isNull(0)||!hash(c.getString(1)).equals(id))throw new IOException("Candidate artifact unavailable");
             JSONObject p=new JSONObject(c.getString(1));RidgeReturnModel.Fitted f=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(new JSONObject(c.getString(0)));
             if(!p.getString("market").equals(f.market)||p.getInt("horizon")!=f.horizon||!p.getString("dataset_sha").equals(f.datasetSha)||p.getLong("train_end")!=f.cutoff)throw new IOException("Artifact scope mismatch");return f;
+        }
+    }
+    private JSONObject trainingReport(SQLiteDatabase d,String id)throws Exception{
+        try(Cursor c=d.rawQuery("SELECT report_sha FROM candidates WHERE id=?",new String[]{id})){if(!c.moveToFirst()||c.isNull(0))throw new IOException("Missing training report");return read(d,id,"TRAIN",c.getString(0));}
+    }
+    private double expansion(SQLiteDatabase d,String id,RidgeReturnModel.Fitted model)throws Exception{return LifecycleQualification.expansion(trainingReport(d,id).getJSONObject("calibration"),model);}
+    public synchronized String qualify(Store store,String market,int horizon)throws Exception{
+        SQLiteDatabase d=getWritableDatabase();String id;long registered;long now=System.currentTimeMillis();
+        try(Cursor c=d.rawQuery("SELECT id,created FROM candidates WHERE market=? AND horizon=? AND build=? AND state='OOS_PENDING' ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(horizon),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No candidate awaiting OOS");id=c.getString(0);registered=c.getLong(1);}
+        long start=LifecycleQualification.startAfter(registered),end=start+LifecycleQualification.SPAN;if(now<end+LifecycleQualification.GRACE)throw new IOException("OOS window matures at "+java.time.Instant.ofEpochMilli(end+LifecycleQualification.GRACE));
+        RidgeReturnModel.Fitted model=artifact(d,id);JSONObject cal=trainingReport(d,id).getJSONObject("calibration");
+        try(HoldoutRegistry held=new HoldoutRegistry(app,HoldoutRegistry.NAME)){held.requireUnused(market,start-6*MIN,end);}
+        d.beginTransaction();try{
+            budget(d,MAX_REPORT);ContentValues r=new ContentValues();r.put("candidate",id);r.put("start",start);r.put("end",end);r.put("state","RUNNING");d.insertOrThrow("qualifications",null,r);
+            ContentValues a=new ContentValues();a.put("state","OOS_RUNNING");if(d.update("candidates",a,"id=? AND state='OOS_PENDING'",new String[]{id})!=1)throw new IOException("OOS reservation race");event(d,id,"OOS_RESERVED",Long.toString(start),now);d.setTransactionSuccessful();
+        }finally{d.endTransaction();}
+        try{
+            JSONObject report=LifecycleQualification.evaluate(model,cal,registered,start,end,now,store.lifecycleRows(market,start-6*MIN,end));
+            d.beginTransaction();try{String sha=save(d,id,"OOS",report);ContentValues q=new ContentValues();q.put("state","SEALED");q.put("sha",sha);if(d.update("qualifications",q,"candidate=? AND state='RUNNING'",new String[]{id})!=1)throw new IOException("OOS seal race");
+                ContentValues a=new ContentValues();a.put("state",report.getString("state"));if(d.update("candidates",a,"id=? AND state='OOS_RUNNING'",new String[]{id})!=1)throw new IOException("OOS candidate race");event(d,id,"OOS_SEALED",sha,System.currentTimeMillis());d.setTransactionSuccessful();
+            }finally{d.endTransaction();}
+            return report.getString("state")+"\nОценено "+report.getInt("scored")+"/"+report.getInt("scheduled")+"\nMAE "+report.get("mae")+" / "+report.get("zero_mae")+"\nПокрытие "+report.get("coverage")+"\n"+report.getString("limits");
+        }catch(Exception e){d.beginTransaction();try{ContentValues a=new ContentValues();a.put("state","FAILED");a.put("error",e.getClass().getSimpleName());d.update("candidates",a,"id=? AND state='OOS_RUNNING'",new String[]{id});d.update("qualifications",a,"candidate=? AND state='RUNNING'",new String[]{id});d.setTransactionSuccessful();}finally{d.endTransaction();}throw e;}
+    }
+    private JSONObject qualification(SQLiteDatabase d,String id,RidgeReturnModel.Fitted model)throws Exception{
+        try(Cursor c=d.rawQuery("SELECT sha,start,end FROM qualifications WHERE candidate=? AND state='SEALED'",new String[]{id})){
+            if(!c.moveToFirst())throw new IOException("OOS not sealed");JSONObject r=read(d,id,"OOS",c.getString(0));
+            if(!model.sha256().equals(r.getString("artifact_sha"))||r.getLong("start")!=c.getLong(1)||r.getLong("end")!=c.getLong(2)||!"OOS_RESEARCH_ELIGIBLE".equals(r.getString("state")))throw new IOException("OOS qualification failed");return r;
         }
     }
     public static final class Plan{
@@ -89,11 +119,11 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
     public synchronized String register(String market,int h)throws Exception{
         long now=System.currentTimeMillis();SQLiteDatabase d=getWritableDatabase();d.beginTransaction();try{
             if(plan()!=null)throw new IOException("Existing unsealed shadow cohort");
-            String id,reportSha;try(Cursor c=d.rawQuery("SELECT id,report_sha FROM candidates WHERE market=? AND horizon=? AND state='SHADOW_ELIGIBLE_RESEARCH' AND build=? ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(h),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No historically eligible candidate in current build");id=c.getString(0);reportSha=c.getString(1);}
-            JSONObject r=read(d,id,"TRAIN",reportSha);RidgeReturnModel.Fitted f=artifact(d,id);if(!"SHADOW_ELIGIBLE_RESEARCH".equals(r.getString("state"))||!f.sha256().equals(r.getJSONObject("artifact").getString("sha256")))throw new IOException("Train evidence mismatch");
-            long start=(now/STEP+2)*STEP,end=start+SLOTS*STEP;String cohort=hash(id+":"+start+":"+end);
+            String id,reportSha;try(Cursor c=d.rawQuery("SELECT id,report_sha FROM candidates WHERE market=? AND horizon=? AND state='OOS_RESEARCH_ELIGIBLE' AND build=? ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(h),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No OOS-qualified candidate in current build");id=c.getString(0);reportSha=c.getString(1);}
+            JSONObject r=read(d,id,"TRAIN",reportSha);RidgeReturnModel.Fitted f=artifact(d,id);if(!"OOS_PENDING".equals(r.getString("state"))||!f.sha256().equals(r.getJSONObject("artifact").getString("sha256")))throw new IOException("Train evidence mismatch");
+            JSONObject oos=qualification(d,id,f);long start=(now/STEP+2)*STEP,end=start+SLOTS*STEP;if(start<oos.getLong("end"))throw new IOException("Shadow overlaps OOS");String cohort=hash(id+":"+start+":"+end);
             ContentValues a=new ContentValues();a.put("id",cohort);a.put("candidate",id);a.put("registered",now);a.put("start",start);a.put("end",end);a.put("state","COLLECTING");d.insertOrThrow("cohorts",null,a);
-            ContentValues u=new ContentValues();u.put("state","SHADOW_PENDING");if(d.update("candidates",u,"id=? AND state='SHADOW_ELIGIBLE_RESEARCH'",new String[]{id})!=1)throw new IOException("Candidate race");
+            ContentValues u=new ContentValues();u.put("state","SHADOW_PENDING");if(d.update("candidates",u,"id=? AND state='OOS_RESEARCH_ELIGIBLE'",new String[]{id})!=1)throw new IOException("Candidate race");
             event(d,id,"SHADOW_REGISTERED",cohort,now);d.setTransactionSuccessful();return "14 суток · 672 окна · "+market+" +"+h+"м\n"+java.time.Instant.ofEpochMilli(start)+" — "+java.time.Instant.ofEpochMilli(end)+"\nФиксированная версия; без торговых операций.";
         }finally{d.endTransaction();}
     }
@@ -111,14 +141,14 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         if(store.prospectiveRow(p.market,o+(p.horizon-1)*MIN)!=null)return;
         JSONObject a=new JSONObject().put("cohort",p.id).put("origin",o).put("decision",now).put("completed",completed).put("artifact_sha",model.sha256()).put("state",pred.state).put("elapsed_ms",Math.max(0,(System.nanoTime()-began)/1000000));
         if(frame!=null)a.put("input_sha",frame.hash).put("latest",frame.latest).put("anchor",frame.anchor).put("features",LifecycleStudy.vector(new double[]{frame.snapshot.feature(0),frame.snapshot.feature(1),frame.snapshot.feature(2)}));
-        if(pred.issued())a.put("prediction",LifecycleStudy.vector(new double[]{pred.low,pred.median,pred.high})).put("train_median",model.baseline().median);
+        if(pred.issued()){double[] q=LifecycleQualification.expanded(pred,expansion(d,p.candidate,model));if(q==null)a.put("state","INVALID_EXPANDED");else a.put("prediction",LifecycleStudy.vector(q)).put("train_median",model.baseline().median);}
         String payload=a.toString();if(payload.length()>16384)throw new IOException("Observation quota");budget(d,32768);ContentValues v=new ContentValues();v.put("cohort",p.id);v.put("origin",o);v.put("payload",payload);v.put("sha",hash(payload));d.insertOrThrow("observations",null,v);
         long confirmed=System.currentTimeMillis();if(confirmed<completed||confirmed-o>30000)return;
         ContentValues proof=new ContentValues();proof.put("cohort",p.id);proof.put("origin",o);proof.put("confirmed",confirmed);d.insertOrThrow("confirmations",null,proof);
     }
     private static double[] vec(JSONArray a)throws JSONException{if(a.length()!=3)throw new IllegalArgumentException("Vector shape");return new double[]{a.getDouble(0),a.getDouble(1),a.getDouble(2)};}
     private JSONObject score(Store store,Plan p,long now)throws Exception{
-        SQLiteDatabase d=getReadableDatabase();RidgeReturnModel.Fitted model=artifact(d,p.candidate);long cutoff=p.end+GRACE;
+        SQLiteDatabase d=getReadableDatabase();RidgeReturnModel.Fitted model=artifact(d,p.candidate);double expansion=expansion(d,p.candidate,model);long cutoff=p.end+GRACE;
         if(now<cutoff)throw new IOException("Forward collection pending");
         JSONArray slots=new JSONArray();List<DriftMonitor.Row> drift=new ArrayList<>();int n=0,issued=0,covered=0;double err=0,zero=0,median=0,cost=0;ValidationStatistics stats=new ValidationStatistics();
         for(long o=p.start;o<p.end;o+=STEP){
@@ -142,7 +172,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
                     if(frame==null||!frame.hash.equals(a.getString("input_sha"))||frame.latest!=a.getLong("latest")||Double.compare(frame.anchor,a.getDouble("anchor"))!=0)slot.put("state","INPUT_UNVERIFIED");
                     else{
                         f=new double[]{frame.snapshot.feature(0),frame.snapshot.feature(1),frame.snapshot.feature(2)};
-                        ModelAdapter.Prediction pred=model.predict(frame.snapshot);if(!pred.issued()||!Arrays.equals(q,new double[]{pred.low,pred.median,pred.high})||!Arrays.equals(f,vec(a.getJSONArray("features"))))throw new IOException("Prediction mismatch");
+                        ModelAdapter.Prediction pred=model.predict(frame.snapshot);if(!pred.issued()||!Arrays.equals(q,LifecycleQualification.expanded(pred,expansion))||!Arrays.equals(f,vec(a.getJSONArray("features"))))throw new IOException("Prediction mismatch");
                         valid=true;issued++;cost+=a.getLong("elapsed_ms");
                         ResearchDataset.Row y=store.prospectiveRow(p.market,o+(p.horizon-1)*MIN);
                         if(LifecycleStudy.eligible(y,cutoff)&&y.received>confirmed&&y.available>confirmed){
@@ -155,10 +185,10 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             drift.add(new DriftMonitor.Row(o,known,f,valid,actual,q==null?Double.NaN:q[0],q==null?Double.NaN:q[1],q==null?Double.NaN:q[2]));slots.put(slot);
         }
         JSONObject evidence=stats.json(SLOTS,issued,1),monitor=DriftMonitor.evaluate(drift,p.horizon,p.start+(p.end-p.start)/2,cutoff);
-        String state=n<336?"FORWARD_INSUFFICIENT":err>=.95*Math.min(zero,median)?"FORWARD_NOT_BEATEN":"REVIEW_REQUIRED";
+        String state=n<336?"FORWARD_INSUFFICIENT":err>=.95*Math.min(zero,median)||!"REPLICATION_REQUIRED".equals(evidence.getString("state"))?"FORWARD_NOT_BEATEN":covered/(double)n<.70||covered/(double)n>.90?"FORWARD_CALIBRATION_REJECTED":!"NO_WARNING".equals(monitor.getString("state"))?"DRIFT_REVIEW_REQUIRED":"RESEARCH_REVIEW_REQUIRED";
         return new JSONObject().put("version","lifecycle-forward-v1").put("cohort",p.id).put("candidate",p.candidate).put("artifact_sha",model.sha256()).put("market",p.market).put("build",p.build).put("horizon",p.horizon).put("start",p.start).put("end",p.end).put("cutoff",cutoff).put("sealed_at",now)
             .put("state",state).put("scheduled",SLOTS).put("issued",issued).put("scored",n).put("slots",slots).put("mae",n==0?JSONObject.NULL:err/n).put("zero_mae",n==0?JSONObject.NULL:zero/n).put("median_mae",n==0?JSONObject.NULL:median/n).put("coverage",n==0?JSONObject.NULL:covered/(double)n).put("mean_calc_ms",issued==0?JSONObject.NULL:cost/issued)
-            .put("statistics",evidence).put("drift",monitor).put("independent_oos",false).put("calibrated",false).put("promotion_allowed",false).put("limits","Frozen actual shadow, local confirmation after commit, no independent attestation or L08 calibration of this artifact; no live promotion.");
+            .put("statistics",evidence).put("drift",monitor).put("independent_oos",false).put("calibrated",false).put("promotion_allowed",false).put("limits","Frozen actual shadow, local confirmation after commit, fixed development calibrator and local later-window qualification; no independent attestation or live promotion.");
     }
     public synchronized String seal(Store store)throws Exception{
         Plan p=plan();if(p==null)throw new IOException("No collecting cohort");JSONObject report=score(store,p,System.currentTimeMillis());SQLiteDatabase d=getWritableDatabase();d.beginTransaction();

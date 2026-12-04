@@ -351,6 +351,15 @@ public final class Store extends SQLiteOpenHelper {
         }finally{d.endTransaction();}
     }
     /** Bounded stopped-analysis audit of existing journals. One cursor per family, no model invocation. */
+    /** Fixed L10 OOS input snapshot in one read transaction; no imputed lineage. */
+    public synchronized Map<Long,ResearchDataset.Row> lifecycleRows(String id,long start,long end){
+        if(start<=0||start%Market.MIN!=0||end%Market.MIN!=0||end<=start||end-start>ResearchDataset.MAX_MINUTES*Market.MIN||end>System.currentTimeMillis())throw new IllegalArgumentException("Lifecycle source range");
+        SQLiteDatabase db=getReadableDatabase();TreeMap<Long,ResearchDataset.Row> out=new TreeMap<>();db.beginTransactionNonExclusive();
+        try(Cursor c=db.rawQuery("SELECT b.t,b.o,b.h,b.l,b.c,b.v,l.source,l.received_at,l.available_at,x.first_seen FROM bars b LEFT JOIN bar_lineage l ON b.m=l.m AND b.t=l.t LEFT JOIN bar_conflicts x ON b.m=x.m AND b.t=x.t WHERE b.m=? AND b.t>=? AND b.t<? ORDER BY b.t",new String[]{id,Long.toString(start),Long.toString(end)})){
+            while(c.moveToNext()){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Lifecycle source interrupted");ResearchDataset.Row r=auditRow(c,0);if(out.put(r.bar.t,r)!=null||out.size()>ResearchDataset.MAX_MINUTES)throw new IllegalStateException("Lifecycle row quota");}
+            db.setTransactionSuccessful();return Collections.unmodifiableMap(out);
+        }finally{db.endTransaction();}
+    }
     public synchronized String journalValidation(String id,long now){
         long end=now/Market.MIN*Market.MIN,start=end-com.enaclee.enaverse.core.JournalValidation.DAYS*1440L*Market.MIN;
         com.enaclee.enaverse.core.JournalValidation audit=new com.enaclee.enaverse.core.JournalValidation(id,start,end,now);

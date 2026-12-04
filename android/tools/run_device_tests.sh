@@ -6,7 +6,8 @@ reports="${2:?report directory required}"
 mkdir -p "$reports"
 trap 'adb logcat -d -s ENA_BENCH:I > "$reports/performance-fixture.txt" 2>&1 || true; adb logcat -d -t 2000 > "$reports/logcat.txt" 2>&1 || true' EXIT
 adb wait-for-device
-adb logcat -c
+# Some older emulator images refuse logcat -c even after boot; preserve the run and collect bounded logs on exit.
+if ! adb logcat -c 2>/dev/null; then echo "WARNING: could not clear logcat buffer; report may include emulator boot records." >&2; fi
 adb install -t "$apks/app-debug.apk" | tee "$reports/install-app.log"
 grep -Fxq Success "$reports/install-app.log"
 adb install -t "$apks/app-debug-androidTest.apk" | tee "$reports/install-test.log"

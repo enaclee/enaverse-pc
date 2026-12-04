@@ -20,6 +20,7 @@ public class FrozenHoldoutDeviceTest{
         JSONObject model=FrozenHoldout.freeze(a,h);
         assertEquals(model.toString(),FrozenHoldout.freeze(b,h).toString());
         JSONObject result=FrozenHoldout.evaluate(a,h,model);assertTrue(result.getInt("issued")>0);assertEquals(result.getInt("scheduled"),result.getJSONArray("slots").length());
+        FrozenHoldout.verifyStoredMetrics(new JSONObject(result.toString()));
         model.put("selected_weight",99);try{FrozenHoldout.evaluate(a,h,model);fail();}catch(IllegalArgumentException expected){}
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="holdout-"+UUID.randomUUID()+".db";
         try{
@@ -28,6 +29,15 @@ public class FrozenHoldoutDeviceTest{
             try(HoldoutRegistry j=new HoldoutRegistry(c,name)){
                 assertTrue(j.run(v).contains("без пересчёта"));
                 try{j.run(verified(fixture(500,3)));fail();}catch(IllegalStateException expected){assertTrue(expected.getMessage().contains("Пересекающийся"));}
+                String payload;
+                try(android.database.Cursor cursor=j.getReadableDatabase().rawQuery("SELECT result FROM trials",null)){assertTrue(cursor.moveToFirst());payload=cursor.getString(0);}
+                JSONObject altered=new JSONObject(payload);
+                altered.getJSONObject("metrics").getJSONObject("fixed_challenger").put("mae",123456);
+                String tampered=altered.toString();
+                StringBuilder hash=new StringBuilder();for(byte vbyte:java.security.MessageDigest.getInstance("SHA-256").digest(tampered.getBytes(java.nio.charset.StandardCharsets.UTF_8)))hash.append(String.format(Locale.ROOT,"%02x",vbyte&255));
+                j.getWritableDatabase().execSQL("UPDATE trials SET result=?,result_sha=?",new Object[]{tampered,hash.toString()});
+                assertTrue(j.history().contains("CORRUPT"));
+                try{j.run(v);fail();}catch(IllegalArgumentException expected){assertTrue(expected.getMessage().contains("metrics mismatch"));}
                 j.getWritableDatabase().execSQL("UPDATE trials SET result='{}'");
                 assertTrue(j.history().contains("CORRUPT"));
                 try{j.run(v);fail();}catch(IllegalStateException expected){assertTrue(expected.getMessage().contains("checksum"));}

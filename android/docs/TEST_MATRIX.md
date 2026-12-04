@@ -118,3 +118,5 @@ Required FrozenHoldoutDeviceTest: future TEST price mutation leaves fixed coeffi
 ActualCohortPlanTest fixed extended schedule and tampered bounds; required ActualCohortDeviceTest migrationRetainsOriginalSchedule, new 672-slot registration and existing 288-slot seal. Candidate CI pending.
 
 Extended required FrozenHoldoutDeviceTest checks corrupted sealed payload rejected and history reports CORRUPT. AtomicProvenanceDeviceTest checks local integrity report and rejects corrupted training membership. No test waiver. CI pending.
+
+FrozenHoldoutDeviceTest also checks report JSON roundtrip/recomputed metrics and a forged aggregate with matching new SHA-256. Existing test remains required.

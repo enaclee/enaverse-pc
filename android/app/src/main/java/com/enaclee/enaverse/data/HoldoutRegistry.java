@@ -61,6 +61,7 @@ public final class HoldoutRegistry extends SQLiteOpenHelper {
             JSONObject e=r.getJSONObject("metrics").getJSONObject(name).getJSONObject("evidence");
             if(e.getInt("scheduled")!=scheduled||e.getInt("issued")!=issued||e.getInt("scored")!=scored||e.getBoolean("promotion_allowed"))throw new IllegalStateException("Metric denominator mismatch");
         }
+        FrozenHoldout.verifyStoredMetrics(r);
         return r;
     }
     private static long allocated(SQLiteDatabase d){
@@ -121,7 +122,7 @@ public final class HoldoutRegistry extends SQLiteOpenHelper {
                 catch(Exception ex){invalid++;details.append("\nCORRUPT: ").append(ex.getClass().getSimpleName()).append(" · ").append(ex.getMessage());}
             }
             int overlap=overlaps(rows);
-            String result="Локальный реестр TEST · не слепой OOS\nЗаписей "+rows.size()+" / "+CAP+" · проверено "+sealed+" · без итога "+pending+" · повреждено "+invalid+" · пересечения "+overlap+"\nБюджет "+used+" / "+TOTAL+" байт (включая резерв). "+(invalid>0||overlap>0||used>TOTAL?"REVIEW_REQUIRED":"LOCAL_INTEGRITY_CHECKED")+"\nКонтроль хешей и структуры, не внешняя аттестация."+details;
+            String result="Локальный реестр TEST · не слепой OOS\nЗаписей "+rows.size()+" / "+CAP+" · проверено "+sealed+" · без итога "+pending+" · повреждено "+invalid+" · пересечения "+overlap+"\nБюджет "+used+" / "+TOTAL+" байт (включая резерв). "+(invalid>0||overlap>0||used>TOTAL?"REVIEW_REQUIRED":"LOCAL_INTEGRITY_CHECKED")+"\nКонтроль хешей, структуры и пересчёт метрик из сохранённых окон. Не внешняя аттестация."+details;
             d.setTransactionSuccessful();return result;
         }finally{d.endTransaction();}
     }

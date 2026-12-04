@@ -91,6 +91,54 @@ public final class FrozenHoldout {
             .put("metrics",new JSONObject().put("persistence",m[0].json(scheduled,issued)).put("train_median",m[1].json(scheduled,issued)).put("fixed_challenger",m[2].json(scheduled,issued)))
             .put("limits","LOCAL HISTORICAL HOLDOUT ONLY. Existing TEST was accessible; no external blinding, no genuine future commitments. No selection using TEST, no refit during TEST, no promotion.");
     }
+    /** Recalculate stored aggregates from the sealed per-slot returns without reading the market DB
+     * or fitting the candidate again. This verifies numerical consistency, not source authenticity. */
+    public static void verifyStoredMetrics(JSONObject out)throws JSONException{
+        JSONObject fixed=out.getJSONObject("frozen");
+        if(!VERSION.equals(out.getString("version"))||!VERSION.equals(fixed.getString("version"))||!ValidationStatistics.VERSION.equals(fixed.getString("statistics")))throw new IllegalArgumentException("Unsupported holdout metric version");
+        int scheduled=out.getInt("scheduled"),issued=0;
+        long start=fixed.getLong("test_start"),end=fixed.getLong("test_end");
+        int horizon=fixed.getInt("horizon"),embargo=fixed.getInt("embargo");
+        long stride=out.getLong("stride_minutes");
+        if(horizon<1||horizon>5||embargo<horizon||embargo>120||stride<horizon||stride%horizon!=0||stride>ResearchDataset.MAX_MINUTES||start<=0||end<=start||end-start>ResearchDataset.MAX_MINUTES*MIN)throw new IllegalArgumentException("Invalid stored holdout bounds");
+        JSONArray slots=out.getJSONArray("slots"),median=fixed.getJSONArray("fixed_train_median_quantiles"),residual=fixed.getJSONArray("fixed_residual_quantiles");
+        if(scheduled<0||scheduled>MAX_SLOTS||scheduled!=slots.length()||median.length()!=3||residual.length()!=3)throw new IllegalArgumentException("Invalid stored holdout shape");
+        double weight=fixed.getDouble("selected_weight");if(weight!=-1&&weight!=0&&weight!=1)throw new IllegalArgumentException("Invalid weight");
+        Metrics[] computed={new Metrics(),new Metrics(),new Metrics()};long previous=0;
+        for(int i=0;i<slots.length();i++){
+            cancel();JSONObject slot=slots.getJSONObject(i);long o=slot.getLong("origin");String state=slot.getString("state");
+            if(o<=previous||o%(stride*MIN)!=0||o<start+(embargo+2L)*MIN||o+horizon*MIN>end)throw new IllegalArgumentException("Stored slot outside schedule");previous=o;
+            if("INPUT_UNAVAILABLE".equals(state)){
+                if(slot.has("predictions")||slot.has("actual"))throw new IllegalArgumentException("Unavailable input carries forecast");
+                continue;
+            }
+            if(!"SCORED".equals(state)&&!"TARGET_UNAVAILABLE".equals(state))throw new IllegalArgumentException("Unknown stored state");
+            issued++;if(!Market.positive(slot.getDouble("anchor")))throw new IllegalArgumentException("Invalid stored anchor");
+            JSONArray predictions=slot.getJSONArray("predictions");if(predictions.length()!=3)throw new IllegalArgumentException("Invalid stored models");
+            double[][] values=new double[3][3];
+            for(int j=0;j<3;j++){
+                JSONArray q=predictions.getJSONArray(j);if(q.length()!=3)throw new IllegalArgumentException("Invalid stored quantiles");
+                for(int k=0;k<3;k++){
+                    double x=q.getDouble(k);if(!Double.isFinite(x)||k>0&&x<values[j][k-1])throw new IllegalArgumentException("Invalid stored quantile");values[j][k]=x;
+                }
+            }
+            double shift=values[2][1]-residual.getDouble(1);
+            for(int k=0;k<3;k++){
+                if(values[0][k]!=0||values[1][k]!=median.getDouble(k))throw new IllegalArgumentException("Baseline differs from frozen specification");
+                double expected=residual.getDouble(k)+shift;
+                if(!Double.isFinite(expected)||Math.abs(expected-values[2][k])>1e-10*Math.max(1,Math.abs(expected)))throw new IllegalArgumentException("Challenger quantile shift mismatch");
+                if(weight==0&&values[2][k]!=residual.getDouble(k))throw new IllegalArgumentException("Frozen zero-weight challenger changed");
+            }
+            if("SCORED".equals(state)){
+                double actual=slot.getDouble("actual");
+                if(!Double.isFinite(actual)||slot.getLong("target_available")<o+horizon*MIN)throw new IllegalArgumentException("Invalid stored outcome");
+                for(int j=0;j<3;j++)computed[j].add(o,actual,values[j]);
+            }else if(slot.has("actual"))throw new IllegalArgumentException("Unavailable target carries outcome");
+        }
+        if(issued!=out.getInt("issued"))throw new IllegalArgumentException("Stored issued count mismatch");
+        String[] names={"persistence","train_median","fixed_challenger"};JSONObject metrics=out.getJSONObject("metrics");
+        for(int j=0;j<3;j++)if(!computed[j].json(scheduled,issued).toString().equals(metrics.getJSONObject(names[j]).toString()))throw new IllegalArgumentException("Stored metrics mismatch: "+names[j]);
+    }
     public static String report(JSONObject out)throws JSONException{
         StringBuilder s=new StringBuilder("ОДНОКРАТНЫЙ ИСТОРИЧЕСКИЙ HOLDOUT\nЗапланировано ").append(out.getInt("scheduled")).append(" · выдано ").append(out.getInt("issued"));
         JSONObject metrics=out.getJSONObject("metrics");for(String name:new String[]{"persistence","train_median","fixed_challenger"}){

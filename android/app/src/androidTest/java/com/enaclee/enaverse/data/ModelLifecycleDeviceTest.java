@@ -31,6 +31,25 @@ public class ModelLifecycleDeviceTest{
             }
         }finally{c.deleteDatabase(name);if(dir.isDirectory()){File[] fs=dir.listFiles();if(fs!=null)for(File f:fs)f.delete();dir.delete();}}
     }
+    @Test public void actualPointerCasAndRollbackFixture()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="lifecycle-cas-"+UUID.randomUUID()+".db";String market="linear:BTCUSDT";
+        // Isolated DB fixture exercises only the transaction primitive, not an actual model approval.
+        try{
+            try(ModelLifecycle l=new ModelLifecycle(c,name);ModelLifecycle other=new ModelLifecycle(c,name)){
+                android.database.sqlite.SQLiteDatabase db=l.getWritableDatabase();ModelLifecycle.Champion empty=l.champion(market,1);
+                android.content.ContentValues a=new android.content.ContentValues();a.put("candidate","fixture-a");a.putNull("previous");a.put("revision",1L);
+                db.beginTransaction();try{ModelLifecycle.writeReference(db,market,1,empty,a);db.setTransactionSuccessful();}finally{db.endTransaction();}
+                ModelLifecycle.Champion first=other.champion(market,1);assertEquals("fixture-a",first.id);assertEquals(1,first.revision);
+                android.content.ContentValues b=new android.content.ContentValues();b.put("candidate","fixture-b");b.put("previous","fixture-a");b.put("revision",2L);
+                db.beginTransaction();try{ModelLifecycle.writeReference(db,market,1,first,b);db.setTransactionSuccessful();}finally{db.endTransaction();}
+                db.beginTransaction();try{try{ModelLifecycle.writeReference(db,market,1,first,b);fail();}catch(IOException expected){}}finally{db.endTransaction();}
+                ModelLifecycle.Champion second=other.champion(market,1);assertEquals("fixture-b",second.id);
+                android.content.ContentValues r=new android.content.ContentValues();r.put("candidate",second.previous);r.putNull("previous");r.put("revision",3L);
+                db.beginTransaction();try{ModelLifecycle.writeReference(db,market,1,second,r);db.setTransactionSuccessful();}finally{db.endTransaction();}
+            }
+            try(ModelLifecycle reopened=new ModelLifecycle(c,name)){assertEquals("fixture-a",reopened.champion(market,1).id);assertEquals(3,reopened.champion(market,1).revision);}
+        }finally{c.deleteDatabase(name);}
+    }
     @Test public void interruptedTrainingPreservesReservation()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="lifecycle-"+UUID.randomUUID()+".db";
         File dir=new File(c.getCacheDir(),"lifecycle-"+UUID.randomUUID());

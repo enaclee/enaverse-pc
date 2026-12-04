@@ -23,7 +23,8 @@ public class LifecycleStudyDeviceTest{
         assertEquals(a.getInt("scheduled"),a.getJSONArray("slots").length());
         JSONObject late=LifecycleStudy.evaluate(fixture(T,false,true,false),H);assertEquals("INSUFFICIENT_TRAIN",late.getString("state"));assertEquals(0,late.getInt("issued"));
         JSONObject flat=LifecycleStudy.evaluate(fixture(T,false,false,true),H);assertEquals("HISTORICAL_NOT_BEATEN",flat.getString("state"));
-        RidgeReturnModel.Fitted m=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(a.getJSONObject("artifact"));JSONObject cal=LifecycleQualification.calibration(a,m);assertEquals(m.sha256(),cal.getString("artifact_sha"));
+        RidgeReturnModel.Fitted m=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(a.getJSONObject("artifact"));JSONObject cal=LifecycleQualification.calibration(a,m);assertEquals(m.sha256(),cal.getString("artifact_sha"));assertEquals(m.sha256(),LifecycleStudy.verifyTraining(a).sha256());
+        JSONObject bad=new JSONObject(a.toString());bad.getJSONArray("train_members").getJSONArray(0).put(4,999);try{LifecycleStudy.verifyTraining(bad);fail();}catch(IllegalArgumentException expected){}
     }
     @Test public void futureWindowAndInsufficientEvidence()throws Exception{
         JSONObject a=LifecycleStudy.evaluate(fixture(T,false,false,false),H);RidgeReturnModel.Fitted m=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(a.getJSONObject("artifact"));JSONObject cal=LifecycleQualification.calibration(a,m);
@@ -34,12 +35,23 @@ public class LifecycleStudyDeviceTest{
         assertEquals("OOS_INSUFFICIENT",r.getString("state"));assertEquals(LifecycleQualification.SLOTS,r.getJSONArray("slots").length());assertEquals(0,r.getInt("scored"));
         assertFalse(ChampionChallenger.eligible(r,null,m.sha256(),null));assertFalse(ChampionChallenger.productionAllowed());
     }
+    @Test public void researchChampionGateRejectsWeakOrUnmatchedEvidence()throws Exception{
+        JSONObject q=new JSONObject().put("artifact_sha",H).put("state","OOS_RESEARCH_ELIGIBLE").put("end",T);
+        JSONObject f=new JSONObject().put("artifact_sha",H).put("state","RESEARCH_REVIEW_REQUIRED").put("start",T+MIN).put("scored",400).put("drift",new JSONObject().put("state","NO_WARNING")).put("mean_calc_ms",20).put("coverage",.8).put("comparator",JSONObject.NULL);
+        assertTrue(ChampionChallenger.eligible(q,f,H,null));assertFalse(ChampionChallenger.eligible(q,f,H,"old"));
+        f.put("comparator","old").put("paired_champion",new JSONObject().put("n",400).put("candidate_mae",1).put("champion_mae",2).put("diagnostics",new JSONObject().put("state","REPLICATION_REQUIRED")));
+        assertTrue(ChampionChallenger.eligible(q,f,H,"old"));assertFalse(ChampionChallenger.eligible(q,f,H,"other"));
+        f.getJSONObject("paired_champion").put("candidate_mae",2);assertFalse(ChampionChallenger.eligible(q,f,H,"old"));
+        f.put("comparator",JSONObject.NULL).put("scored",30);assertFalse(ChampionChallenger.eligible(q,f,H,null));assertFalse(ChampionChallenger.productionAllowed());
+    }
     @Test public void controlledDriftAndDelayedLabels()throws Exception{
         List<DriftMonitor.Row> rows=new ArrayList<>();long step=30*MIN,split=T+336*step,now=T+672*step;
         for(int i=0;i<672;i++){long o=T+i*step;boolean shifted=i>=336;double actual=shifted?20:5,mid=shifted?-20:4;
             rows.add(new DriftMonitor.Row(o,o+MIN,new double[]{shifted?12:0,1,2},true,actual,mid-3,mid,mid+3));}
         JSONObject d=DriftMonitor.evaluate(rows,1,split,now);assertEquals("REVIEW_REQUIRED",d.getString("state"));assertTrue(d.getJSONArray("warnings").toString().contains("FEATURE_SHIFT"));assertTrue(d.getJSONArray("warnings").toString().contains("PAIRED_SKILL_WARNING"));
         List<DriftMonitor.Row> missing=new ArrayList<>();for(int i=0;i<672;i++){long o=T+i*step;missing.add(new DriftMonitor.Row(o,now+MIN,i<336?new double[]{1,2,3}:null,true,5,0,4,8));}
-        JSONObject m=DriftMonitor.evaluate(missing,1,split,now);assertEquals(0,m.getJSONObject("recent").getInt("scored"));assertTrue(m.getJSONArray("warnings").toString().contains("INPUT_MISSINGNESS"));assertFalse(m.getBoolean("promotion_allowed"));
+        JSONObject m=DriftMonitor.evaluate(missing,1,split,now);assertEquals(0,m.getJSONObject("recent").getInt("scored"));assertTrue(m.getJSONArray("warnings").toString().contains("INPUT_MISSINGNESS"));assertFalse(m.getBoolean("promotion_allowed"));assertTrue(d.getJSONArray("gain_change_block_ci").getDouble(1)<0);
+        List<DriftMonitor.Row> unknown=new ArrayList<>();for(int i=0;i<672;i++){long o=T+i*step;unknown.add(new DriftMonitor.Row(o,o+MIN,null,true,5,0,4,8,false,null));}
+        JSONObject u=DriftMonitor.evaluate(unknown,1,split,now);assertTrue(u.getJSONObject("recent").isNull("input_coverage"));assertFalse(u.getJSONArray("warnings").toString().contains("INPUT_MISSINGNESS"));
     }
 }

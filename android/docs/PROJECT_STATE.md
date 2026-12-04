@@ -227,3 +227,5 @@ L09 CI132 passed; L10 candidate fixed Ridge artifact training, development calib
 L10 memory and retrain queue: sealed shadow drift warnings persist request with fresh-data cutoff; actual stopped-maintenance execution only, excludes old OOS/shadow/TEST, retains failures. L06 per-version/horizon sealed drift and read-only combined memory index. Final CI pending.
 
 L10 precommit hardening: OOS range reserved with candidate, no overlapping L10 evaluation, bounded per-cohort verified artifact cache, observed regime evidence and block gain-change diagnostic. CI pending.
+
+L10 final verification: exact training-example re-fit/digest at lifecycle transitions, actual isolated transaction CAS/rollback tests and synthetic research-policy checks. No independent market validation or production promotion. Final CI pending.

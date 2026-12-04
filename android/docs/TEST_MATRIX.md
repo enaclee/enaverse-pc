@@ -158,3 +158,5 @@ HypothesisEngineDeviceTest matchedLeadLagControlsFixedFactor: planted peer lag w
 CI128 runner passed all 58, checker package mismatch corrected with qualified class identity and package self-tests. Final CI pending.
 
 L10 required LifecycleStudyDeviceTest causal maturity/TEST isolation, frozen later-window insufficient evidence, controlled feature/skill/coverage drift and delayed labels; ModelLifecycleDeviceTest failed candidate restart, duplicate, stale revision, blocked promotion and interrupted training reservation. ChampionChallengerTest fail-closed revision/production. CI pending.
+
+Final L10 required fixtures: exact numeric training replay and tampered-label refusal, unknown input telemetry vs observed missingness, nominal block gain-change diagnostic, research comparator gate, actual isolated SQLite CAS/revert/reopen. CI pending.

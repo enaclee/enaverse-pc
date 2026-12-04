@@ -65,5 +65,23 @@ public final class LifecycleStudy{
             .put("blocks",blocks.size()).put("mae",n==0?JSONObject.NULL:err/n).put("zero_mae",n==0?JSONObject.NULL:base/n).put("median_mae",n==0?JSONObject.NULL:med/n).put("coverage",n==0?JSONObject.NULL:covered/(double)n).put("width",n==0?JSONObject.NULL:width/n)
             .put("diagnostics",stat.json(scheduled,issued,1)).put("independent_oos",false).put("promotion_allowed",false);
     }
+    /** Refit from the persisted ordered numeric examples, not merely trusting artifact metadata.
+     * Source lineage is independently bound to the immutable dataset archive. */
+    public static RidgeReturnModel.Fitted verifyTraining(JSONObject report)throws JSONException{
+        JSONObject p=report.getJSONObject("protocol");if(!VERSION.equals(p.getString("version")))throw new IllegalArgumentException("Lifecycle version");
+        RidgeReturnModel m=new RidgeReturnModel();RidgeReturnModel.Fitted old=(RidgeReturnModel.Fitted)m.restore(report.getJSONObject("artifact"));
+        String market=p.getString("market"),sha=p.getString("dataset_sha");int h=p.getInt("horizon"),embargo=p.getInt("embargo");long cutoff=p.getLong("train_end");
+        List<ModelAdapter.Example> train=new ArrayList<>();JSONArray a=report.getJSONArray("train_members");
+        if(a.length()!=old.n||a.length()>ModelAdapter.MAX_TRAIN)throw new IllegalArgumentException("Training count");
+        long prev=0;
+        for(int i=0;i<a.length();i++){
+            JSONArray row=a.getJSONArray(i),f=row.getJSONArray(3);if(row.length()!=5||f.length()!=3)throw new IllegalArgumentException("Training row shape");
+            long o=row.getLong(0);if(o<p.getLong("start")+LOOKBACK*MIN||o%MIN!=0||prev>0&&o-prev<h*MIN||row.getLong(1)!=o+30000)throw new IllegalArgumentException("Training row schedule");prev=o;
+            ModelAdapter.Snapshot x=new ModelAdapter.Snapshot(market,o,row.getLong(1),h,new double[]{f.getDouble(0),f.getDouble(1),f.getDouble(2)});
+            train.add(new ModelAdapter.Example(x,row.getLong(2),row.getDouble(4)));
+        }
+        RidgeReturnModel.Fitted fresh=(RidgeReturnModel.Fitted)m.fit(market,sha,h,cutoff,embargo,train);
+        if(!fresh.sha256().equals(old.sha256()))throw new IllegalArgumentException("Training reproducibility mismatch");return fresh;
+    }
     private static void cancel(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Lifecycle interrupted");}
 }

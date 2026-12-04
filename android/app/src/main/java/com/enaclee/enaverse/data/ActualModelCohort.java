@@ -77,7 +77,9 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
     private static Object avg(double x,int n){return n==0?JSONObject.NULL:x/n;}
     private static final class Metrics{
         int issued,scored,up,down,hitUp,hitDown,flat,abstain,covered;double abs,sq,base,bias,width,interval;double[] pin=new double[3];
-        void add(double y,double lo,double mid,double hi){
+        final ValidationStatistics evidence=new ValidationStatistics();
+        void add(long o,double y,double lo,double mid,double hi){
+            evidence.add(o,y,mid);
             double e=mid-y;scored++;abs+=Math.abs(e);sq+=e*e;base+=Math.abs(y);bias+=e;width+=hi-lo;
             if(y>=lo&&y<=hi)covered++;interval+=hi-lo+10*Math.max(0,lo-y)+10*Math.max(0,y-hi);
             double[] v={lo,mid,hi},q={.1,.5,.9};for(int i=0;i<3;i++){double r=y-v[i];pin[i]+=r>=0?q[i]*r:(q[i]-1)*r;}
@@ -85,7 +87,7 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
         }
         JSONObject json()throws JSONException{
             JSONArray p=new JSONArray();for(double x:pin)p.put(avg(x,scored));
-            return new JSONObject().put("scheduled",ProspectivePlan.SLOTS).put("issued",issued).put("scored",scored).put("mae",avg(abs,scored)).put("baseline_mae",avg(base,scored))
+            return new JSONObject().put("evidence",evidence.json(ProspectivePlan.SLOTS,issued,15)).put("scheduled",ProspectivePlan.SLOTS).put("issued",issued).put("scored",scored).put("mae",avg(abs,scored)).put("baseline_mae",avg(base,scored))
                 .put("rmse",scored==0?JSONObject.NULL:Math.sqrt(sq/scored)).put("bias",avg(bias,scored)).put("skill",base>0?1-abs/base:JSONObject.NULL)
                 .put("pinball",p).put("coverage",avg(covered,scored)).put("width",avg(width,scored)).put("interval_score",avg(interval,scored))
                 .put("balanced_direction",up>0&&down>0?.5*(hitUp/(double)up+hitDown/(double)down):JSONObject.NULL)
@@ -152,7 +154,7 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
                         double lo=log(path[1][h-1],anchor.bar.c),mid=log(path[2][h-1],anchor.bar.c),hi=log(path[3][h-1],anchor.bar.c);
                         JSONObject point=new JSONObject().put("h",h).put("lo",lo).put("median",mid).put("hi",hi);
                         if(eligible(y,cutoff)&&y.received>confirmed&&y.available>confirmed){
-                            double actual=log(y.bar.c,anchor.bar.c);stats[group][h-1].add(actual,lo,mid,hi);
+                            double actual=log(y.bar.c,anchor.bar.c);stats[group][h-1].add(o,actual,lo,mid,hi);
                             point.put("state","SCORED").put("actual",actual).put("target_price",y.bar.c).put("target_received",y.received).put("target_available",y.available);
                         }else point.put("state",y==null?"TARGET_MISSING":"TARGET_UNVERIFIED");
                         points.put(point);
@@ -160,7 +162,7 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
                 }slots.put(slot);
             }
             JSONObject metrics=new JSONObject();for(int i=0;i<3;i++){JSONArray a=new JSONArray();for(Metrics m:stats[i])a.put(m.json());metrics.put(GROUPS[i],a);}
-            JSONObject result=new JSONObject().put("version",VERSION).put("market",p.market).put("build",p.build).put("registered",p.registered).put("start",p.start).put("end",p.end).put("cutoff",cutoff).put("sealed_at",now).put("slots",slots).put("metrics",metrics)
+            JSONObject result=new JSONObject().put("version",VERSION).put("statistics",ValidationStatistics.VERSION).put("market",p.market).put("build",p.build).put("registered",p.registered).put("start",p.start).put("end",p.end).put("cutoff",cutoff).put("sealed_at",now).put("slots",slots).put("metrics",metrics)
                 .put("limits","All 288 slots per horizon; CScalp own/peer selected dynamically, not independent simultaneous candidates. Paired persistence only; no external timestamp, full feature availability, significance, or promotion. Unobserved is not a known abstention; device stopped/late/skipped may cause it. Current known conflicts quarantined. No execution returns.");
             save(result);return report(new JSONObject(Objects.requireNonNull(payload())));
         }}

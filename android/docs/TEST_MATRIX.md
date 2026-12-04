@@ -110,3 +110,5 @@ Integrated gate: CI 89 compile failure fixed; CI 90 failed only BuildIdentityDev
 Required MultiMarketDeviceTest: fixed catalog roundtrip, late peer and future candle excluded, TEST decision refused, scheduled denominator, corrupt checksum rejected. Synthetic test only; full live parity and actual predictive skill not established.
 
 L06 hardening: HistoricalSampleGateTest rejects late historical peer, late training label and future sample; existing walk-forward/multi-market instrumentation still required. CI pending.
+
+ValidationStatisticsTest covers neutral boundary, missing class, temporal grouping of simultaneous observations, insufficient intervals and deterministic block resampling. Candidate CI pending.

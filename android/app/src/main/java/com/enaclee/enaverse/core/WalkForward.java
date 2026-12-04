@@ -8,7 +8,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * Fixed candidates and thresholds; all trials retained. Not blind final OOS or promotion. */
 public final class WalkForward {
     private WalkForward(){}
-    public static final String VERSION="walk-forward-development-v3";
+    public static final String VERSION="walk-forward-development-v4";
     public static final int FOLD_MINUTES=360, MAX_ORIGINS=512, MIN_FIT=60, MIN_TUNE=30, MAX_SCALP=32;
     private static final double[] WEIGHTS={-1,0,1};
     private static final String[] NAMES={"persistence","train-median","reversal","momentum","inner-selected","cscalp-own-legacy"};
@@ -24,7 +24,9 @@ public final class WalkForward {
     }
     private static final class Metrics{
         int n,up,down,hitUp,hitDown,flat,abstain,covered;double abs,sq,bias,base,width,interval;final double[] pin=new double[3];final Map<Long,double[]> blocks=new TreeMap<>();
+        final ValidationStatistics evidence=new ValidationStatistics();
         void add(long t,Prediction p,double y){
+            evidence.add(t,y,p.mid);
             double e=p.mid-y,b=Math.abs(y),a=Math.abs(e);n++;abs+=a;sq+=e*e;bias+=e;base+=b;width+=p.hi-p.lo;
             if(y>=p.lo&&y<=p.hi)covered++;
             interval+=p.hi-p.lo+10*Math.max(0,p.lo-y)+10*Math.max(0,y-p.hi);
@@ -33,7 +35,7 @@ public final class WalkForward {
             if(y!=0&&p.mid==0)abstain++;
             double[] block=blocks.computeIfAbsent(t/(FOLD_MINUTES*MIN),k->new double[2]);block[0]+=b-a;block[1]++;
         }
-        JSONObject json()throws JSONException{
+        JSONObject json(int scheduled,int issued)throws JSONException{
             JSONArray losses=new JSONArray();for(double p:pin)losses.put(mean(p,n));
             Object ci=JSONObject.NULL;
             if(n>=100&&blocks.size()>=20){
@@ -41,7 +43,7 @@ public final class WalkForward {
                 for(int j=0;j<x.length;j++){double s=0,c=0;for(int k=0;k<bs.size();k++){double[] a=bs.get(rng.nextInt(bs.size()));s+=a[0];c+=a[1];}x[j]=s/c;}
                 Arrays.sort(x);ci=new JSONArray().put(x[24]).put(x[974]);
             }
-            return new JSONObject().put("n",n).put("mae",mean(abs,n)).put("rmse",n==0?JSONObject.NULL:Math.sqrt(sq/n)).put("bias",mean(bias,n))
+            return new JSONObject().put("evidence",evidence.json(scheduled,issued,6)).put("n",n).put("mae",mean(abs,n)).put("rmse",n==0?JSONObject.NULL:Math.sqrt(sq/n)).put("bias",mean(bias,n))
                 .put("paired_persistence_mae",mean(base,n)).put("skill",base>0?1-abs/base:JSONObject.NULL).put("pinball_p10_p50_p90",losses)
                 .put("coverage",mean(covered,n)).put("width",mean(width,n)).put("interval_score",mean(interval,n))
                 .put("balanced_directional_accuracy",up>0&&down>0?.5*(hitUp/(double)up+hitDown/(double)down):JSONObject.NULL)
@@ -80,7 +82,7 @@ public final class WalkForward {
     private static JSONArray origins(List<Sample> rows)throws JSONException{JSONArray a=new JSONArray();for(Sample s:rows)a.put(s.origin);return a;}
     public static JSONObject protocol(ResearchDataset ds,String hash)throws JSONException{
         if(hash==null||!hash.matches("[0-9a-f]{64}")||ds.lookback<2)throw new IllegalArgumentException("Verified dataset and >=2 lookback required");
-        return new JSONObject().put("protocol",VERSION).put("dataset_sha",hash).put("market",ds.market).put("horizon",ds.horizon)
+        return new JSONObject().put("protocol",VERSION).put("statistics",ValidationStatistics.VERSION).put("dataset_sha",hash).put("market",ds.market).put("horizon",ds.horizon)
             .put("lookback",ds.lookback).put("decision_delay_ms",ds.decisionDelayMs).put("embargo_minutes",ds.embargo)
             .put("label","log close target / last eligible close * 10000").put("candidate_features","last M1 log return; CScalp own historical gate")
             .put("fold_minutes",FOLD_MINUTES).put("max_origins",MAX_ORIGINS).put("max_scalp_origins",MAX_SCALP).put("minimum_fit",MIN_FIT).put("minimum_tune",MIN_TUNE)
@@ -97,7 +99,7 @@ public final class WalkForward {
         for(long o=ds.start+(step-ds.start%step)%step;o<ds.validationEnd;o+=step){cancel();Sample s=sample(ds,rows,o);if(s!=null)pool.add(s);}
         Metrics[] metrics=new Metrics[NAMES.length];for(int i=0;i<metrics.length;i++)metrics[i]=new Metrics();
         Metrics scalpBase=new Metrics();JSONArray slots=new JSONArray(),folds=new JSONArray();
-        int scheduled=0,eligible=0,scalpScheduled=0,scalpIssued=0,scalpPairs=0;long lastFold=Long.MIN_VALUE;List<Sample> training=Collections.emptyList();Prediction[] coefficients=null;int selected=-1;
+        int scheduled=0,issued=0,eligible=0,scalpScheduled=0,scalpIssued=0,scalpPairs=0;long lastFold=Long.MIN_VALUE;List<Sample> training=Collections.emptyList();Prediction[] coefficients=null;int selected=-1;
         int scalpEvery=Math.max(1,(MAX_ORIGINS+MAX_SCALP-1)/MAX_SCALP);
         long first=ds.trainEnd+(stride-ds.trainEnd%stride)%stride;
         for(long o=first;o<ds.validationEnd;o+=stride){
@@ -123,7 +125,7 @@ public final class WalkForward {
             double x=ds.horizon*log(a.bar.c,b.bar.c);
             Prediction[] predicted=null;
             if(coefficients!=null){
-                predicted=new Prediction[5];predicted[0]=new Prediction(0,0,0);predicted[1]=coefficients[1];
+                issued++;predicted=new Prediction[5];predicted[0]=new Prediction(0,0,0);predicted[1]=coefficients[1];
                 Prediction r=coefficients[0],m=coefficients[2];predicted[2]=new Prediction(r.lo-x,r.mid-x,r.hi-x);predicted[3]=new Prediction(m.lo+x,m.mid+x,m.hi+x);
                 predicted[4]=predicted[selected==0?2:selected==1?1:3];
             }
@@ -153,11 +155,11 @@ public final class WalkForward {
             eligible++;JSONArray preds=new JSONArray();for(int i=0;i<predicted.length;i++){metrics[i].add(o,predicted[i],y);preds.put(predicted[i].json());}
             slot.put("state","SCORED").put("predictions",preds);slots.put(slot);
         }
-        JSONObject result=new JSONObject();for(int i=0;i<NAMES.length;i++)result.put(NAMES[i],metrics[i].json());
-        result.put("scalp-paired-persistence",scalpBase.json());
+        JSONObject result=new JSONObject();for(int i=0;i<NAMES.length;i++)result.put(NAMES[i],metrics[i].json(i==5?scalpScheduled:scheduled,i==5?scalpIssued:issued));
+        result.put("scalp-paired-persistence",scalpBase.json(scalpScheduled,scalpIssued));
         return new JSONObject().put("protocol",protocol).put("scheduled",scheduled).put("common_pairs",eligible).put("scalp_scheduled",scalpScheduled).put("scalp_issued",scalpIssued).put("scalp_pairs",scalpPairs)
             .put("stride_minutes",stride/MIN).put("folds",folds).put("slots",slots).put("metrics",result)
-            .put("limitations","Conservative conflict quarantine as of freeze; strict local recorded availability; selected single-market dataset not blind. Six-hour block diagnostic only; cross-block dependence/multiplicity not controlled. CScalp own uses strict historical parity and fit-label gates in bounded replay, not comparable to other candidates except its paired baseline. Forecast and peer need multi-market archive. No promotion.");
+            .put("limitations","Conservative conflict quarantine as of freeze; strict local recorded availability; selected single-market dataset not blind. Legacy six-hour diagnostic and additional nominal family-adjusted 3/6/12-hour block sensitivity; dependence across blocks and cross-experiment multiplicity not controlled. CScalp own uses strict historical parity and fit-label gates in bounded replay, not comparable to other candidates except its paired baseline. Forecast and peer need multi-market archive. No promotion.");
     }
     public static String report(JSONObject out)throws JSONException{
         StringBuilder s=new StringBuilder("WALK_FORWARD · ").append(VERSION).append("\nПроверка разработки; TEST не читается.\nЗапланировано ").append(out.getInt("scheduled")).append(" · общих пар ").append(out.getInt("common_pairs")).append("\nCScalp own: запланировано ").append(out.getInt("scalp_scheduled")).append(" · выдано ").append(out.getInt("scalp_issued")).append(" · оценено ").append(out.getInt("scalp_pairs"));

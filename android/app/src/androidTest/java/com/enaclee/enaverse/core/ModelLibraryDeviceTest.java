@@ -5,7 +5,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class ModelLibraryDeviceTest {
-    private static final long T=1800000000000L;private static final String M="linear:BTCUSDT",HASH="a".repeat(64);
+    private static final long T=1800000000000L;private static final String M="linear:BTCUSDT",HASH=TestStrings.repeat('a',64);
     @Test public void deterministicArtifactCausalFitAndOod()throws Exception{
         ModelAdapter model=new RidgeReturnModel();List<ModelAdapter.Example> train=new ArrayList<>();long cutoff=T+200*MIN;
         for(int i=0;i<100;i++){long o=T+i*MIN;train.add(new ModelAdapter.Example(new ModelAdapter.Snapshot(M,o,o,1,new double[]{1,2,3}),o+MIN,3));}

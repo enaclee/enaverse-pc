@@ -16,7 +16,7 @@ public class FrozenHoldoutDeviceTest{
     }
     private DatasetArchive.Verified verified(ResearchDataset d)throws Exception{ByteArrayOutputStream out=new ByteArrayOutputStream();DatasetArchive.write(d,out);return DatasetArchive.read(new ByteArrayInputStream(out.toByteArray()));}
     @Test public void testPricesCannotAlterFitAndOverlappingTrialIsConsumed()throws Exception{
-        ResearchDataset a=fixture(0,5),b=fixture(500,5);String h="a".repeat(64);
+        ResearchDataset a=fixture(0,5),b=fixture(500,5);String h=TestStrings.repeat('a',64);
         JSONObject model=FrozenHoldout.freeze(a,h);
         assertEquals(model.toString(),FrozenHoldout.freeze(b,h).toString());
         JSONObject result=FrozenHoldout.evaluate(a,h,model);assertTrue(result.getInt("issued")>0);assertEquals(result.getInt("scheduled"),result.getJSONArray("slots").length());

@@ -5,7 +5,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class LifecycleStudyDeviceTest{
-    static final long T=1800000000000L;static final String H="a".repeat(64),M="linear:BTCUSDT";
+    static final long T=1800000000000L;static final String H=TestStrings.repeat('a',64),M="linear:BTCUSDT";
     public static ResearchDataset fixture(long start,boolean changedTest,boolean delayed,boolean constant){
         List<ResearchDataset.Row> rows=new ArrayList<>();Random rng=new Random(31);double price=100,ret=0;
         for(int i=0;i<7200;i++){
@@ -79,7 +79,7 @@ public class LifecycleStudyDeviceTest{
         JSONObject other=LifecycleStudy.evaluate(fixture(T,false,false,true),H);
         assertNotNull(LifecycleStudy.verifyTraining(other)); // internally coherent, but from a different source
         try{LifecycleStudy.verifyTrainingFromDataset(d,H,other);fail();}catch(IllegalArgumentException expected){}
-        try{LifecycleStudy.verifyTrainingFromDataset(d,"b".repeat(64),report);fail();}catch(IllegalArgumentException expected){}
+        try{LifecycleStudy.verifyTrainingFromDataset(d,TestStrings.repeat('b',64),report);fail();}catch(IllegalArgumentException expected){}
         JSONObject bad=new JSONObject(report.toString());bad.put("train_scheduled",bad.getInt("train_scheduled")+1);
         try{LifecycleStudy.verifyTrainingFromDataset(d,H,bad);fail();}catch(IllegalArgumentException expected){}
     }

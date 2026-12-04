@@ -16,7 +16,7 @@ public class ModelAttemptDeviceTest {
                 ModelAttemptJournal.Event e=new ModelAttemptJournal.Event("FORECAST",id,"QUOTE_UNAVAILABLE","forecast-legacy",now,t,now+1,70,30,null);
                 j.append(Collections.singletonList(e),a);j.append(Collections.singletonList(e),b);
                 TrainingMembership m=TrainingMembership.create(Collections.singletonList(t-10*Market.MIN),Collections.singletonList(t-5*Market.MIN),Collections.singletonList(t-10*Market.MIN),Collections.singletonList(t-5*Market.MIN),Collections.emptyList());
-                j.append(Collections.singletonList(new ModelAttemptJournal.Event("FORECAST",id,"PUBLISHED","forecast-legacy",now,t,now+2,70,30,"a".repeat(64),m)),a);
+                j.append(Collections.singletonList(new ModelAttemptJournal.Event("FORECAST",id,"PUBLISHED","forecast-legacy",now,t,now+2,70,30,TestStrings.repeat('a',64),m)),a);
                 try(android.database.Cursor cursor=j.getReadableDatabase().rawQuery("SELECT payload FROM membership WHERE sha=?",new String[]{m.sha256})){assertTrue(cursor.moveToFirst());assertEquals(m.payload,cursor.getString(0));}
             }
             try(ModelAttemptJournal j=new ModelAttemptJournal(c,name)){
@@ -31,7 +31,7 @@ public class ModelAttemptDeviceTest {
         try(ModelAttemptJournal j=new ModelAttemptJournal(c,name)){
             List<ModelAttemptJournal.Event> events=Arrays.asList(
                 new ModelAttemptJournal.Event("FORECAST",id,"QUOTE_UNAVAILABLE","forecast-legacy",now,t,now+1,70,30,null),
-                new ModelAttemptJournal.Event("FORECAST",id,"PUBLISHED","forecast-legacy",now,t,now+2,70,30,"a".repeat(64)),
+                new ModelAttemptJournal.Event("FORECAST",id,"PUBLISHED","forecast-legacy",now,t,now+2,70,30,TestStrings.repeat('a',64)),
                 new ModelAttemptJournal.Event("CSCALP",id,"INSTRUMENT_BLOCKED","cscalp-knn-v1-own",now,t,now+3,0,0,null),
                 new ModelAttemptJournal.Event("FORECAST","linear:ETHUSDT","QUOTE_UNAVAILABLE","forecast-legacy",now,t,now+4,0,0,null),
                 new ModelAttemptJournal.Event("FORECAST",id,"JOURNAL_REJECTED","forecast-legacy",now,t,now+20,0,0,null));
@@ -46,7 +46,7 @@ public class ModelAttemptDeviceTest {
             assertEquals(0,j.statusHistory(id,"",1,"","NO_SUCH_STATUS",now+30).getLong("total_observed_status_rows"));
             String build=com.enaclee.enaverse.BuildConfig.SOURCE_SHA;
             assertEquals(4,j.statusHistory(id,"",7,build,"",now+30).getLong("total_observed_status_rows"));
-            String other="a".repeat(40).equals(build)?"b".repeat(40):"a".repeat(40);
+            String other=TestStrings.repeat('a',40).equals(build)?TestStrings.repeat('b',40):TestStrings.repeat('a',40);
             assertEquals(0,j.statusHistory(id,"",7,other,"",now+30).getLong("total_observed_status_rows"));
             assertTrue(all.getString("limitations").contains("Missing rows are unknown"));
             try{j.statusHistory(id,"FORECAST",1,"","' OR 1=1",now+10);fail();}catch(IllegalArgumentException expected){}

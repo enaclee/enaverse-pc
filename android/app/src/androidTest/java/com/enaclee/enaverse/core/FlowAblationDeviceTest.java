@@ -5,7 +5,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class FlowAblationDeviceTest{
-    private static final long T=1800000000000L;private static final String HASH="a".repeat(64);
+    private static final long T=1800000000000L;private static final String HASH=TestStrings.repeat('a',64);
     private ResearchDataset fixture(double change){
         List<ResearchDataset.Row> r=new ArrayList<>();for(int i=0;i<1200;i++){long t=T+i*MIN;double p=100+(i>=960?change:0);r.add(new ResearchDataset.Row(new Market.Bar(t,p,p,p,p,1),"WS_CONFIRMED",t+MIN,t+MIN,0));}
         return new ResearchDataset("linear:BTCUSDT",T,T+1200*MIN,T+1201*MIN,T+720*MIN,T+960*MIN,2,1,1,0,r);

@@ -5,7 +5,7 @@ import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class ModelArtifactScopeDeviceTest{
     @Test public void typedScopeAndArtifactMismatchAreRejected()throws Exception{
-        long t=1800000000000L;String hash="a".repeat(64),market="linear:BTCUSDT";
+        long t=1800000000000L;String hash=TestStrings.repeat('a',64),market="linear:BTCUSDT";
         ModelAdapter.Scope s=new ModelAdapter.Scope(market,hash,null,5,t,5,0);
         s.requireMature(t-10*MIN,t-5*MIN);
         try{s.requireMature(t-9*MIN,t-4*MIN);fail();}catch(IllegalArgumentException expected){}

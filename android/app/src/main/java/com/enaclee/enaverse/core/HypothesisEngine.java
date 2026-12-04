@@ -7,7 +7,7 @@ import com.enaclee.enaverse.core.CandidateGenerator.Template;
 /** Deterministic bounded research worker. The outer window is not a sealed independent TEST.
  * Every registered template receives a result, including missing sources and negative evidence. */
 public final class HypothesisEngine{
-    public static final String VERSION="hypothesis-engine-v3";
+    public static final String VERSION="hypothesis-engine-v4";
     public static final int LOOKBACK=31,MAX_ORIGINS=768,MAX_TRAIN=2048,MIN_OUTER=100;
     private static final double LAMBDA=.1,REDUNDANT=.95;
     private HypothesisEngine(){}
@@ -18,15 +18,19 @@ public final class HypothesisEngine{
     private static Object avg(double x,int n){return n==0?JSONObject.NULL:x/n;}
     private static JSONArray arr(double[] x)throws JSONException{JSONArray a=new JSONArray();for(double v:x)a.put(num(v));return a;}
     public static final class Input{
-        public final ResearchDataset own;public final String hash,peerId,sourceHash;public final boolean basisCompatible;
-        private final TreeMap<Long,ResearchDataset.Row> peer=new TreeMap<>();
+        public final ResearchDataset own;public final String hash,peerId,factorId,sourceHash;public final boolean basisCompatible;
+        private final TreeMap<Long,ResearchDataset.Row> peer=new TreeMap<>(),factor=new TreeMap<>();
         private final TreeMap<Long,FlowResearch.Observation> flow=new TreeMap<>();
         private final JSONArray flowEvidence;private final boolean flowRequested;
         public Input(ResearchDataset own,String hash,String peerId,Collection<ResearchDataset.Row> peerRows,boolean basisCompatible,JSONArray evidence)throws JSONException{
+            this(own,hash,peerId,peerRows,null,null,basisCompatible,evidence);
+        }
+        private Input(ResearchDataset own,String hash,String peerId,Collection<ResearchDataset.Row> peerRows,String factorId,Collection<ResearchDataset.Row> factorRows,boolean basisCompatible,JSONArray evidence)throws JSONException{
             if(own.lookback<LOOKBACK||hash==null||!hash.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Hypothesis requires verified lookback >=31");
-            this.own=own;this.hash=hash;this.peerId=peerId;this.basisCompatible=basisCompatible;
+            this.own=own;this.hash=hash;this.peerId=peerId;this.factorId=factorId;this.basisCompatible=basisCompatible;
             if(peerRows!=null)for(ResearchDataset.Row r:peerRows){if(r.bar.t<own.start||r.bar.t>=own.validationEnd)continue;if(peer.put(r.bar.t,r)!=null)throw new IllegalArgumentException("Duplicate peer row");}
-            if(peer.size()>ResearchDataset.MAX_MINUTES)throw new IllegalArgumentException("Peer quota");
+            if(factorRows!=null)for(ResearchDataset.Row r:factorRows){if(r.bar.t<own.start||r.bar.t>=own.validationEnd)continue;if(factor.put(r.bar.t,r)!=null)throw new IllegalArgumentException("Duplicate factor row");}
+            if(peer.size()>ResearchDataset.MAX_MINUTES||factor.size()>ResearchDataset.MAX_MINUTES)throw new IllegalArgumentException("Peer/factor quota");
             flowRequested=evidence!=null;flowEvidence=evidence==null?new JSONArray():new JSONArray(evidence.toString());
             if(flowEvidence.length()>FlowAblationStudy.MAX_FLOW)throw new IllegalArgumentException("Flow quota");
             long prev=0;for(int i=0;i<flowEvidence.length();i++){
@@ -43,13 +47,14 @@ public final class HypothesisEngine{
             Market a=ds.catalog.get(ds.selected);String id=Engine.researchPeer(a);Market b=ds.catalog.get(id);
             boolean compatible=b!=null&&a.symbol.equals(b.symbol)&&!a.category.equals(b.category)&&a.deliveryAt==0&&b.deliveryAt==0;
             ResearchDataset own=new ResearchDataset(ds.selected,ds.start,ds.end,ds.frozen,ds.trainEnd,ds.validationEnd,LOOKBACK,horizon,Math.max(horizon,MultiMarketStudy.EMBARGO),MultiMarketStudy.DELAY,ds.rows(ds.selected));
-            return new Input(own,hash,id,b==null?null:ds.rows(id),compatible,null);
+            String factor="BTC".equals(a.asset)?"spot:ETHUSDT":"spot:BTCUSDT";
+            return new Input(own,hash,id,b==null?null:ds.rows(id),factor,ds.catalog.containsKey(factor)?ds.rows(factor):null,compatible,null);
         }
     }
     public static JSONObject protocol(Input in)throws JSONException{
         ResearchDataset d=in.own;
         return new JSONObject().put("version",VERSION).put("catalog_version",CandidateGenerator.VERSION).put("dataset_sha",in.hash).put("market",d.market).put("peer",in.peerId==null?JSONObject.NULL:in.peerId)
-            .put("flow_requested",in.hasFlow()).put("flow_sha",in.sourceHash).put("flow_rows",in.flowEvidence).put("basis_compatible",in.basisCompatible).put("horizon",d.horizon).put("start",d.start).put("train_end",d.trainEnd).put("validation_end",d.validationEnd).put("frozen",d.frozen)
+            .put("factor_proxy",in.factorId==null?JSONObject.NULL:in.factorId).put("factor_method","Peer/basis only: TRAIN linear projection of own return, candidate and label on latest closed factor return; same proxy and matched rows for all lags").put("flow_requested",in.hasFlow()).put("flow_sha",in.sourceHash).put("flow_rows",in.flowEvidence).put("basis_compatible",in.basisCompatible).put("horizon",d.horizon).put("start",d.start).put("train_end",d.trainEnd).put("validation_end",d.validationEnd).put("frozen",d.frozen)
             .put("lookback",d.lookback).put("delay_ms",d.decisionDelayMs).put("embargo",d.embargo).put("templates",CandidateGenerator.catalog()).put("lambda",LAMBDA).put("max_train",MAX_TRAIN).put("max_outer",MAX_ORIGINS)
             .put("minimum_train",100).put("minimum_outer",MIN_OUTER).put("minimum_blocks",6).put("redundancy_abs_r",REDUNDANT)
             .put("selection","fixed 13 trials, TRAIN-only variance/support/coefficient sign/redundancy; no outer selection, all trials retained")
@@ -58,7 +63,7 @@ public final class HypothesisEngine{
             .put("acceptance","development evidence only; positive results require new nonoverlapping replication; no TEST, no arbitrary code or orders");
     }
     private static final class Frame{
-        long o,latest;double anchor,base,vol;double[] f=new double[Template.values().length];String hash;
+        long o,latest;double anchor,base,vol,factor=Double.NaN;double[] f=new double[Template.values().length];String hash;
         Frame(){Arrays.fill(f,Double.NaN);}
     }
     private static RegimeDetector.State regime(ResearchDataset d,Map<Long,ResearchDataset.Row> rows,long o,JSONArray identity)throws JSONException{
@@ -83,14 +88,20 @@ public final class HypothesisEngine{
         if(volume>0)f.f[Template.VOLUME.ordinal()]=Math.signum(f.base)*Math.log1p(b[0].v/volume);
         f.f[Template.RESIDUAL.ordinal()]=log(b[0].c,b[3].c)-f.base;
         long regimeStart=d.partition(o)==ResearchDataset.Partition.TRAIN?d.start:d.trainEnd+d.embargo*MIN;
-        if(o-530*MIN>=regimeStart){
+        if(d.lookback>=530&&o-530*MIN>=regimeStart){
             RegimeDetector.State a=regime(d,rows,o,identity),z=regime(d,rows,o-5*MIN,identity);
             if(usable(a)&&usable(z))f.f[Template.REGIME_TRANS.ordinal()]=direction(a)-direction(z);
         }
         // All lag candidates use precisely the same peer rows, not independent pair selection.
         boolean peerGood=true;ResearchDataset.Row[] peer=new ResearchDataset.Row[5];
         for(int i=0;i<5;i++){peer[i]=in.peer.get(o-(i+1L)*MIN);if(!eligible(peer[i],at))peerGood=false;}
-        if(peerGood){
+        ResearchDataset.Row fa=in.factor.get(o-MIN),fb=in.factor.get(o-2*MIN);
+        if(eligible(fa,at)&&eligible(fb,at)){
+            f.factor=log(fa.bar.c,fb.bar.c);
+            if(!ModelAdapter.bounded(f.factor))f.factor=Double.NaN;
+            for(ResearchDataset.Row r:new ResearchDataset.Row[]{fa,fb}){f.latest=Math.max(f.latest,r.available);identity.put(new JSONArray().put(in.factorId).put(r.bar.t).put(r.bar.c).put(r.source).put(r.received).put(r.available));}
+        }
+        if(peerGood&&Double.isFinite(f.factor)){
             for(int i=0;i<4;i++){f.f[Template.PEER_ZERO.ordinal()+i]=log(peer[i].bar.c,peer[i+1].bar.c);}
             for(ResearchDataset.Row r:peer){f.latest=Math.max(f.latest,r.available);identity.put(new JSONArray().put(in.peerId).put(r.bar.t).put(r.bar.c).put(r.source).put(r.received).put(r.available));}
             // Sign is divergence of the selected market relative to its same-symbol counterpart.
@@ -117,6 +128,7 @@ public final class HypothesisEngine{
         final Frame f;final Y y;Sample(Frame f,Y y){this.f=f;this.y=y;}
         double x(Template t){return f.f[t.ordinal()];}
         double base(Template t){return t.target==CandidateGenerator.Target.VOLATILITY?f.vol:f.base;}
+        double factor(Template t){return t.source==CandidateGenerator.Source.PEER?f.factor:0;}
         double label(Template t){return t.target==CandidateGenerator.Target.VOLATILITY?y.vol:y.ret;}
     }
     private static double median(double[] a){Arrays.sort(a);return a[(a.length-1)/2]/2+a[a.length/2]/2;}
@@ -126,34 +138,41 @@ public final class HypothesisEngine{
         double r(){return n<100||xx<=1e-10||yy<=1e-10?Double.NaN:Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy)));}
     }
     private static final class Fit{
-        final Template t;final int n;final String state,hash;final double mx,mz,sx,sz,my,baseBeta,beta,betaZ,median,corr,residualCorr;final JSONArray members;
+        final Template t;final int n;final String state,hash;final double mx,mz,sx,sz,my,baseBeta,beta,betaZ,median,corr,residualCorr;
+        final double mf,sf,factorBase,factorFeature,factorLabel;final JSONArray members;
         Fit(Template t,List<Sample> pool)throws JSONException{
-            this.t=t;List<Sample> train=new ArrayList<>();for(Sample s:pool)if(Double.isFinite(s.x(t)))train.add(s);
-            n=train.size();double x=0,z=0,y=0;Set<Long> blocks=new HashSet<>();int active=0;double[] labels=new double[n];members=new JSONArray();Corr c=new Corr();
-            for(int i=0;i<n;i++){Sample s=train.get(i);double a=s.base(t),b=s.x(t),v=s.label(t);x+=a/n;z+=b/n;y+=v/n;labels[i]=v;if(Math.abs(b)>1e-9)active++;blocks.add(s.f.o/(60*MIN));c.add(a,b);
-                members.put(new JSONArray().put(s.f.o).put(s.f.hash).put(s.y.available).put(a).put(b).put(v));}
-            mx=x;mz=z;my=y;median=n==0?0:median(labels);corr=c.r();double xx=0,zz=0;for(Sample s:train){double a=s.base(t)-x,b=s.x(t)-z;xx+=a*a/Math.max(1,n);zz+=b*b/Math.max(1,n);}
-            sx=Math.max(1e-3,Math.sqrt(xx));sz=Math.max(1e-3,Math.sqrt(zz));
+            this.t=t;List<Sample> train=new ArrayList<>();for(Sample s:pool)if(Double.isFinite(s.x(t))&&Double.isFinite(s.factor(t)))train.add(s);
+            n=train.size();double x=0,z=0,y=0,f=0;Set<Long> blocks=new HashSet<>();int active=0;double[] labels=new double[n];members=new JSONArray();
+            for(int i=0;i<n;i++){Sample s=train.get(i);double a=s.base(t),b=s.x(t),v=s.label(t),k=s.factor(t);x+=a/n;z+=b/n;y+=v/n;f+=k/n;labels[i]=v;if(Math.abs(b)>1e-9)active++;blocks.add(s.f.o/(60*MIN));
+                members.put(new JSONArray().put(s.f.o).put(s.f.hash).put(s.y.available).put(a).put(b).put(v).put(k));}
+            mx=x;mz=z;my=y;mf=f;median=n==0?0:median(labels);
+            double vv=0,vx=0,vz=0,vy=0;for(Sample s:train){double k=s.factor(t)-mf;vv+=k*k/Math.max(1,n);vx+=k*(s.base(t)-mx)/Math.max(1,n);vz+=k*(s.x(t)-mz)/Math.max(1,n);vy+=k*(s.label(t)-my)/Math.max(1,n);}
+            sf=Math.max(1e-3,Math.sqrt(vv));factorBase=vv>1e-10?vx/vv:0;factorFeature=vv>1e-10?vz/vv:0;factorLabel=vv>1e-10?vy/vv:0;
+            Corr c=new Corr();double xx=0,zz=0;for(Sample s:train){double k=s.factor(t)-mf,a=s.base(t)-mx-factorBase*k,b=s.x(t)-mz-factorFeature*k;xx+=a*a/Math.max(1,n);zz+=b*b/Math.max(1,n);c.add(a,b);}
+            corr=c.r();sx=Math.max(1e-3,Math.sqrt(xx));sz=Math.max(1e-3,Math.sqrt(zz));
             double a=LAMBDA,b=0,d=LAMBDA,u=0,v=0;
-            for(Sample s:train){double p=(s.base(t)-mx)/sx,q=(s.x(t)-mz)/sz,r=s.label(t)-my;a+=p*p/n;b+=p*q/n;d+=q*q/n;u+=p*r/n;v+=q*r/n;}
+            for(Sample s:train){double k=s.factor(t)-mf,p=(s.base(t)-mx-factorBase*k)/sx,q=(s.x(t)-mz-factorFeature*k)/sz,r=s.label(t)-my-factorLabel*k;a+=p*p/n;b+=p*q/n;d+=q*q/n;u+=p*r/n;v+=q*r/n;}
             double det=a*d-b*b;baseBeta=u/a;beta=(d*u-b*v)/det;betaZ=(a*v-b*u)/det;
-            Corr residual=new Corr();for(Sample s:train)residual.add(s.x(t),s.label(t)-(my+baseBeta*(s.base(t)-mx)/sx));residualCorr=residual.r();
+            Corr residual=new Corr();for(Sample s:train){double k=s.factor(t)-mf;residual.add(s.x(t)-mz-factorFeature*k,s.label(t)-(my+factorLabel*k+baseBeta*(s.base(t)-mx-factorBase*k)/sx));}residualCorr=residual.r();
             String st=CandidateGenerator.select(t,n,active,blocks.size(),zz);
             if(n==0&&t.source!=CandidateGenerator.Source.PRICE)st="SOURCE_BLOCKED";
+            if("FIT".equals(st)&&t.source==CandidateGenerator.Source.PEER&&vv<=1e-10)st="FACTOR_NO_VARIATION";
             if("FIT".equals(st)&&Double.isFinite(corr)&&Math.abs(corr)>=REDUNDANT)st="REDUNDANT_WITH_BASE";
             if("FIT".equals(st)&&t.sign!=0&&betaZ*t.sign<=0)st="TRAIN_SIGN_NOT_SUPPORTED";
             state=st;hash=RidgeReturnModel.sha(members.toString());
         }
         double[] predict(Frame f){
-            double x=t.target==CandidateGenerator.Target.VOLATILITY?f.vol:f.base,z=f.f[t.ordinal()];
-            if(!"FIT".equals(state)||!Double.isFinite(z))return null;
-            double a=(x-mx)/sx,b=(z-mz)/sz;if(Math.abs(a)>8||Math.abs(b)>8)return null;
-            double[] p={t.target==CandidateGenerator.Target.VOLATILITY?f.vol:0,median,my+baseBeta*a,my+beta*a+betaZ*b};
+            double x=t.target==CandidateGenerator.Target.VOLATILITY?f.vol:f.base,z=f.f[t.ordinal()],k=(t.source==CandidateGenerator.Source.PEER?f.factor:0)-mf;
+            if(!"FIT".equals(state)||!Double.isFinite(z)||!Double.isFinite(k))return null;
+            double a=(x-mx-factorBase*k)/sx,b=(z-mz-factorFeature*k)/sz;if(Math.abs(a)>8||Math.abs(b)>8||Math.abs(k/sf)>8)return null;
+            double intercept=my+factorLabel*k;
+            double[] p={t.target==CandidateGenerator.Target.VOLATILITY?f.vol:0,median,intercept+baseBeta*a,intercept+beta*a+betaZ*b};
             for(int i=0;i<p.length;i++){if(t.target==CandidateGenerator.Target.VOLATILITY)p[i]=Math.max(0,p[i]);if(!ModelAdapter.bounded(p[i]))return null;}return p;
         }
         JSONObject json()throws JSONException{
             return new JSONObject().put("state",state).put("n",n).put("training_sha",hash).put("training_members",members).put("base_mean",mx).put("feature_mean",mz).put("base_scale",sx).put("feature_scale",sz)
-                .put("intercept",my).put("base_beta",baseBeta).put("augmented_base_beta",beta).put("feature_beta",betaZ).put("train_median",median).put("feature_base_r",num(corr)).put("feature_residual_r",num(residualCorr));
+                .put("intercept",my).put("base_beta",baseBeta).put("augmented_base_beta",beta).put("feature_beta",betaZ).put("train_median",median).put("feature_base_r",num(corr)).put("feature_residual_r",num(residualCorr))
+                .put("factor_mean",mf).put("factor_scale",sf).put("factor_base_beta",factorBase).put("factor_feature_beta",factorFeature).put("factor_label_beta",factorLabel);
         }
     }
     private static final class Loss{
@@ -199,7 +218,7 @@ public final class HypothesisEngine{
             JSONArray decisions=new JSONArray();double[][] predictions=new double[ts.length][];
             for(int i=0;i<ts.length;i++){Fit fit=fits[i];double[] p=fit.predict(f);predictions[i]=p;JSONObject q=new JSONObject().put("id",ts[i].id()).put("state",p!=null?"ISSUED":!"FIT".equals(fit.state)?fit.state:!Double.isFinite(f.f[i])?"SOURCE_UNAVAILABLE":"OOD_OR_NUMERIC").put("feature",num(f.f[i])).put("fit_sha",artifacts.getJSONObject(i).getString("sha256"));
                 if(p!=null){losses[i].issued++;q.put("predictions",arr(p));}decisions.put(q);}
-            slot.put("input_sha",f.hash).put("latest_available",f.latest).put("anchor",f.anchor).put("base_return",f.base).put("past_rms",f.vol).put("decisions",decisions);
+            slot.put("input_sha",f.hash).put("latest_available",f.latest).put("anchor",f.anchor).put("base_return",f.base).put("past_rms",f.vol).put("factor_return",num(f.factor)).put("decisions",decisions);
             Y y=target(d,rows,f,d.frozen);if(y==null){slots.put(slot.put("state","TARGET_UNAVAILABLE"));continue;}
             for(int i=0;i<ts.length;i++)if(predictions[i]!=null)losses[i].add(o,ts[i].target==CandidateGenerator.Target.VOLATILITY?y.vol:y.ret,predictions[i]);
             boolean all=true;for(int i=0;i<4;i++)all&=predictions[Template.PEER_ZERO.ordinal()+i]!=null;
@@ -215,7 +234,7 @@ public final class HypothesisEngine{
         }
         return new JSONObject().put("protocol",protocol).put("scheduled",scheduled).put("slots",slots).put("train_stride_minutes",trainStride/MIN).put("outer_stride_minutes",stride/MIN)
             .put("artifacts",artifacts).put("results",results).put("novelty_train",novelty).put("matched_lead_lag",lags).put("selected_lag_train_only",selectedLag<0?JSONObject.NULL:selectedLag)
-            .put("limits","All outputs are development evidence. No causal inference or model promotion. Peer is fixed, lag orientation peer-past to selected-future; own return conditions local factor, no full market factor residualization. Flow timestamp plus one-minute safety margin is not proven durable. Regime uses raw states only with 530 eligible in-partition M1 bars; no simulated confirmed state. No book history substitution; no TEST.");
+            .put("limits","All outputs are development evidence. No causal inference or model promotion. Peer is fixed, lag orientation peer-past to selected-future; own return and one predeclared contemporaneous market proxy conditioned by TRAIN projections; not a full market-factor model. Flow timestamp plus one-minute safety margin is not proven durable. Regime uses raw states only on a registered lookback >=530 and eligible in-partition M1 bars; no simulated confirmed state. No book history substitution; no TEST.");
     }
     public static String report(JSONObject out)throws JSONException{
         StringBuilder s=new StringBuilder("L09 · Поиск закономерностей\nОкон: ").append(out.getInt("scheduled")).append(" · 13 фиксированных гипотез");

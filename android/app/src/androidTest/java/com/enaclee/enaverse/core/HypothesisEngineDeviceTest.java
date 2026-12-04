@@ -32,6 +32,26 @@ public class HypothesisEngineDeviceTest{
         assertEquals("NOT_REPLICATED",b.getJSONObject("results").getJSONObject("volume-v1").getString("state"));
         assertEquals(a.getInt("scheduled"),a.getJSONArray("slots").length());assertEquals(13,a.getJSONObject("results").length());
     }
+    private MultiMarketStudy.Dataset peerFixture(boolean lateFactor){
+        Map<String,List<ResearchDataset.Row>> rows=new LinkedHashMap<>();for(Market m:Market.defaults())rows.put(m.id,new ArrayList<>());
+        Random rng=new Random(987);double own=100,peer=100,factor=100;double[] shocks=new double[4320],factors=new double[4320];
+        for(int i=0;i<4320;i++){
+            long t=T+i*MIN;shocks[i]=rng.nextBoolean()?8:-8;factors[i]=rng.nextBoolean()?4:-4;
+            double rr=i<2?0:shocks[i-2]+factors[i-1]*.5;
+            double[] rets={rr,shocks[i]+.5*factors[i],factors[i]},prices={own,peer,factor};String[] ids={M,"spot:BTCUSDT","spot:ETHUSDT"};
+            for(int j=0;j<3;j++){double p=prices[j]*Math.exp(rets[j]/10000);rows.get(ids[j]).add(new ResearchDataset.Row(new Market.Bar(t,prices[j],Math.max(prices[j],p),Math.min(prices[j],p),p,10),"WS_CONFIRMED",t+MIN,t+MIN+(lateFactor&&j==2?31000:0),0));prices[j]=p;}
+            own=prices[0];peer=prices[1];factor=prices[2];
+        }
+        return new MultiMarketStudy.Dataset(M,T,T+4320*MIN,T+4322*MIN,rows);
+    }
+    @Test public void matchedLeadLagControlsFixedFactor()throws Exception{
+        JSONObject a=HypothesisEngine.evaluate(HypothesisEngine.Input.multi(peerFixture(false),HASH,1));
+        assertEquals("spot:ETHUSDT",a.getJSONObject("protocol").getString("factor_proxy"));assertEquals(1,a.getInt("selected_lag_train_only"));
+        JSONArray l=a.getJSONArray("matched_lead_lag");assertTrue(l.getJSONObject(1).getInt("matched_n")>100);assertEquals(l.getJSONObject(0).getInt("matched_n"),l.getJSONObject(1).getInt("matched_n"));
+        assertTrue(l.getJSONObject(1).getDouble("mae")<l.getJSONObject(0).getDouble("mae"));
+        JSONObject b=HypothesisEngine.evaluate(HypothesisEngine.Input.multi(peerFixture(true),HASH,1));
+        assertTrue(b.isNull("selected_lag_train_only"));assertEquals("SOURCE_BLOCKED",b.getJSONObject("results").getJSONObject("peer_lag1-v1").getString("state"));
+    }
     @Test public void missingSourcesAndTestMutation()throws Exception{
         JSONObject a=HypothesisEngine.evaluate(HypothesisEngine.Input.single(fixture(T,false,false,false),HASH)),b=HypothesisEngine.evaluate(HypothesisEngine.Input.single(fixture(T,false,true,false),HASH));
         assertEquals(a.toString(),b.toString());assertEquals("SOURCE_BLOCKED",a.getJSONObject("results").getJSONObject("peer-lag1-v1".replace("-lag","_lag")).getString("state"));

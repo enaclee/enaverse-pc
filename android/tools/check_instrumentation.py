@@ -14,7 +14,7 @@ REQUIRED = {
     "DatasetDeviceTest": {"frozenDatasetDoesNotChangeWhenMarketArchiveChanges"},
     "MultiMarketDeviceTest": {"fixedCatalogRoundtripAndNoFuturePeerOrTestAccess"},
     "FamilyIntervalAuditDeviceTest": {"earlyOnlyExpansionAndLaterMetrics", "insufficientCalibrationRefusesAllHorizons"},
-    "HypothesisEngineDeviceTest": {"plantedVolumeEffectAndNullHoldout", "missingSourcesAndTestMutation"},
+    "HypothesisEngineDeviceTest": {"plantedVolumeEffectAndNullHoldout", "missingSourcesAndTestMutation", "matchedLeadLagControlsFixedFactor"},
     "HypothesisJournalDeviceTest": {"durableDuplicateAndRetestExecution"},
     "CalibrationDeviceTest": {"intervalRankAndTemperatureHeldOut", "actualCalibrationDagExplanationAndTestIsolation"},
     "ModelArtifactScopeDeviceTest": {"typedScopeAndArtifactMismatchAreRejected"},

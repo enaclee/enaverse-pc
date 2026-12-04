@@ -152,3 +152,5 @@ Required HypothesisEngineDeviceTest planted volume effect / null outer, TEST mut
 HypothesisSchedulerTest validates monotonic polling/cooldown guard; actual persisted retest exercised by HypothesisJournalDeviceTest. Physical automatic cadence not tested yet.
 
 HypothesisJournalDeviceTest additionally checks actual replication output and no recursive queued job. CI pending.
+
+HypothesisEngineDeviceTest matchedLeadLagControlsFixedFactor: planted peer lag with common factor, train-only choice, matched outer denominator, late factor refusal. CI pending.

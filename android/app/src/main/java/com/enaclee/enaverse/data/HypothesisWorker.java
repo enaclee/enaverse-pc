@@ -21,7 +21,7 @@ public final class HypothesisWorker{
             MultiMarketStudy.Dataset d=store.freezeMultiMarket(market,start,end);
             MultiMarketArchive.Verified v=MultiMarketArchive.saveVerified(multi,d);
             HypothesisEngine.Input in=HypothesisEngine.Input.multi(v.dataset,v.sha,horizon);
-            guard(c,market,start,val,in.peerId);return jobs.run(in,retest);
+            guard(c,market,start,val,in.peerId);if(in.factorId!=null)guard(c,in.factorId,start,val,null);return jobs.run(in,retest);
         }
         guard(c,market,start,val,null);
         if("FLOW".equals(scope))return store.freezeFlowStudy(market,start,end,horizon,datasets,multi,jobs,retest);

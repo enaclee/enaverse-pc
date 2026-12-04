@@ -217,3 +217,5 @@ L09 candidate: CandidateGenerator finite 13 templates; HypothesisEngine actual c
 L09 scheduler candidate: actual queued retest in existing research lane on normal resource budget, selected market only, fresh verified archive, fixed poll/cooldown; no auto initial discovery or new threads. Legacy graph bridging pending.
 
 L09 final hardening: one-generation replication, same-template and coefficient-sign comparison, actual historical forecast/outcome group lineage, prospective priority, optional 530-M1 raw regime context and train-only matched lag choice with block stability. Combined CI pending.
+
+L09 factor control: predeclared BTC/ETH market proxy, TRAIN-only partial residual projections, matched lag comparison and delayed-factor refusal fixture. Retest result binds parent identity. Regime transition requires registered >=530 lookback. Combined CI pending.

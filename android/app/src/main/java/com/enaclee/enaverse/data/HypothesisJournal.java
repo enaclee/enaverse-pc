@@ -116,8 +116,8 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
         }finally{d.endTransaction();}
     }
     public synchronized JSONObject result(String id)throws Exception{
-        SQLiteDatabase db=getReadableDatabase();String expected,manifest;
-        try(Cursor c=db.rawQuery("SELECT state,sha,protocol FROM jobs WHERE id=?",new String[]{id})){if(!c.moveToFirst()||!"COMPLETED".equals(c.getString(0)))throw new IOException("No completed result");expected=c.getString(1);manifest=c.getString(2);}
+        SQLiteDatabase db=getReadableDatabase();String expected,manifest,parent;
+        try(Cursor c=db.rawQuery("SELECT state,sha,protocol,parent FROM jobs WHERE id=?",new String[]{id})){if(!c.moveToFirst()||!"COMPLETED".equals(c.getString(0)))throw new IOException("No completed result");expected=c.getString(1);manifest=c.getString(2);parent=c.getString(3);}
         if(!hash(manifest).equals(id))throw new IOException("Protocol checksum");
         StringBuilder payload=new StringBuilder();int part=0;
         try(Cursor c=db.rawQuery("SELECT part,payload FROM result_chunks WHERE job=? ORDER BY part",new String[]{id})){
@@ -125,7 +125,7 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
         }
         String text=payload.toString();if(part==0||text.getBytes(StandardCharsets.UTF_8).length>MAX_RESULT||!hash(text).equals(expected))throw new IOException("Hypothesis checksum");
         JSONObject out=new JSONObject(text),p=new JSONObject(manifest);String build=p.getString("build");p.remove("build");
-        if(!id.equals(out.getString("job_id"))||!build.equals(out.getString("build"))||!p.toString().equals(out.getJSONObject("protocol").toString())||out.getInt("scheduled")!=out.getJSONArray("slots").length())throw new IOException("Hypothesis report binding");
+        if((parent==null?!out.isNull("parent_job"):!parent.equals(out.getString("parent_job")))||!id.equals(out.getString("job_id"))||!build.equals(out.getString("build"))||!p.toString().equals(out.getJSONObject("protocol").toString())||out.getInt("scheduled")!=out.getJSONArray("slots").length())throw new IOException("Hypothesis report binding");
         return out;
     }
     public static final class Pending{

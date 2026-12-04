@@ -16,11 +16,11 @@ import com.enaclee.enaverse.core.ResearchDataset;
 import com.enaclee.enaverse.core.HistoryPlan;
 public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
-    public Store(Context c,String name){super(c,name,null,6);setWriteAheadLoggingEnabled(true);}
+    public Store(Context c,String name){super(c,name,null,7);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
-        createPoints(d);createFlow(d);createScalp(d);createLineage(d);createOutcomes(d);
+        createPoints(d);createFlow(d);createScalp(d);createLineage(d);createOutcomes(d);PredictionProvenance.create(d);
     }
     private void createPoints(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS forecast_points(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL,anchor REAL NOT NULL,median REAL NOT NULL,lo REAL NOT NULL,hi REAL NOT NULL,actual REAL,PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
@@ -44,7 +44,7 @@ public final class Store extends SQLiteOpenHelper {
             d.execSQL("CREATE TABLE IF NOT EXISTS "+table+"(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL CHECK(h BETWEEN 1 AND 5),target_close INTEGER NOT NULL,received_at INTEGER NOT NULL,available_at INTEGER NOT NULL,recorded_at INTEGER NOT NULL,CHECK(target_close=origin+h*60000 AND target_close<=received_at AND received_at<=available_at AND available_at<=recorded_at),PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
     }
     @Override public void onUpgrade(SQLiteDatabase d,int old,int next){
-        if(next==6&&old>=1&&old<=5){if(old==1)createPoints(d);if(old<=2)createFlow(d);if(old<=3)createScalp(d);if(old<=4)createLineage(d);createOutcomes(d);return;}
+        if(next==7&&old>=1&&old<=6){if(old==1)createPoints(d);if(old<=2)createFlow(d);if(old<=3)createScalp(d);if(old<=4)createLineage(d);if(old<=5)createOutcomes(d);PredictionProvenance.create(d);return;}
         throw new IllegalStateException("Missing non-destructive migration "+old+"->"+next);
     }
     public synchronized int writeFlow(Map<String,List<OrderFlow.Sample>> data,long now){
@@ -259,7 +259,9 @@ public final class Store extends SQLiteOpenHelper {
         }
         try(Cursor c=d.rawQuery("SELECT 1 FROM bars WHERE m=? AND t>=? LIMIT 1",new String[]{id,Long.toString(origin)})){return !c.moveToFirst();}
     }
-    public synchronized boolean forecast(String id,Forecast.Result f,long now,double anchor){
+    public synchronized boolean forecast(String id,Forecast.Result f,long now,double anchor){return forecastInternal(id,f,now,anchor,0,null,false);}
+    public synchronized boolean forecastWithEvidence(String id,Forecast.Result f,long now,double anchor,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input){return forecastInternal(id,f,now,anchor,calculated,input,true);}
+    private boolean forecastInternal(String id,Forecast.Result f,long now,double anchor,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input,boolean required){
         if(f==null||!f.available()||!PredictionGate.valid(f.origin,now,anchor,f.low,f.median,f.high))return false;
         ContentValues v=new ContentValues();v.put("m",id);v.put("origin",f.origin);v.put("created",now);v.put("path",array(f.median));v.put("lo",array(f.low));v.put("hi",array(f.high));v.put("expected",f.median[Forecast.H-1]);
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
@@ -269,17 +271,21 @@ public final class Store extends SQLiteOpenHelper {
             for(int i=0;i<Forecast.H;i++){
                 ContentValues point=new ContentValues();point.put("m",id);point.put("origin",f.origin);point.put("h",i+1);point.put("anchor",anchor);point.put("median",f.median[i]);point.put("lo",f.low[i]);point.put("hi",f.high[i]);d.insertOrThrow("forecast_points",null,point);
             }
+            if(required&&!PredictionProvenance.insert(d,id,"FORECAST","forecast-legacy",f.origin,calculated,now,input,f.membership(),f.train,f.test,anchor,f.low,f.median,f.high))return false;
             d.setTransactionSuccessful();return true;
         }finally{d.endTransaction();}
     }
     /** Separate immutable, versioned prospective journal. Never rewrites the original Forecast model. */
-    public synchronized boolean scalpForecast(String id,ScalpStudy.Result r,long now){
+    public synchronized boolean scalpForecast(String id,ScalpStudy.Result r,long now){return scalpInternal(id,r,now,0,null,false);}
+    public synchronized boolean scalpForecastWithEvidence(String id,ScalpStudy.Result r,long now,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input){return scalpInternal(id,r,now,calculated,input,true);}
+    private boolean scalpInternal(String id,ScalpStudy.Result r,long now,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input,boolean required){
         if(r==null||!r.available()||!r.passed||!PredictionGate.valid(r.origin,now,r.anchor,r.low,r.median,r.high))return false;
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
             if(!publicationAllowed(d,id,r.origin,now,r.anchor))return false;
             for(int i=0;i<5;i++){ContentValues v=new ContentValues();v.put("m",id);v.put("origin",r.origin);v.put("h",i+1);v.put("model",r.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own");v.put("created",now);v.put("anchor",r.anchor);v.put("median",r.median[i]);v.put("lo",r.low[i]);v.put("hi",r.high[i]);
                 if(i==0){if(d.insertWithOnConflict("scalp_points",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1)return false;}else d.insertOrThrow("scalp_points",null,v);}
+            if(required&&!PredictionProvenance.insert(d,id,"CSCALP",r.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own",r.origin,calculated,now,input,r.membership(),r.train,r.test,r.anchor,r.low,r.median,r.high))return false;
             d.setTransactionSuccessful();return true;
         }finally{d.endTransaction();}
     }

@@ -12,6 +12,7 @@ import com.enaclee.enaverse.data.EventReplay;
 import com.enaclee.enaverse.data.DatasetArchive;
 import com.enaclee.enaverse.data.ProspectiveJournal;
 import com.enaclee.enaverse.data.ModelAttemptJournal;
+import com.enaclee.enaverse.data.ActualModelCohort;
 import com.enaclee.enaverse.data.AppUpdater;
 import androidx.core.content.FileProvider;
 import android.os.*;
@@ -32,7 +33,7 @@ import static com.enaclee.enaverse.core.Market.*;
 
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714,EXPORT_CAPTURE=715,EXPORT_PROSPECTIVE=716;
+    private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714,EXPORT_CAPTURE=715,EXPORT_PROSPECTIVE=716,EXPORT_ACTUAL_COHORT=717;
     private String pendingCaptureName;
     private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus,regimeText;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
@@ -159,6 +160,7 @@ public final class MainActivity extends Activity {
         Button freeze=btn("Зафиксировать датасет");freeze.setOnClickListener(v->chooseDataset());datasets.addView(freeze);
         Button prospective=btn("Будущая проверка · 24 часа");prospective.setOnClickListener(v->prospectiveDialog());datasets.addView(prospective);
         Button prospectiveResult=btn("Зафиксировать итог / экспорт");prospectiveResult.setOnClickListener(v->prospectiveResult());datasets.addView(prospectiveResult);
+        Button actual=btn("Forecast / CScalp · будущая проверка");actual.setOnClickListener(v->actualCohortDialog());datasets.addView(actual);
         Button journalAudit=btn("Проверить Forecast / CScalp · 7 суток");journalAudit.setOnClickListener(v->journalAudit());datasets.addView(journalAudit);
         Button attempts=btn("Происхождение прогнозов · 7 суток");attempts.setOnClickListener(v->attemptReport());datasets.addView(attempts);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
@@ -226,6 +228,28 @@ public final class MainActivity extends Activity {
                 d.show();
             }});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+    }
+    private void actualCohortDialog(){
+        new AlertDialog.Builder(this).setTitle("Будущая проверка моделей").setMessage("Одна локальная когорта выбранного рынка: 24 часа, 288 окон, горизонты 1–5 минут. CScalp должен оставаться выбран. Не обновляй сборку до окончания. Никаких сделок. Останови анализ для регистрации или итоговой оценки.")
+            .setItems(new String[]{"Зарегистрировать","Статус","Зафиксировать итог / экспорт"},(d,i)->actualCohortAction(i)).setNegativeButton("Отмена",null).show();
+    }
+    private void actualCohortAction(int action){
+        final Context app=getApplicationContext();final String id=selected;final String[] report={null};
+        boolean ok=AnalysisService.maintain(service,()->{try(ActualModelCohort j=new ActualModelCohort(app,ActualModelCohort.NAME);Store store=new Store(app)){
+            if(action==0)j.register(id);report[0]=action==2?j.seal(store):j.status();
+        }},error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Будущая проверка моделей").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+            if(error==null&&action==2)d.setPositiveButton("Экспорт",(x,w)->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ENAVERSE-actual-cohort.env");try{startActivityForResult(i,EXPORT_ACTUAL_COHORT);}catch(ActivityNotFoundException ex){set(maintenanceStatus,"Выбор файла недоступен");}});d.show();}});
+        if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+    }
+    private void exportActualCohort(Uri uri,int attempt){
+        if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->exportActualCohort(uri,attempt+1),150);return;}
+        if(isDestroyed())return;final Context app=getApplicationContext();
+        boolean ok=AnalysisService.maintain(service,()->{
+            byte[] expected;try(ActualModelCohort j=new ActualModelCohort(app,ActualModelCohort.NAME)){expected=j.exportEvidence();}
+            try(OutputStream out=app.getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Файл недоступен");out.write(expected);out.flush();}
+            try(InputStream raw=app.getContentResolver().openInputStream(uri)){if(raw==null)throw new IOException("Проверка копии недоступна");try(InputStream in=new BufferedInputStream(raw)){for(byte b:expected)if(in.read()!=(b&255))throw new IOException("Копия отличается");if(in.read()!=-1)throw new IOException("Лишние данные");}}
+        },error->{if(!isDestroyed())set(maintenanceStatus,error==null?"Экспорт доказательств проверен":"Ошибка экспорта: "+error);});
+        if(!ok)set(maintenanceStatus,"Останови анализ и повтори экспорт.");
     }
     private void prospectiveDialog(){
         final String id=selected;final Context app=getApplicationContext();
@@ -406,7 +430,7 @@ public final class MainActivity extends Activity {
         if(restore)new AlertDialog.Builder(this).setTitle(evidence?"Восстановление архива гипотез":"Восстановление истории").setMessage("Только в пустую соответствующую базу. Существующие записи не перезаписываются. После восстановления можно запустить анализ.").setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->open.run()).show();else open.run();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
+        super.onActivityResult(request,result,data);if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
         Uri uri=data.getData();boolean restore=request==IMPORT_BACKUP||request==IMPORT_EVIDENCE,evidence=request==EXPORT_EVIDENCE||request==IMPORT_EVIDENCE;
         // The document picker may pause binding. Schedule once after the service connection resumes.
         ui.post(()->performBackup(uri,restore,evidence,0));

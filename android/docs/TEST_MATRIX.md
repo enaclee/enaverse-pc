@@ -98,3 +98,7 @@ L06.3a: JournalValidationTest disposition and analytic loss fixtures; required J
 L06.3b1: ModelInputIdentityTest value/order/time/output changes; required ModelAttemptDeviceTest immutable first status and persisted transitions. CI pending. Actual caller/fault injection, training membership and scheduled coverage tests remain.
 
 L06.3b2: TrainingMembershipTest exact digest and forbidden overlap/test neighbor; existing required ModelAttemptDeviceTest extends persisted payload check. Migration and actual engine caller tests still required. CI pending.
+
+L06.3b3 required AtomicProvenanceDeviceTest: missing evidence rolls back both model families; legacy remains unknown; v6->7 migration and v7 evidence backup roundtrip. Legacy schema fixtures updated. CI pending.
+
+L06.5 required ActualCohortDeviceTest: future plan cannot be replaced or sealed; synthetic past fixture covers all 288 slots, exact proof and one outcome, immutable seal/reopen. No claim of live model skill or actual successful runtime confirmation until observed.

@@ -8,3 +8,7 @@
 None has sealed independent evidence/calibration across all horizons. Do not promote or report validated. Future registry stores immutable artifact hashes, datasets, all trials, model version, gates and rollback.
 
 L06 checkpoints: run 83 actual journal audit, run 85 input/output digest and observed states. Forecast/CScalp remain PROSPECTIVE_RESEARCH_PENDING, no verified model skill. L06.3b2 records actual split/fit/scored/neighbor origins when split reached; sidecar v2 candidate, not full numeric feature lineage or frozen artifact.
+
+L06.3b3 candidate: Engine publication requires atomic input/output/membership identity in market v7. Legacy model status unchanged; no full feature availability or validated skill.
+
+Actual-model-cohort-v1 candidate: Forecast legacy and dynamically selected CScalp own/peer; 288 fixed slots, 1–5m, paired persistence, no promotion. Missing selection explicitly not equivalent to independent own/peer evaluation.

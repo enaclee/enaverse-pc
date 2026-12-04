@@ -17,7 +17,8 @@ public final class BybitFeed implements AutoCloseable {
     private final Engine core;private final EventRecorder recorder;
     private final Context archiveContext;private final String archiveMarket;private final SharedPreferences checkpoints;
     private volatile String archiveStatus="Расширенная история не запрошена";
-    public String archiveReport(){return archiveStatus;}private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
+    private volatile String autoArchiveStatus="Автоархив M1: ожидает REST";
+    public String archiveReport(){return archiveStatus+"\n"+autoArchiveStatus;}private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(),rest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Channel> channels=new HashMap<>();private volatile boolean closed=false;
     private final IngressQueue ingress=new IngressQueue(512,4*1024*1024,256*1024);
@@ -204,7 +205,7 @@ public final class BybitFeed implements AutoCloseable {
             catch(InterruptedException e){Thread.currentThread().interrupt();return;}
             catch(Exception e){core.rest(m.id,e.getClass().getSimpleName()+": "+e.getMessage());}
         }
-        try{repairInteriorGaps();extendResearch();extendArchive();}catch(HttpError ex){core.discovery("История CScalp: "+ex.getMessage());if(archiveMarket!=null)archiveStatus="История: "+ex.getMessage()+" · курсор сохранён, повтор через REST цикл";}catch(InterruptedException ex){Thread.currentThread().interrupt();}catch(Exception ex){core.discovery("История CScalp: "+ex.getClass().getSimpleName());if(archiveMarket!=null)archiveStatus="История остановлена до следующего REST цикла: "+ex.getClass().getSimpleName();}
+        try{repairInteriorGaps();extendResearch();extendArchive();extendAllMarketHistory();}catch(HttpError ex){core.discovery("История CScalp: "+ex.getMessage());if(archiveMarket!=null)archiveStatus="История: "+ex.getMessage()+" · курсор сохранён, повтор через REST цикл";}catch(InterruptedException ex){Thread.currentThread().interrupt();}catch(Exception ex){core.discovery("История CScalp: "+ex.getClass().getSimpleName());if(archiveMarket!=null)archiveStatus="История остановлена до следующего REST цикла: "+ex.getClass().getSimpleName();}
     }
     /** At most two exact observed holes per REST cycle, rotating across active instruments.
      * Empty responses never manufacture candles or assert that coverage was restored. */
@@ -238,6 +239,63 @@ public final class BybitFeed implements AutoCloseable {
             for(int i=0;i<list.length();i++){JSONArray a=list.getJSONArray(i);long t=Long.parseLong(a.getString(0));if(t<floor||t>=oldest)continue;bars.add(new Bar(t,Double.parseDouble(a.getString(1)),Double.parseDouble(a.getString(2)),Double.parseDouble(a.getString(3)),Double.parseDouble(a.getString(4)),Double.parseDouble(a.getString(5))));}
             core.archiveResearch(m.id,bars,received,published);Thread.sleep(250);
         }
+    }
+    /** Initial fixed 14-day M1 archive for each active market. Four bounded pages per cycle,
+     * one per market per cycle, persisted round-robin key and independent checkpoints. */
+    private static final String AUTO_PREFIX="auto14:",AUTO_AFTER="auto14-last-attempt";
+    private HistoryProgress readAutoProgress(String id)throws JSONException{
+        String raw=checkpoints.getString(AUTO_PREFIX+id,null);if(raw==null)return null;
+        JSONObject j=new JSONObject(raw);return new HistoryProgress(new HistoryPlan(j.getLong("floor"),j.getLong("end"),j.getLong("cursor")),j.getInt("stored"),j.getInt("requests"),j.getInt("cached"),j.getInt("empty"));
+    }
+    private void saveAutoProgress(String id,HistoryProgress p)throws IOException,JSONException{
+        String raw=new JSONObject().put("floor",p.plan.floor).put("end",p.plan.end).put("cursor",p.plan.cursor).put("stored",p.storedSlots).put("requests",p.requests).put("cached",p.cachedPages).put("empty",p.emptyResponses).toString();
+        if(!checkpoints.edit().putString(AUTO_PREFIX+id,raw).commit())throw new IOException("Auto archive checkpoint unavailable");
+    }
+    private boolean autoStorageAvailable(){
+        java.io.File db=archiveContext.getDatabasePath("enacore7.db");
+        return archiveContext.getFilesDir().getUsableSpace()>=512L*1024*1024
+            &&db.length()+new java.io.File(db.getPath()+"-wal").length()<256L*1024*1024;
+    }
+    private void extendAllMarketHistory()throws Exception{
+        if(checkpoints==null||archiveContext==null||closed)return;
+        List<String> active=new ArrayList<>();Map<String,Market> byId=new HashMap<>();
+        for(Market m:core.markets()){active.add(m.id);byId.put(m.id,m);}
+        int attempted=0,advanced=0,done=0;boolean limited=false;
+        for(String id:HistoryProgress.rotate(active,checkpoints.getString(AUTO_AFTER,""))){
+            if(closed||Thread.currentThread().isInterrupted())throw new InterruptedException();
+            Market m=byId.get(id);HistoryProgress p;
+            try{p=readAutoProgress(id);}catch(Exception e){core.historyProgress(id,null,"CHECKPOINT_INVALID");continue;}
+            if(p!=null)core.historyProgress(id,p,p.plan.done()?"RANGE_INSPECTED":"RESUMABLE");
+            if(p!=null&&p.plan.done()){done++;continue;}
+            long now=System.currentTimeMillis();InstrumentRegistry.View meta=core.instrument(id);
+            if(meta==null||meta.spec==null||meta.fetch!=InstrumentRegistry.Fetch.FOUND||!meta.spec.fresh(now,SystemClock.elapsedRealtime())||!meta.spec.trading(now)){
+                core.historyProgress(id,p,"METADATA_NOT_CONFIRMED");continue;
+            }
+            if(p==null){p=HistoryProgress.start(now,meta.spec.launch,meta.spec.delivery);if(p==null){core.historyProgress(id,null,"NO_COMPLETE_MINUTE");continue;}saveAutoProgress(id,p);core.historyProgress(id,p,"RESUMABLE");}
+            if(!p.compatible(now,meta.spec.launch,meta.spec.delivery)){core.historyProgress(id,p,"CHECKPOINT_RANGE_CHANGED");continue;}
+            if(attempted>=HistoryProgress.BUDGET)continue;
+            if(!autoStorageAvailable()){core.historyProgress(id,p,"STORAGE_LIMIT");limited=true;continue;}
+            // Rotate even on malformed/empty responses; never advance the page cursor on failure.
+            if(!checkpoints.edit().putString(AUTO_AFTER,id).commit())throw new IOException("Auto archive rotation unavailable");
+            attempted++;
+            try{
+                HistoryPlan page=p.plan;long start=page.pageStart(),end=page.cursor;
+                int size=(int)((end-start)/MIN),before=core.historySlotCount(id,start,end);
+                HistoryProgress next;
+                if(before==size)next=p.advance(before,true,0);
+                else{
+                    Map<String,String> params=new HashMap<>();params.put("category",m.category);params.put("symbol",m.symbol);params.put("interval","1");params.put("limit","1000");params.put("start",Long.toString(start));params.put("end",Long.toString(page.pageEndInclusive()));
+                    HistoryPage data=HistoryPage.parse(m.category,m.symbol,page,get("/v5/market/kline",params),System.currentTimeMillis());
+                    if(closed||!core.archiveHistoryPage(id,data.bars,data.received,data.published))return;
+                    int stored=core.historySlotCount(id,start,end);next=p.advance(stored,false,data.bars.size());
+                }
+                saveAutoProgress(id,next);core.historyProgress(id,next,next.plan.done()?"RANGE_INSPECTED":"RESUMABLE");advanced++;if(next.plan.done())done++;
+            }catch(HttpError e){core.historyProgress(id,p,"HTTP_"+e.code);if(e.code==403||e.code==429){autoArchiveStatus="Автоархив M1: HTTP "+e.code+" · пауза REST 15 мин";throw e;}}
+            catch(InterruptedException e){throw e;}
+            catch(Exception e){core.historyProgress(id,p,"RETRY_"+e.getClass().getSimpleName());}
+            Thread.sleep(250);
+        }
+        autoArchiveStatus="Автоархив M1 · диапазон до 14 дней на рынок · просмотрено "+done+"/"+active.size()+" рынков · страниц за цикл "+advanced+"/"+attempted+(limited?" · ограничение свободного места/БД":"")+" · не равнозначно полноте истории";
     }
     /** Opt-in one-market 90-day archive. At most six fixed calendar windows per REST cycle.
      * Successful empty windows are attempted, not complete. Checkpoint is not market data. */

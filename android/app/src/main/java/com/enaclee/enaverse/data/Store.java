@@ -194,6 +194,11 @@ public final class Store extends SQLiteOpenHelper {
         if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}"))return false;
         try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bars WHERE m=? LIMIT 1",new String[]{id})){return c.moveToFirst();}
     }
+    /** Exact canonical slot count for one bounded history page. No assumption of completeness. */
+    public synchronized int historySlotCount(String id,long start,long end){
+        if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}")||start<=0||end<=start||start%Market.MIN!=0||end%Market.MIN!=0||end-start>HistoryPlan.PAGE_MINUTES*Market.MIN)throw new IllegalArgumentException("Invalid history page range");
+        return (int)android.database.DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM bars WHERE m=? AND t>=? AND t<?",new String[]{id,Long.toString(start),Long.toString(end)});
+    }
     /** Calendar slot coverage, never proof that every slot should trade. */
     public synchronized String historyCoverage(String id,long start,long end){
         if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}")||start<=0||end<=start||start%Market.MIN!=0||end%Market.MIN!=0||end-start>HistoryPlan.DAYS*1440L*Market.MIN)throw new IllegalArgumentException("Invalid coverage range");

@@ -302,3 +302,7 @@ See field-audit-2026-12-05/R01_EVIDENCE.md. Candidate adds bounded native rollin
 
 
 R01 first package CI 47449829824: build successful, device jobs skipped by old candidate branch filter. Fixed both emulator conditions only for two R01 candidate refs; release gate unchanged. Rolling DB candidate uses archive_attempt_at (not claimed available_at). No model uses this store.
+
+
+## Field cycle R01 — automatic initial all-market history
+See field-audit-2026-12-05/R01_HISTORY.md. Frozen 14-day plans for all active markets, four bounded pages per REST cycle with persistent rotation and post-write checkpoints, actual-slot counters, storage guard. Existing selected 90-day archive retained. 18087f73 baseline build green, device tests in progress at preparation; new exact-head CI required. No stable merge/release, no schema/model change. Physical flow coverage and resource acceptance remain open.

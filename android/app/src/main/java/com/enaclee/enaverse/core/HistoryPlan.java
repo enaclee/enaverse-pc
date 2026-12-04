@@ -9,10 +9,16 @@ public final class HistoryPlan {
         this.floor=floor;this.end=end;this.cursor=cursor;
     }
     public static HistoryPlan start(long now,long launch,long delivery){
-        if(now<=0||launch<0||delivery<0)throw new IllegalArgumentException("Invalid history times");
+        HistoryPlan plan=startDays(now,launch,delivery,DAYS);
+        if(plan==null)throw new IllegalArgumentException("No complete history interval");
+        return plan;
+    }
+    /** A bounded frozen calendar range; null when no full closed minute is eligible. */
+    public static HistoryPlan startDays(long now,long launch,long delivery,int days){
+        if(now<=0||launch<0||delivery<0||days<1||days>DAYS)throw new IllegalArgumentException("Invalid history times");
         long end=(delivery>0?Math.min(now,delivery):now)/Market.MIN*Market.MIN;
-        long floor=Math.max(end-DAYS*1440L*Market.MIN,launch==0?0:((launch-1)/Market.MIN+1)*Market.MIN);
-        return new HistoryPlan(floor,end,end);
+        long floor=Math.max(Math.max(Market.MIN,end-days*1440L*Market.MIN),launch==0?0:((launch-1)/Market.MIN+1)*Market.MIN);
+        return floor>=end?null:new HistoryPlan(floor,end,end);
     }
     public boolean done(){return cursor==floor;}
     public long pageStart(){return Math.max(floor,cursor-PAGE_MINUTES*Market.MIN);}

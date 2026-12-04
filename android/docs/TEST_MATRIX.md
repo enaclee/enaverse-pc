@@ -112,3 +112,5 @@ Required MultiMarketDeviceTest: fixed catalog roundtrip, late peer and future ca
 L06 hardening: HistoricalSampleGateTest rejects late historical peer, late training label and future sample; existing walk-forward/multi-market instrumentation still required. CI pending.
 
 ValidationStatisticsTest covers neutral boundary, missing class, temporal grouping of simultaneous observations, insufficient intervals and deterministic block resampling. Candidate CI pending.
+
+Required FrozenHoldoutDeviceTest: future TEST price mutation leaves fixed coefficients identical, altered frozen model rejected, full denominator, sealed reopen, overlapping TEST across horizons refused. Synthetic only, CI pending.

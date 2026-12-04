@@ -351,9 +351,19 @@ public final class MainActivity extends Activity {
     }
     private void chooseDatasetStudy(String name){
         new AlertDialog.Builder(this).setTitle("Исследования датасета")
-            .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION","Walk-forward · независимая проверка"},(d,i)->{
-                if(i==0)studyRegimes(name);else if(i==1)validateDataset(name);else walkForward(name);
+            .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION","Walk-forward · независимая проверка","Однократный исторический TEST","Реестр использованных TEST"},(d,i)->{
+                if(i==0)studyRegimes(name);else if(i==1)validateDataset(name);else if(i==2)walkForward(name);else if(i==3)holdout(name,false);else holdout(name,true);
             }).setNegativeButton("Отмена",null).show();
+    }
+    private void holdout(String name,boolean history){
+        Runnable run=()->{
+            final Context app=getApplicationContext();final File dir=datasetDirectory();final String[] report={null};
+            boolean ok=AnalysisService.maintain(service,()->{try(com.enaclee.enaverse.data.HoldoutRegistry registry=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){report[0]=history?registry.history():registry.run(DatasetArchive.open(dir,name));}},
+                error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Исторический TEST").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+                    if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Holdout",report[0])));d.show();}});
+            if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+        };
+        if(history)run.run();else new AlertDialog.Builder(this).setTitle("Использовать TEST один раз?").setMessage("Это не слепой OOS: архив ранее доступен через Replay. Фиксируется один кандидат до оценки. Пересекающиеся TEST этого рынка, включая другие горизонты, блокируются. При сбое после регистрации повторный расчёт запрещён. Никаких сделок.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",(x,w)->run.run()).show();
     }
     private void walkForward(String name){
         final File dir=datasetDirectory(),reports=new File(getFilesDir(),"walk-forward");final String[] report={null};

@@ -35,6 +35,9 @@ public final class Engine implements AutoCloseable {
     private final ModelAttemptJournal modelAttempts;
     private final ActualModelCohort actualCohort;private final ActualCohortPlan actualPlan;
     private final HypothesisScheduler hypothesisScheduler;
+    private final com.enaclee.enaverse.data.ModelLifecycle lifecycle;
+    private final com.enaclee.enaverse.data.ModelLifecycle.Plan lifecyclePlan;
+    private volatile String lifecycleStatus="L10 · ожидание";
     private final Map<String,Long> attemptMinutes=new HashMap<>();private final Map<String,Set<String>> attemptStates=new HashMap<>();
     private volatile String attemptStatus="Model input audit: ожидание",cohortStatus="Actual cohort: ожидание";
     private final ProspectiveJournal prospectiveJournal;private final ProspectivePlan prospectivePlan;private long prospectiveAttempt=-1;
@@ -59,10 +62,17 @@ public final class Engine implements AutoCloseable {
         modelAttempts=new ModelAttemptJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ModelAttemptJournal.NAME:marketDb+".attempts");
         actualCohort=new ActualModelCohort(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ActualModelCohort.NAME:marketDb+".actual-cohort");actualPlan=actualCohort.plan();
         hypothesisScheduler="enacore7.db".equals(marketDb)?new HypothesisScheduler(c,marketDb,com.enaclee.enaverse.data.HypothesisJournal.NAME):null;
+        lifecycle="enacore7.db".equals(marketDb)?new com.enaclee.enaverse.data.ModelLifecycle(c.getApplicationContext()):null;
+        lifecyclePlan=lifecycle==null?null:lifecycle.plan();
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
-            ()->{try{computeProspective();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Prospective: "+ex.getMessage();}changed();}try{computeRegime();}catch(Exception ex){synchronized(this){if(!closed)regimeStatus="Режим: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}changed();}try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}computeHypothesisRetest();},
+            ()->{try{computeProspective();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Prospective: "+ex.getMessage();}changed();}try{computeRegime();}catch(Exception ex){synchronized(this){if(!closed)regimeStatus="Режим: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}changed();}try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}computeLifecycleShadow();computeHypothesisRetest();},
             ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}},deviceBudget::sample);
+    }
+    private void computeLifecycleShadow(){
+        if(closed||lifecycle==null||lifecyclePlan==null||Thread.currentThread().isInterrupted())return;
+        try{lifecycle.observe(store,lifecyclePlan);lifecycleStatus="L10 · shadow "+lifecyclePlan.market+" +"+lifecyclePlan.horizon+"м · "+(com.enaclee.enaverse.BuildConfig.SOURCE_SHA.equals(lifecyclePlan.build)?"фиксированная версия":"смена сборки, запись заблокирована");}
+        catch(Exception e){lifecycleStatus="L10 · "+e.getClass().getSimpleName()+": "+e.getMessage();}
     }
     private void computeHypothesisRetest(){
         if(hypothesisScheduler==null||closed||Thread.currentThread().isInterrupted())return;
@@ -71,6 +81,7 @@ public final class Engine implements AutoCloseable {
         long now=System.currentTimeMillis();String build=com.enaclee.enaverse.BuildConfig.SOURCE_SHA;
         // A registered prospective cohort has scheduling priority, even before its first slot.
         if(prospectivePlan!=null&&build.equals(prospectivePlan.build)&&now<prospectivePlan.end||actualPlan!=null&&build.equals(actualPlan.build)&&now<actualPlan.end)return;
+        if(lifecyclePlan!=null&&build.equals(lifecyclePlan.build)&&now<lifecyclePlan.end)return;
         hypothesisScheduler.tick(market,deviceBudget.sample(),now);
     }
     private void computeProspective(){
@@ -316,7 +327,7 @@ public final class Engine implements AutoCloseable {
     public synchronized String diagnostics(long now,boolean verboseFeed){
         StringBuilder s=new StringBuilder(BuildIdentity.report()).append("\n").append(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.instrument.view().label(now,SystemClock.elapsedRealtime())).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(latestQuote(f)==null?"—":now-latestQuote(f).event).append(" | bookDepth=").append(freshQuote(f,now)==null?"—":freshQuote(f,now).depth);for(Quote q:new Quote[]{f.top,f.quote})if(q!=null)s.append(" | L").append(q.depth).append(" publish=").append(q.publishedAt).append(" cts=").append(q.matchingAt==0?"—":Long.toString(q.matchingAt)).append(" recv=").append(q.received).append(" seq=").append(q.sequence).append(" u=").append(q.updateId);for(FeedTelemetry.Observation o:f.telemetry.snapshot(SystemClock.elapsedRealtime())){if(verboseFeed)s.append("\n  ").append(o.summary());else s.append(" | ").append(o.compact());}if("linear".equals(f.market.category)){DerivativeState.Snapshot d=f.derivatives.snapshot(now);for(DerivativeState.Field field:DerivativeState.Field.values()){DerivativeState.Observation o=d.get(field);s.append(" | ").append(field.name()).append("=").append(o.quality).append("@").append(o.publishedAt==0?"—":Long.toString(o.publishedAt));}}}
         for(String category:Arrays.asList("spot","linear"))s.append("\nWS ").append(category).append(" · notices=").append(wsNoticeCounts.getOrDefault(category,0L)).append(" · ").append(wsNotices.getOrDefault(category,"—"));
-        return s.append("\n").append(agents.report()).append("\n").append(deviceBudget.report()).append("\n").append(attemptStatus).append("\n").append(cohortStatus).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(ledgerReport).append("\n").append(hypothesisScheduler==null?"L09 · isolated test":hypothesisScheduler.report()).append("\n").append(experienceReport).append("\nВычислительные задачи:").append(supervisor.report()).toString();
+        return s.append("\n").append(agents.report()).append("\n").append(deviceBudget.report()).append("\n").append(attemptStatus).append("\n").append(cohortStatus).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(ledgerReport).append("\n").append(hypothesisScheduler==null?"L09 · isolated test":hypothesisScheduler.report()).append("\n").append(experienceReport).append("\n").append(lifecycleStatus).append("\nВычислительные задачи:").append(supervisor.report()).toString();
     }
     private void computeFlow(){
         final long now=System.currentTimeMillis();final long epoch;Map<String,List<OrderFlow.Sample>> data=new LinkedHashMap<>();
@@ -375,6 +386,7 @@ public final class Engine implements AutoCloseable {
     @Override public void close(){
         synchronized(this){closed=true;listener=()->{};}agents.close();
         if(hypothesisScheduler!=null)hypothesisScheduler.close();
+        if(lifecycle!=null)synchronized(lifecycle){lifecycle.close();}
         synchronized(this){store.close();}
         synchronized(ledger){ledger.close();}
         synchronized(regimeJournal){regimeJournal.close();}

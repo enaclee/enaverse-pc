@@ -168,6 +168,7 @@ public final class MainActivity extends Activity {
         Button flowStudy=btn("L07 · Поток исполнений / ablation");flowStudy.setOnClickListener(v->flowAblationDialog());datasets.addView(flowStudy);
         Button modelCatalog=btn("L07 · Реестр моделей и ограничения");modelCatalog.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Реестр моделей").setMessage(com.enaclee.enaverse.core.ResearchStudyRegistry.report()).setPositiveButton("Закрыть",null).show());datasets.addView(modelCatalog);
         Button hypotheses=btn("L09 · Поиск закономерностей");hypotheses.setOnClickListener(v->hypothesisDialog());datasets.addView(hypotheses);
+        Button lifecycle=btn("L10 · Жизненный цикл моделей");lifecycle.setOnClickListener(v->lifecycleDialog());datasets.addView(lifecycle);
         Button attempts=btn("Происхождение прогнозов · 7 суток");attempts.setOnClickListener(v->attemptReport());datasets.addView(attempts);
         Button integrity=btn("Целостность исследований / лимиты");integrity.setOnClickListener(v->researchIntegrity());datasets.addView(integrity);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
@@ -378,6 +379,35 @@ public final class MainActivity extends Activity {
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         }).setNegativeButton("Закрыть",null).show();
     }
+    private void lifecycleDialog(){
+        new AlertDialog.Builder(this).setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production"},(d,i)->{
+            if(i==0||i==1||i==5)new AlertDialog.Builder(this).setTitle("Горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->runLifecycle(null,i,h+1)).show();else runLifecycle(null,i,1);
+        }).setNegativeButton("Отмена",null).show();
+    }
+    private void runLifecycle(String name,int mode,int h){
+        final Context app=getApplicationContext();final String market=selected;final File datasets=datasetDirectory();final String[] report={null};
+        boolean ok=AnalysisService.maintain(service,()->{try(com.enaclee.enaverse.data.ModelLifecycle life=new com.enaclee.enaverse.data.ModelLifecycle(app)){
+            life.recoverInterrupted();
+            if(mode==4){report[0]=life.history(market);return;}
+            if(mode==5){report[0]=life.promotionStatus(market,h);return;}
+            if(mode==3){report[0]=life.latestForward(market);return;}
+            if(mode==1){report[0]=life.register(market,h);return;}
+            try(Store store=new Store(app)){
+                if(mode==2){report[0]=life.seal(store);return;}
+                DatasetArchive.Verified v;
+                if(name!=null)v=DatasetArchive.open(datasets,name);
+                else{
+                    long end=System.currentTimeMillis()/MIN*MIN,start=end-20160*MIN,train=start+12096*MIN,val=start+16128*MIN;
+                    ResearchDataset ds=store.freezeDataset(market,start,end,train,val,6,h,h,30000);
+                    File f=DatasetArchive.save(datasets,ds);v=DatasetArchive.open(datasets,f.getName());
+                }
+                try(com.enaclee.enaverse.data.HoldoutRegistry held=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){held.requireUnused(v.dataset.market,v.dataset.start,v.dataset.validationEnd);}
+                report[0]=life.train(v);
+            }
+        }},error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("L10 · Модели").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+            if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Lifecycle",report[0])));d.show();}});
+        if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+    }
     private void hypothesisDialog(){
         new AlertDialog.Builder(this).setTitle("L09 · Исследования · "+selected).setItems(new String[]{"Свечи и объёмы · 72ч","Связанный рынок · 72ч","Архив исполнений · 72ч","Исполнить ожидающую повторную проверку","Журнал заданий","Последний проверенный результат"},(d,i)->{
             if(i>=3)runHypothesis(null,i,1);else new AlertDialog.Builder(this).setTitle("Горизонт исследования").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->runHypothesis(null,i,h+1)).show();
@@ -399,8 +429,8 @@ public final class MainActivity extends Activity {
     }
     private void chooseDatasetStudy(String name){
         new AlertDialog.Builder(this).setTitle("Исследования датасета")
-            .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION","Walk-forward · независимая проверка","Однократный исторический TEST","Реестр использованных TEST","L07 · Ridge / библиотека моделей","L07 · Forecast v2 / режимы","L07 · Регрессии / ablation","L07 · Волатильность / диапазон","L08 · Калибровка и неопределённость","L08 · Forecast v2 / интервалы","L08 · Регрессии / интервалы","L09 · Поиск закономерностей","L09 · Повторная проверка"},(d,i)->{
-                if(i==0)studyRegimes(name);else if(i==1)validateDataset(name);else if(i==2)walkForward(name);else if(i==3)holdout(name,false);else if(i==4)holdout(name,true);else if(i==12)runHypothesis(name,0,1);else if(i==13)runHypothesis(name,3,1);else modelLibraryStudy(name,i-5);
+            .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION","Walk-forward · независимая проверка","Однократный исторический TEST","Реестр использованных TEST","L07 · Ridge / библиотека моделей","L07 · Forecast v2 / режимы","L07 · Регрессии / ablation","L07 · Волатильность / диапазон","L08 · Калибровка и неопределённость","L08 · Forecast v2 / интервалы","L08 · Регрессии / интервалы","L09 · Поиск закономерностей","L09 · Повторная проверка","L10 · Фиксированное обучение кандидата"},(d,i)->{
+                if(i==0)studyRegimes(name);else if(i==1)validateDataset(name);else if(i==2)walkForward(name);else if(i==3)holdout(name,false);else if(i==4)holdout(name,true);else if(i==12)runHypothesis(name,0,1);else if(i==13)runHypothesis(name,3,1);else if(i==14)runLifecycle(name,0,1);else modelLibraryStudy(name,i-5);
             }).setNegativeButton("Отмена",null).show();
     }
     private void holdout(String name,boolean history){

@@ -99,9 +99,10 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
     }
     /** Called on research lane; actual clock only. No target access before committing. */
     public synchronized void observe(Store store,Plan p)throws Exception{
-        if(p==null||!BuildConfig.SOURCE_SHA.equals(p.build))return;long now=System.currentTimeMillis(),o=now/MIN*MIN;
+        if(p==null||!BuildConfig.SOURCE_SHA.equals(p.build)||Thread.currentThread().isInterrupted())return;long now=System.currentTimeMillis(),o=now/MIN*MIN;
         if(!p.slot(o)||now-o<5000||now-o>30000)return;SQLiteDatabase d=getWritableDatabase();
         if(scalar(d,"SELECT count(*) FROM observations WHERE cohort=? AND origin=?",p.id,Long.toString(o))>0)return;
+        if(scalar(d,"SELECT count(*) FROM cohorts WHERE id=? AND state=\'COLLECTING\'",p.id)!=1)return;
         RidgeReturnModel.Fitted model=artifact(d,p.candidate);long began=System.nanoTime();Map<Long,ResearchDataset.Row> rows=new TreeMap<>();
         for(int i=1;i<=LifecycleStudy.LOOKBACK;i++){ResearchDataset.Row r=store.prospectiveRow(p.market,o-i*MIN);if(r!=null)rows.put(r.bar.t,r);}
         LifecycleStudy.Frame frame=LifecycleStudy.frame(p.market,p.horizon,o,now,rows);ModelAdapter.Prediction pred=frame==null?ModelAdapter.Prediction.abstain("INPUT_UNAVAILABLE"):model.predict(frame.snapshot);
@@ -111,7 +112,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         JSONObject a=new JSONObject().put("cohort",p.id).put("origin",o).put("decision",now).put("completed",completed).put("artifact_sha",model.sha256()).put("state",pred.state).put("elapsed_ms",Math.max(0,(System.nanoTime()-began)/1000000));
         if(frame!=null)a.put("input_sha",frame.hash).put("latest",frame.latest).put("anchor",frame.anchor).put("features",LifecycleStudy.vector(new double[]{frame.snapshot.feature(0),frame.snapshot.feature(1),frame.snapshot.feature(2)}));
         if(pred.issued())a.put("prediction",LifecycleStudy.vector(new double[]{pred.low,pred.median,pred.high})).put("train_median",model.baseline().median);
-        String payload=a.toString();ContentValues v=new ContentValues();v.put("cohort",p.id);v.put("origin",o);v.put("payload",payload);v.put("sha",hash(payload));d.insertOrThrow("observations",null,v);
+        String payload=a.toString();if(payload.length()>16384)throw new IOException("Observation quota");budget(d,32768);ContentValues v=new ContentValues();v.put("cohort",p.id);v.put("origin",o);v.put("payload",payload);v.put("sha",hash(payload));d.insertOrThrow("observations",null,v);
         long confirmed=System.currentTimeMillis();if(confirmed<completed||confirmed-o>30000)return;
         ContentValues proof=new ContentValues();proof.put("cohort",p.id);proof.put("origin",o);proof.put("confirmed",confirmed);d.insertOrThrow("confirmations",null,proof);
     }
@@ -132,13 +133,13 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
                 slot.put("observation",a).put("confirmed",confirmed);
                 if(!p.id.equals(a.getString("cohort"))||a.getLong("origin")!=o||!model.sha256().equals(a.getString("artifact_sha")))throw new IOException("Observation binding");
                 long decision=a.getLong("decision"),completed=a.getLong("completed");
-                if(decision<o||completed<decision||confirmed<completed||confirmed>o+30000)slot.put("state","UNCONFIRMED");
+                if(decision<o+5000||completed<decision||confirmed<completed||confirmed>o+30000)slot.put("state","UNCONFIRMED");
                 else if(!"ISSUED".equals(a.getString("state")))slot.put("state",a.getString("state"));
                 else{
                     Map<Long,ResearchDataset.Row> rows=new TreeMap<>();for(int i=1;i<=6;i++){ResearchDataset.Row r=store.prospectiveRow(p.market,o-i*MIN);if(r!=null)rows.put(r.bar.t,r);}
                     LifecycleStudy.Frame frame=LifecycleStudy.frame(p.market,p.horizon,o,decision,rows);
                     q=vec(a.getJSONArray("prediction"));
-                    if(frame==null||!frame.hash.equals(a.getString("input_sha"))||Double.compare(frame.anchor,a.getDouble("anchor"))!=0)slot.put("state","INPUT_UNVERIFIED");
+                    if(frame==null||!frame.hash.equals(a.getString("input_sha"))||frame.latest!=a.getLong("latest")||Double.compare(frame.anchor,a.getDouble("anchor"))!=0)slot.put("state","INPUT_UNVERIFIED");
                     else{
                         f=new double[]{frame.snapshot.feature(0),frame.snapshot.feature(1),frame.snapshot.feature(2)};
                         ModelAdapter.Prediction pred=model.predict(frame.snapshot);if(!pred.issued()||!Arrays.equals(q,new double[]{pred.low,pred.median,pred.high})||!Arrays.equals(f,vec(a.getJSONArray("features"))))throw new IOException("Prediction mismatch");
@@ -164,7 +165,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         try{String sha=save(d,p.id,"FORWARD",report);ContentValues v=new ContentValues();v.put("state","SEALED");v.put("seal_sha",sha);if(d.update("cohorts",v,"id=? AND state='COLLECTING'",new String[]{p.id})!=1)throw new IOException("Seal race");
             ContentValues a=new ContentValues();a.put("state",report.getString("state"));if(d.update("candidates",a,"id=? AND state='SHADOW_PENDING'",new String[]{p.candidate})!=1)throw new IOException("Candidate race");event(d,p.candidate,"FORWARD_SEALED",sha,System.currentTimeMillis());d.setTransactionSuccessful();
         }finally{d.endTransaction();}
-        return forwardReport(report);
+        return latestForward(p.market);
     }
     private String forwardReport(JSONObject r)throws JSONException{return r.getString("state")+"\n"+r.getString("market")+" +"+r.getInt("horizon")+"м\nОценено "+r.getInt("scored")+"/"+r.getInt("scheduled")+"\nMAE "+r.get("mae")+" / baseline "+r.get("zero_mae")+"\nПокрытие "+r.get("coverage")+"\nDrift "+r.getJSONObject("drift").getString("state")+"\n"+r.getString("limits");}
     public synchronized String latestForward(String market)throws Exception{

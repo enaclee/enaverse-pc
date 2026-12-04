@@ -176,7 +176,7 @@ jobs:
         if: steps.signing.outputs.signed != 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ENAVERSE-7.0.0-alpha07-native-TEST
+          name: ENAVERSE-7.0.0-alpha08-native-TEST
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

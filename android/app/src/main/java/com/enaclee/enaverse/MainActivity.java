@@ -87,6 +87,7 @@ public final class MainActivity extends Activity {
                 if(new File(chatDb.getPath()+suffix).exists())throw new IOException("Legacy chat database remains");
             File cache=app.getCacheDir();
             File[] oldExports=cache.listFiles((dir,name)->name.matches("memory-[A-Za-z0-9_-]{1,80}\\.enm"));
+            if(cache.isDirectory()&&oldExports==null)throw new IOException("Could not inspect legacy chat cache");
             if(oldExports!=null)for(File f:oldExports)if(f.exists()&&!f.delete())throw new IOException("Legacy chat export remains");
             if(!marker.edit().putBoolean("retired_chat_login_v1",true).commit())
                 throw new IOException("Could not persist legacy cleanup marker");

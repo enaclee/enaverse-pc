@@ -107,11 +107,11 @@ public class StoreDeviceTest{
                 SQLiteDatabase db=source.getWritableDatabase();db.execSQL("DROP TABLE scalp_points");db.setVersion(3);
             }
             try(Store source=new Store(c,a);Store target=new Store(c,b)){
-                assertEquals(6,source.getReadableDatabase().getVersion());assertEquals(1,source.load(id).size());
+                assertEquals(7,source.getReadableDatabase().getVersion());assertEquals(1,source.load(id).size());
                 java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
                 assertEquals(1,com.enaclee.enaverse.data.ResearchBackup.exportTo(source.getWritableDatabase(),out));
                 String[] lines=out.toString("UTF-8").split("\n");
-                String body=lines[0].replace("\"schema\":6","\"schema\":3")+"\n"+lines[1]+"\n";
+                String body=lines[0].replace("\"schema\":7","\"schema\":3")+"\n"+lines[1]+"\n";
                 byte[] bytes=body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
                 StringBuilder hex=new StringBuilder();for(byte v:hash)hex.append(String.format(Locale.US,"%02x",v&255));
@@ -221,13 +221,13 @@ public class StoreDeviceTest{
                 SQLiteDatabase db=s.getWritableDatabase();db.execSQL("DROP TABLE forecast_outcomes");db.execSQL("DROP TABLE scalp_outcomes");db.setVersion(5);
             }
             try(Store s=new Store(c,a);Store target=new Store(c,b)){
-                assertEquals(6,s.getReadableDatabase().getVersion());assertEquals(101,s.assistantRows(id,"forecast_points",0,0,10).getJSONArray("rows").getJSONArray(0).getDouble(6),0);
+                assertEquals(7,s.getReadableDatabase().getVersion());assertEquals(101,s.assistantRows(id,"forecast_points",0,0,10).getJSONArray("rows").getJSONArray(0).getDouble(6),0);
                 assertEquals(0,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
                 assertTrue(s.score(id).contains("известно 0 / неизвестно 1"));
                 s.writeObserved(id,Collections.singletonList(bar(origin,101)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
                 assertEquals(0,s.assistantRows(id,"forecast_outcomes",0,0,10).getJSONArray("rows").length());
                 java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();long rows=com.enaclee.enaverse.data.ResearchBackup.exportTo(s.getWritableDatabase(),out);
-                String[] lines=out.toString("UTF-8").split("\n");StringBuilder body=new StringBuilder(lines[0].replace("\"schema\":6","\"schema\":5")).append("\n");for(int i=1;i<lines.length-1;i++)body.append(lines[i]).append("\n");
+                String[] lines=out.toString("UTF-8").split("\n");StringBuilder body=new StringBuilder(lines[0].replace("\"schema\":7","\"schema\":5")).append("\n");for(int i=1;i<lines.length-1;i++)body.append(lines[i]).append("\n");
                 byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 String legacy=body.toString()+new org.json.JSONObject().put("rows",rows).put("sha256",com.enaclee.enaverse.data.ResearchBackup.hex(hash)).toString()+"\n";
                 assertEquals(rows,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(legacy.getBytes(java.nio.charset.StandardCharsets.UTF_8))));

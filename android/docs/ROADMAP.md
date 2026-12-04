@@ -8,8 +8,8 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 | L03 | Capture / replay | DEVICE_VERIFIED — run 75; real live/physical parity pending |
 | L04 | Shared features | DEVICE_VERIFIED — run 78; physical/live parity pending |
 | L05 | Regime detection | DEVICE_VERIFIED — run 78; real-data predictive evidence pending |
-| L06 | Independent validation | IN_PROGRESS — L06.1–3b2 verified runs 79–88; development walk-forward v1 verified run 91; integrated v7 + walk-forward v2 + actual cohort candidate; real evidence gates open |
-| L07 | Model library | NOT_STARTED |
+| L06 | Independent validation | ENGINEERING_CHECKPOINT — runs 79–105 verified; report consistency and capacity candidate; scientific acceptance OPEN; L07 research-only allowed, promotion blocked |
+| L07 | Model library | RESEARCH_ONLY_ALLOWED — no dependency on unverified live promotion |
 | L08 | Calibration | NOT_STARTED |
 | L09 | Hypotheses | NOT_STARTED |
 | L10 | Adaptive lifecycle | NOT_STARTED |

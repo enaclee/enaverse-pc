@@ -303,6 +303,24 @@ public final class Store extends SQLiteOpenHelper {
             d.setTransactionSuccessful();return true;
         }finally{d.endTransaction();}
     }
+    /** Calendar-rate estimate from the last 24 hours, not a reservation or guarantee.
+     * Count distinct newly stored memberships by first publication time. All markets share these limits. */
+    public synchronized String cohortCapacity(long now){
+        SQLiteDatabase d=getReadableDatabase();d.beginTransactionNonExclusive();
+        try{
+            long records,bytes,recentRecords,recentBytes,oldest;
+            try(Cursor c=d.rawQuery("SELECT count(*),coalesce(min(created),0) FROM prediction_provenance",null)){c.moveToFirst();records=c.getLong(0);oldest=c.getLong(1);}
+            try(Cursor c=d.rawQuery("SELECT coalesce(sum(bytes),0) FROM prediction_membership",null)){c.moveToFirst();bytes=c.getLong(0);}
+            long since=now-1440L*Market.MIN;
+            try(Cursor c=d.rawQuery("SELECT count(*) FROM prediction_provenance WHERE created>=? AND created<=?",new String[]{Long.toString(since),Long.toString(now)})){c.moveToFirst();recentRecords=c.getLong(0);}
+            try(Cursor c=d.rawQuery("SELECT coalesce(sum(b.bytes),0) FROM prediction_membership b JOIN (SELECT training_sha,min(created) AS first_created FROM prediction_provenance GROUP BY training_sha) p ON p.training_sha=b.sha WHERE p.first_created>=? AND p.first_created<=?",new String[]{Long.toString(since),Long.toString(now)})){c.moveToFirst();recentBytes=c.getLong(0);}
+            long remainingRecords=Math.max(0,PredictionProvenance.RECORD_LIMIT-records),remainingBytes=Math.max(0,PredictionProvenance.PAYLOAD_LIMIT-bytes);
+            boolean full=remainingRecords==0||remainingBytes==0,observed=oldest>0&&oldest<=since&&recentRecords>0;
+            String state=full?"QUOTA_REACHED":!observed?"INSUFFICIENT_CAPACITY_HISTORY":recentRecords*14>remainingRecords||recentBytes*14>remainingBytes?"QUOTA_RISK_14D":"NO_RISK_AT_OBSERVED_RATE";
+            String report="14-дневная когорта · "+state+"\nОбщий остаток записей: "+remainingRecords+"; составов выборок: "+remainingBytes+" байт.\nЗа последние 24ч: "+recentRecords+" записей, "+recentBytes+" новых байт.\n"+(observed?"При неизменном темпе за 14 суток: "+recentRecords*14+" записей, "+recentBytes*14+" байт.":"Недостаточно календарной истории для оценки темпа.")+"\nЭто оценка общего бюджета всех рынков, не гарантия и не физический размер БД. Отсутствие риска при наблюдаемом темпе не исключает заполнение. История не удаляется.";
+            d.setTransactionSuccessful();return report;
+        }finally{d.endTransaction();}
+    }
     /** Stopped-analysis integrity and capacity report. Does not prune or rewrite records. */
     public synchronized String researchIntegrity()throws java.io.IOException{
         SQLiteDatabase d=getReadableDatabase();d.beginTransactionNonExclusive();

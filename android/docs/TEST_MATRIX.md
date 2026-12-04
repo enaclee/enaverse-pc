@@ -120,3 +120,5 @@ ActualCohortPlanTest fixed extended schedule and tampered bounds; required Actua
 Extended required FrozenHoldoutDeviceTest checks corrupted sealed payload rejected and history reports CORRUPT. AtomicProvenanceDeviceTest checks local integrity report and rejects corrupted training membership. No test waiver. CI pending.
 
 FrozenHoldoutDeviceTest also checks report JSON roundtrip/recomputed metrics and a forged aggregate with matching new SHA-256. Existing test remains required.
+
+AtomicProvenanceDeviceTest extends capacity estimate insufficient-history check. Candidate CI pending.

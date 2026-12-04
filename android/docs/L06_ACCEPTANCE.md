@@ -37,3 +37,5 @@ Prospective schedule correction: new actual model cohorts 14d/672 slots, 30-min 
 Integrity candidate: verify historical registry hashes, linkage, ordered slots and metric denominators; preserve reservations and block damaged records, capacity precheck before TEST. Market provenance membership/path integrity and capacity report. No claim of external immutability, full recomputation or real model skill. CI pending.
 
 Stored holdout metrics must match deterministic recomputation from the sealed individual rows; hash-only tampering test also updates the hash and is rejected by metric recomputation. No source authenticity or independent statistical validation claimed. CI pending.
+
+Engineering handoff is not acceptance: see L06_HANDOFF.md for each remaining gate. New global 14d budget projection is advisory. L07 research-only development may proceed with no live model replacement or promotion. CI pending.

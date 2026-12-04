@@ -218,7 +218,7 @@ public final class MainActivity extends Activity {
         final Context app=getApplicationContext();final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{
             StringBuilder s=new StringBuilder();
-            try(Store store=new Store(app)){s.append(store.researchIntegrity());}
+            try(Store store=new Store(app)){s.append(store.researchIntegrity()).append("\n\n").append(store.cohortCapacity(System.currentTimeMillis()));}
             catch(java.io.IOException ex){s.append("PROVENANCE_REVIEW_REQUIRED: ").append(ex.getMessage());}
             try(com.enaclee.enaverse.data.HoldoutRegistry registry=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){s.append("\n\n").append(registry.history());}
             s.append("\n\nСвободно на устройстве: ").append(app.getFilesDir().getUsableSpace()/1048576).append(" МиБ. Физический размер БД и WAL не равен логическому бюджету.");
@@ -264,7 +264,7 @@ public final class MainActivity extends Activity {
     private void actualCohortAction(int action){
         final Context app=getApplicationContext();final String id=selected;final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{try(ActualModelCohort j=new ActualModelCohort(app,ActualModelCohort.NAME);Store store=new Store(app)){
-            if(action==0)j.register(id);report[0]=action==2?j.seal(store):j.status();
+            if(action==0)j.register(id);report[0]=action==2?j.seal(store):j.status()+"\n\n"+store.cohortCapacity(System.currentTimeMillis());
         }},error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Будущая проверка моделей").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
             if(error==null&&action==2)d.setPositiveButton("Экспорт",(x,w)->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ENAVERSE-actual-cohort.env");try{startActivityForResult(i,EXPORT_ACTUAL_COHORT);}catch(ActivityNotFoundException ex){set(maintenanceStatus,"Выбор файла недоступен");}});d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");

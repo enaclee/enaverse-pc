@@ -138,6 +138,7 @@ public final class MainActivity extends Activity {
         chartPanel=column();chartPanel.setTag("panel-CHART");content.addView(chartPanel);root=chartPanel;
         LinearLayout quote=card("Рынок");price=text("—",26,false);price.setTypeface(null,Typeface.BOLD);quote.addView(price);quoteNote=text("Нет свежей котировки",13,true);quote.addView(quoteNote);
         marketFacts=text("Ожидание данных",14,false);quote.addView(marketFacts);marketUnknown=text("",12,true);quote.addView(marketUnknown);
+        LinearLayout tools=horizontal();Button compare=btn("Сравнить рынки"),note=btn("Заметка");compare.setOnClickListener(v->compareMarkets());note.setOnClickListener(v->captureObservation());addButton(tools,compare);addButton(tools,note);horizontalScroll(quote,tools);
         toolbar(root);
         chart=new MarketChart(this);chart.setTag("market-chart");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);syncChartMode();chart.onSelection(()->{if(!showFoot&&chart.selectedMinute()>=0){showFoot=true;footprint.setVisibility(View.VISIBLE);if(footToggle!=null)footToggle.setText("Свернуть");}render();});root.addView(chart,new LinearLayout.LayoutParams(-1,dp(350)));
         root.addView(text("Два пальца — масштаб времени. Потяни шкалу цены справа — вертикальный масштаб. Двойное касание — сброс. CScalp — анализ M1.",12,true));
@@ -172,6 +173,7 @@ public final class MainActivity extends Activity {
         LinearLayout historyCard=card("Журнал прогнозов");historyIntro=text("Выбери рынок и открой журнал. Исторический экран и будущие проверки не смешиваются.",13,true);historyCard.addView(historyIntro);
         Button historyOpen=btn("Открыть журнал · фильтры");historyOpen.setOnClickListener(v->historyDialog());historyCard.addView(historyOpen);
         Button archiveMarket=btn("Рынок из локального архива");archiveMarket.setOnClickListener(v->archiveMarkets(""));historyCard.addView(archiveMarket);
+        Button notes=btn("Сохранённые наблюдения");notes.setOnClickListener(v->showObservations());historyCard.addView(notes);
         Button gap=btn("Качество истории · 7 суток");gap.setOnClickListener(v->historyQuality());historyCard.addView(gap);
         Button historyAudit=btn("Проверка исходов и baseline · live-выбор");historyAudit.setOnClickListener(v->journalAudit());historyCard.addView(historyAudit);
         Button historyForward=btn("Будущие проверки · live-выбор");historyForward.setOnClickListener(v->actualCohortDialog());historyCard.addView(historyForward);
@@ -219,6 +221,27 @@ public final class MainActivity extends Activity {
         Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?BuildIdentity.report()+"\nАнализ остановлен":e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});diagnostics.addView(copy);
         diag=text("",12,true);diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagnostics.addView(diag);diagToggle.setOnClickListener(v->{showDiag=!showDiag;diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagToggle.setText(showDiag?"Свернуть":"Показать технические данные");render();});
         root=content;applyWorkspace();populateSources(Market.defaults(),selected);
+    }
+    private void compareMarkets(){
+        Engine e=engine();if(e==null){Toast.makeText(this,"Запусти анализ для синхронного сравнения.",Toast.LENGTH_LONG).show();return;}
+        final String first=selected;List<String> ids=new ArrayList<>();for(Market m:e.markets())if(!first.equals(m.id))ids.add(m.id);
+        new AlertDialog.Builder(this).setTitle("Сравнить с "+first).setItems(ids.toArray(new String[0]),(d,n)->{
+            final String second=ids.get(n);snapshots.execute(()->{try{List<Engine.QuoteObservation> pair=e.observeQuotes(first,second);String report=MarketPresentation.comparison(pair.get(0),pair.get(1));ui.post(()->{if(!isDestroyed()&&visible)new AlertDialog.Builder(this).setTitle("Синхронное наблюдение").setMessage(report).setPositiveButton("Закрыть",null).show();});}catch(Exception ex){ui.post(()->{if(!isDestroyed())Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();});}});
+        }).setNegativeButton("Отмена",null).show();
+    }
+    private void captureObservation(){
+        Engine e=engine();if(e==null){Toast.makeText(this,"Запусти анализ, чтобы сохранить наблюдение.",Toast.LENGTH_LONG).show();return;}
+        final String id=selected;snapshots.execute(()->{try{org.json.JSONObject observed=MarketPresentation.observation(e.observeQuotes(id,null).get(0));ui.post(()->{if(isDestroyed()||!visible)return;EditText note=new EditText(this);note.setHint("Что заметил на рынке?");note.setMaxLines(5);note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(com.enaclee.enaverse.data.ObservationNotes.MAX_NOTE)});
+            new AlertDialog.Builder(this).setTitle("Заметка · "+id).setMessage("Снимок "+java.time.Instant.ofEpochMilli(observed.optLong("captured"))+"\n"+observed.optString("state")+"\nЭто личное наблюдение, не доказательство модели.").setView(note).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{
+                final String value=note.getText().toString();Context app=getApplicationContext();snapshots.execute(()->{String error=null;try{com.enaclee.enaverse.data.ObservationNotes.save(app,observed,value);}catch(Exception ex){error=ex.getMessage();}final String result=error;ui.post(()->{if(!isDestroyed())Toast.makeText(this,result==null?"Наблюдение сохранено":result,Toast.LENGTH_LONG).show();});});
+            }).show();});}catch(Exception ex){ui.post(()->{if(!isDestroyed())Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();});}});
+    }
+    private void showObservations(){
+        try{org.json.JSONArray a=com.enaclee.enaverse.data.ObservationNotes.read(this);ScrollView scroll=new ScrollView(this);LinearLayout list=column();list.setPadding(dp(16),dp(10),dp(16),dp(10));list.setBackgroundColor(bg());scroll.addView(list);
+            list.addView(text("Локальные личные наблюдения · "+a.length()+"/"+com.enaclee.enaverse.data.ObservationNotes.MAX+"\nНе входят в обучение или резервную копию рынка. Экспортируются отдельно.",13,true));
+            for(int i=a.length()-1;i>=0;i--){org.json.JSONObject r=a.getJSONObject(i),o=r.getJSONObject("observation");list.addView(text(o.getString("market")+" · "+java.time.Instant.ofEpochMilli(o.getLong("captured")),14,false));list.addView(text(r.getString("note"),14,false));Button details=btn("Снимок источника");details.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Наблюдение").setMessage(o.toString()).setPositiveButton("Закрыть",null).show());list.addView(details);}
+            org.json.JSONObject export=new org.json.JSONObject().put("kind","user-observations-v1").put("rows",a);new AlertDialog.Builder(this).setTitle("Наблюдения").setView(scroll).setNeutralButton("Экспорт JSON",(d,w)->exportHistoryPage(export)).setPositiveButton("Закрыть",null).show();
+        }catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
     }
     private LinearLayout panel(LinearLayout parent,Workspace w){LinearLayout l=column();l.setTag("panel-"+w.name());parent.addView(l);panels.put(w,l);return l;}
     private void populateSources(List<Market> markets,String id){
@@ -289,7 +312,7 @@ public final class MainActivity extends Activity {
     private void exportHistoryPage(org.json.JSONObject p){
         try{
             File f=File.createTempFile("history-page-",".json",getCacheDir());try(OutputStream o=new FileOutputStream(f)){o.write(p.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
-            pendingHistoryFile=f.getName();Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ENAVERSE-history.json");startActivityForResult(create,EXPORT_HISTORY);
+            pendingHistoryFile=f.getName();Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"user-observations-v1".equals(p.optString("kind"))?"ENAVERSE-observations.json":"ENAVERSE-history.json");startActivityForResult(create,EXPORT_HISTORY);
         }catch(Exception e){Toast.makeText(this,"Экспорт не подготовлен: "+e.getMessage(),Toast.LENGTH_LONG).show();}
     }
     private void writeHistory(Uri uri,String name){

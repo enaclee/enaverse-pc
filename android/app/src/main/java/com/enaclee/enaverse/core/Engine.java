@@ -287,6 +287,14 @@ public final class Engine implements AutoCloseable {
         for(Bar b:saved.canonical.values())if(!f.bars.containsKey(b.t)){f.bars.put(b.t,b);modified=true;}
         while(f.bars.size()>CAP)f.bars.pollFirstEntry();if(modified||saved.conflicts>0)revision++;return saved;
     }
+    public static final class QuoteObservation{
+        public final Market market;public final Quote quote;public final long captured;public final double lastClose;public final long lastCloseAt;
+        QuoteObservation(Market m,Quote q,long at,Bar bar){market=m;quote=q;captured=at;lastClose=bar==null?Double.NaN:bar.c;lastCloseAt=bar==null?0:bar.t+MIN;}
+    }
+    public synchronized List<QuoteObservation> observeQuotes(String first,String second){
+        if(closed)throw new IllegalStateException("Engine stopped");long now=System.currentTimeMillis();List<QuoteObservation> out=new ArrayList<>();
+        for(String id:second==null?new String[]{first}:new String[]{first,second}){Feed f=feeds.get(id);if(f==null)throw new IllegalArgumentException("Unknown active market");out.add(new QuoteObservation(f.market,freshQuote(f,now),now,f.bars.isEmpty()?null:f.bars.lastEntry().getValue()));}return Collections.unmodifiableList(out);
+    }
     public synchronized Market.Quote quote(String id,long now){Feed f=feeds.get(id);return f==null?null:freshQuote(f,now);}
     private double breadthFor(Feed f){if(f.bars.isEmpty())return Double.NaN;Map<String,Market> ms=new LinkedHashMap<>();Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();for(Feed item:feeds.values()){ms.put(item.market.id,item.market);hist.put(item.market.id,item.bars);}return CrossMarket.breadth(ms,hist,f.market.asset.equals("GOLD")?"linear:XAUUSDT":"linear:"+f.market.asset+"USDT",f.bars.lastKey());}
     /** Explicit bounded diagnostic request. Capture live inputs under one short engine lock,

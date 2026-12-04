@@ -241,3 +241,5 @@ L11 adds device benchmark fixture, existing periodic lane latency, economy optio
 L11: actual fixed research task graph, gap-signal race hardening, conflict revision guard and benchmark log export. CI pending.
 
 L11 CI141 passed; physical profiling and full single writer split deferred by user priority. L12 workspaces, real market facts, independent CScalp summary horizon, audited publication history page/export and verified searchable research index. Actual UI fixture and screenshot archive pending CI.
+
+L12 auxiliary instruments: actual atomic synchronized quote comparison and local timestamped user observation notes with separate export. CI pending.

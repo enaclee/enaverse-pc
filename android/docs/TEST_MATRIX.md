@@ -92,3 +92,5 @@ L06.1 candidate: IndependentValidationTest covers analytic rising/flat fixtures,
 L06.2a: ProspectivePlanTest schedule, causal complete inputs and window boundaries; required ProspectiveDeviceTest persistent registration and replacement refusal. Commit crash/restart and actual outcome evidence still require L06.2b tests. CI pending.
 
 L06.2b required ProspectiveDeviceTest: sealedEvaluationAccountsForEverySlotAndSurvivesReopen; prematureAndCorruptInputsNeverScore. Android SQLite fixture uses synthetic past records, never claims real prospective evidence. Candidate CI pending.
+
+L06.3a: JournalValidationTest disposition and analytic loss fixtures; required JournalValidationDeviceTest joins both real table families, known/unknown outcomes and target mismatch. CI pending. No real-data skill claim.

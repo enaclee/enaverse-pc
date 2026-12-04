@@ -12,6 +12,7 @@ REQUIRED = {
     "NativeDeviceTest": {"nativeBatchParity"},
     "EventCaptureDeviceTest": {"actualPrivateCaptureVerifiesOnlyAfterWriterCloses"},
     "DatasetDeviceTest": {"frozenDatasetDoesNotChangeWhenMarketArchiveChanges"},
+    "JournalValidationDeviceTest": {"auditJoinsBothFamiliesAndKeepsUnknownOutcomesSeparate"},
     "ProspectiveDeviceTest": {"registrationPersistsAndCannotBeReplaced", "sealedEvaluationAccountsForEverySlotAndSurvivesReopen", "prematureAndCorruptInputsNeverScore"},
     "RegimeDeviceTest": {"immutableJournalPreservesActualConfirmationTimeAndRejectsReplay"},
     "FeatureDeviceTest": {"strictFeatureFrameMatchesFrozenReplayAndRejectsFutureInputs", "liveFeatureCallerWorksOnIsolatedEngineWithoutNetwork"},

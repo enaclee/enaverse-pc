@@ -283,6 +283,40 @@ public final class Store extends SQLiteOpenHelper {
             d.setTransactionSuccessful();return true;
         }finally{d.endTransaction();}
     }
+    /** Bounded stopped-analysis audit of existing journals. One cursor per family, no model invocation. */
+    public synchronized String journalValidation(String id,long now){
+        long end=now/Market.MIN*Market.MIN,start=end-com.enaclee.enaverse.core.JournalValidation.DAYS*1440L*Market.MIN;
+        com.enaclee.enaverse.core.JournalValidation audit=new com.enaclee.enaverse.core.JournalValidation(id,start,end,now);
+        SQLiteDatabase d=getReadableDatabase();
+        d.beginTransaction();
+        try{
+            for(boolean scalp:new boolean[]{false,true}){
+                String points=scalp?"scalp_points":"forecast_points",outcomes=scalp?"scalp_outcomes":"forecast_outcomes";
+                String parent=scalp?"":" LEFT JOIN forecasts f ON f.m=p.m AND f.origin=p.origin";
+                String model=scalp?"p.model":"'Forecast (legacy)'",created=scalp?"p.created":"f.created";
+                String sql="SELECT "+model+",p.origin,p.h,"+created+",p.anchor,p.median,p.lo,p.hi,p.actual,o.target_close,o.received_at,o.available_at,o.recorded_at"
+                    +auditColumns("a")+auditColumns("q")+auditColumns("b")+" FROM "+points+" p"+parent
+                    +" LEFT JOIN "+outcomes+" o ON o.m=p.m AND o.origin=p.origin AND o.h=p.h"
+                    +auditJoin("a","p.origin-60000")+auditJoin("q","p.origin-120000")+auditJoin("b","p.origin+(p.h-1)*60000")
+                    +" WHERE p.m=? AND p.origin>=? AND p.origin<? ORDER BY p.origin,p.h";
+                try(Cursor c=d.rawQuery(sql,new String[]{id,Long.toString(start),Long.toString(end)})){
+                    int rows=0;while(c.moveToNext()){
+                        if(++rows>com.enaclee.enaverse.core.JournalValidation.DAYS*1440*5||Thread.currentThread().isInterrupted())throw new IllegalStateException("Journal audit limit/interrupted");
+                        audit.add(new com.enaclee.enaverse.core.JournalValidation.Point(c.getString(0),c.getLong(1),c.getInt(2),c.isNull(3)?0:c.getLong(3),
+                            c.getDouble(4),c.getDouble(5),c.getDouble(6),c.getDouble(7),c.isNull(8)?Double.NaN:c.getDouble(8),
+                            c.getLong(9),c.getLong(10),c.getLong(11),c.getLong(12),auditRow(c,13),auditRow(c,23),auditRow(c,33)));
+                    }
+                }
+            }
+            d.setTransactionSuccessful();return audit.report();
+        }finally{d.endTransaction();}
+    }
+    private static String auditColumns(String a){return ","+a+".t,"+a+".o,"+a+".h,"+a+".l,"+a+".c,"+a+".v,"+a+"l.source,"+a+"l.received_at,"+a+"l.available_at,"+a+"x.first_seen";}
+    private static String auditJoin(String a,String time){return " LEFT JOIN bars "+a+" ON "+a+".m=p.m AND "+a+".t="+time+" LEFT JOIN bar_lineage "+a+"l ON "+a+"l.m="+a+".m AND "+a+"l.t="+a+".t LEFT JOIN bar_conflicts "+a+"x ON "+a+"x.m="+a+".m AND "+a+"x.t="+a+".t";}
+    private static ResearchDataset.Row auditRow(Cursor c,int i){
+        if(c.isNull(i))return null;
+        return new ResearchDataset.Row(new Market.Bar(c.getLong(i),c.getDouble(i+1),c.getDouble(i+2),c.getDouble(i+3),c.getDouble(i+4),c.getDouble(i+5)),c.isNull(i+6)?null:c.getString(i+6),c.getLong(i+7),c.getLong(i+8),c.getLong(i+9));
+    }
     /** Conservative current quality filter. Original records remain immutable for audit.
      * This is retrospective quarantine, not a reconstruction of past conflict knowledge. */
     private static final String NO_POINT_CONFLICT=" AND NOT EXISTS(SELECT 1 FROM bar_conflicts x WHERE x.m=p.m AND x.t=p.origin-60000) AND NOT EXISTS(SELECT 1 FROM bar_conflicts x WHERE x.m=p.m AND x.t=p.origin+(p.h-1)*60000)";

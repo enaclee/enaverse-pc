@@ -80,6 +80,15 @@ public final class RidgeReturnModel implements ModelAdapter {
             double[] z=normalized(s,mean,scale);for(double x:z)if(Math.abs(x)>OOD_Z)return Prediction.abstain("OOD");
             double mid=intercept+dot(beta,z);return Prediction.issued(mid+residual[0],mid+residual[1],mid+residual[2]);
         }
+        /** Exact contribution to raw median in log-bps, not causal attribution. */
+        public JSONObject explanation(Snapshot s)throws JSONException{
+            Prediction prediction=predict(s);if(!prediction.issued())throw new IllegalArgumentException("No issued prediction");
+            double[] z=normalized(s,mean,scale);JSONArray features=new JSONArray();
+            for(int i=0;i<3;i++)features.put(new JSONObject().put("id",FEATURES[i]).put("value_bps",s.feature(i)).put("train_mean",mean[i]).put("train_scale",scale[i]).put("z",z[i]).put("coefficient",beta[i]).put("contribution_bps",beta[i]*z[i]));
+            return new JSONObject().put("model",ID).put("artifact_sha",digest).put("training_sha",trainingSha).put("market",market).put("origin",s.origin).put("decision",s.decision).put("horizon",horizon)
+                .put("features",features).put("intercept_bps",intercept).put("median_residual_bps",residual[1]).put("raw_median_bps",prediction.median)
+                .put("interpretation","additive fitted-model contribution, not causal market explanation");
+        }
         public Prediction baseline(){return Prediction.issued(baseline[0],baseline[1],baseline[2]);}
     }
     public Artifact restore(JSONObject envelope)throws JSONException{

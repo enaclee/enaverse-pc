@@ -223,3 +223,5 @@ L09 factor control: predeclared BTC/ETH market proxy, TRAIN-only partial residua
 CI128 compiled and AndroidJUnitRunner passed 58/58; required scanner failed due data package path. Exact qualified identity fix added. Final CI pending.
 
 L09 CI132 passed; L10 candidate fixed Ridge artifact training, development calibrator, 12-day later OOS and actual 14-day shadow, per-artifact/horizon drift, matched frozen research champion comparison, transactional owner-approved selection/revert. Production blocked; CI pending.
+
+L10 memory and retrain queue: sealed shadow drift warnings persist request with fresh-data cutoff; actual stopped-maintenance execution only, excludes old OOS/shadow/TEST, retains failures. L06 per-version/horizon sealed drift and read-only combined memory index. Final CI pending.

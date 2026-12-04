@@ -173,6 +173,28 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
         }
         return s.append("\n\n").append(result.getString("limits")).toString();
     }
+    /** Existing sealed actual model evidence, grouped by exact build, model and horizon.
+     * Full input features, measured runtime and regime at issuance were not recorded by this cohort. */
+    public synchronized String lifecycleDrift(String market)throws Exception{
+        String raw=payload();if(raw==null)return "L06 · нет запечатанной actual-когорты; оценка деградации недоступна";
+        JSONObject r=new JSONObject(raw);if(!market.equals(r.getString("market")))return "L06 · запечатанная когорта относится к "+r.getString("market");
+        long split=r.getLong("start")+(r.getLong("end")-r.getLong("start"))/2,cutoff=r.getLong("cutoff");JSONArray slots=r.getJSONArray("slots");
+        StringBuilder text=new StringBuilder("L06 · версионная диагностика ").append(market).append("\nBuild ").append(r.getString("build"));
+        for(String group:GROUPS)for(int h=1;h<=5;h++){
+            List<DriftMonitor.Row> rows=new ArrayList<>();
+            for(int i=0;i<slots.length();i++){
+                JSONObject slot=slots.getJSONObject(i),family=slot.getJSONObject("forecast-legacy".equals(group)?"FORECAST":"CSCALP");
+                long origin=slot.getLong("origin"),known=0;boolean issued=false;double lo=Double.NaN,mid=Double.NaN,hi=Double.NaN,y=Double.NaN;
+                if(group.equals(family.optString("model"))&&"CONFIRMED".equals(family.getString("state"))){
+                    JSONObject q=family.getJSONArray("points").getJSONObject(h-1);issued=true;lo=q.getDouble("lo");mid=q.getDouble("median");hi=q.getDouble("hi");
+                    if("SCORED".equals(q.getString("state"))){known=q.getLong("target_available");y=q.getDouble("actual");}
+                }
+                rows.add(new DriftMonitor.Row(origin,known,null,issued,y,lo,mid,hi));
+            }
+            JSONObject x=DriftMonitor.evaluate(rows,h,split,cutoff);text.append("\n").append(group).append(" +").append(h).append("м · ").append(x.getString("state")).append(" · ").append(x.getJSONObject("reference").getInt("scored")).append("/").append(x.getJSONObject("recent").getInt("scored")).append(" · ").append(x.getJSONArray("warnings"));
+        }
+        return text.append("\nНаблюдаемые исходы, не сертифицированный drift. Исторические признаки/режим/стоимость отсутствуют; не подменены. Legacy champion не изменяется.").toString();
+    }
     public synchronized String status()throws Exception{
         String s=payload();if(s!=null)return report(new JSONObject(s));ActualCohortPlan p=plan();if(p==null)return "Когорта не зарегистрирована.";
         return "ACTUAL_MODEL_COHORT · "+p.market+"\nНачало UTC "+java.time.Instant.ofEpochMilli(p.start)+"\nКонец UTC "+java.time.Instant.ofEpochMilli(p.end)+"\nBuild "+p.build+"\n"+p.protocol+" · "+p.slots+" фиксированных окон, шаг "+p.step/MIN+" мин, 1–5 горизонты. Сбор только в этой сборке; CScalp должен оставаться выбран на этом рынке. "+(p.build.equals(BuildConfig.SOURCE_SHA)?"":"Сбор остановлен из-за смены версии. ")+"Итог только после окончания +30 минут.";

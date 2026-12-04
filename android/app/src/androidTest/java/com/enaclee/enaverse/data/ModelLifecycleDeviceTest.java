@@ -11,7 +11,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
 public class ModelLifecycleDeviceTest{
     @Test public void restartAndBlockedPromotionRace()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="lifecycle-"+UUID.randomUUID()+".db";
-        File dir=new File(c.getCacheDir(),"lifecycle-"+UUID.randomUUID());long start=1800000000000L;
+        File dir=new File(c.getCacheDir(),"lifecycle-"+UUID.randomUUID());long start=System.currentTimeMillis()/MIN*MIN-10000*MIN;
         try{
             ResearchDataset ds=LifecycleStudyDeviceTest.fixture(start,false,false,true);
             File file=DatasetArchive.save(dir,ds);DatasetArchive.Verified v=DatasetArchive.open(dir,file.getName());
@@ -35,7 +35,7 @@ public class ModelLifecycleDeviceTest{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="lifecycle-"+UUID.randomUUID()+".db";
         File dir=new File(c.getCacheDir(),"lifecycle-"+UUID.randomUUID());
         try{
-            ResearchDataset ds=LifecycleStudyDeviceTest.fixture(1800000000000L,false,false,false);File f=DatasetArchive.save(dir,ds);DatasetArchive.Verified v=DatasetArchive.open(dir,f.getName());
+            ResearchDataset ds=LifecycleStudyDeviceTest.fixture(System.currentTimeMillis()/MIN*MIN-10000*MIN,false,false,false);File f=DatasetArchive.save(dir,ds);DatasetArchive.Verified v=DatasetArchive.open(dir,f.getName());
             try(ModelLifecycle l=new ModelLifecycle(c,name)){
                 Thread.currentThread().interrupt();try{l.train(v);fail();}catch(java.util.concurrent.CancellationException expected){}finally{Thread.interrupted();}
                 l.recoverInterrupted();assertTrue(l.history(ds.market).contains("FAILED"));try{l.train(v);fail();}catch(IOException expected){}

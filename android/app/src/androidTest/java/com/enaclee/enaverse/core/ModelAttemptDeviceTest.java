@@ -24,4 +24,28 @@ public class ModelAttemptDeviceTest {
             }
         }finally{c.deleteDatabase(name);}
     }
+    @Test public void filteredStatusHistoryIsObservedNotScheduled()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="attempt-history-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long t=System.currentTimeMillis()/Market.MIN*Market.MIN,now=t+1000;
+        ModelInputIdentity input=ModelInputIdentity.capture(Collections.emptyMap(),Collections.emptyMap(),now);
+        try(ModelAttemptJournal j=new ModelAttemptJournal(c,name)){
+            List<ModelAttemptJournal.Event> events=Arrays.asList(
+                new ModelAttemptJournal.Event("FORECAST",id,"QUOTE_UNAVAILABLE","forecast-legacy",now,t,now+1,70,30,null),
+                new ModelAttemptJournal.Event("FORECAST",id,"PUBLISHED","forecast-legacy",now,t,now+2,70,30,"a".repeat(64)),
+                new ModelAttemptJournal.Event("CSCALP",id,"INSTRUMENT_BLOCKED","cscalp-knn-v1-own",now,t,now+3,0,0,null),
+                new ModelAttemptJournal.Event("FORECAST","linear:ETHUSDT","QUOTE_UNAVAILABLE","forecast-legacy",now,t,now+4,0,0,null),
+                new ModelAttemptJournal.Event("FORECAST",id,"JOURNAL_REJECTED","forecast-legacy",now,t,now+20,0,0,null));
+            j.append(events,input);j.append(events,input);
+            org.json.JSONObject all=j.statusHistory(id,"",7,"","",now+10);
+            assertEquals(3,all.getLong("total_observed_status_rows"));assertEquals(3,all.getJSONArray("rows").length());
+            org.json.JSONObject denied=j.statusHistory(id,"FORECAST",1,"","NOT_PUBLISHED",now+10);
+            assertEquals(1,denied.getLong("total_observed_status_rows"));assertEquals("QUOTE_UNAVAILABLE",denied.getJSONArray("rows").getJSONObject(0).getString("status"));
+            assertEquals(1,j.statusHistory(id,"CSCALP",1,"","INSTRUMENT_BLOCKED",now+10).getLong("total_observed_status_rows"));
+            assertEquals(0,j.statusHistory(id,"FORECAST",1,"","JOURNAL_REJECTED",now+10).getLong("total_observed_status_rows"));
+            assertEquals(1,j.statusHistory(id,"FORECAST",1,"","JOURNAL_REJECTED",now+30).getLong("total_observed_status_rows"));
+            assertEquals(0,j.statusHistory(id,"",1,"","NO_SUCH_STATUS",now+30).getLong("total_observed_status_rows"));
+            assertTrue(all.getString("limitations").contains("Missing rows are unknown"));
+            try{j.statusHistory(id,"FORECAST",1,"","' OR 1=1",now+10);fail();}catch(IllegalArgumentException expected){}
+        }finally{c.deleteDatabase(name);}
+    }
 }

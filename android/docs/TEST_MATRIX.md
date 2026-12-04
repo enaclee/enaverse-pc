@@ -176,3 +176,5 @@ WorkspaceDeviceTest scalpWorkspaceOfflineAndLocalNotes: actual offline CScalp wo
 ResearchTaskGraphTest adds deterministic mid-cycle hard pause, invalid/throwing budget refusal, recovery and InterruptedException flag restoration. History form usability follow-up needs emulator/manual verification; CI pending.
 
 L13 groundwork: required AssistantMemoryDeviceTest.actualContextExclusionsRecoverOmittedRecentAndOversizedTurns checks actual SQLite selection, char cap gaps, oversized excerpts, no duplication of included turns, profile separation and preservation; actual prompt and search_memory caller use same selection. New CI pending.
+
+Required ModelAttemptDeviceTest.filteredStatusHistoryIsObservedNotScheduled: real SQLite filtering, duplicate status, same-minute transition, other market/family, time cutoff, invalid filter, unknown missingness. Actual History UI caller wired; physical UI test pending.

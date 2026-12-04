@@ -33,7 +33,7 @@ REQUIRED = {
     "WalkForwardDeviceTest": {"testPartitionMutationCannotChangeWalkForwardAndTrainIsPurged"},
     "ActualCohortDeviceTest": {"allSlotsRetainedAndSealSurvivesReopen", "cannotSealOrReplaceFuturePlan", "migrationRetainsOriginalSchedule"},
     "AtomicProvenanceDeviceTest": {"missingEvidenceRollsBackBothFamiliesAndLegacyRemainsUnknown", "v6MigrationRetainsLegacyAndV7EvidenceRoundTrips"},
-    "ModelAttemptDeviceTest": {"firstStatusIsImmutableAndTransitionsPersist"},
+    "ModelAttemptDeviceTest": {"firstStatusIsImmutableAndTransitionsPersist", "filteredStatusHistoryIsObservedNotScheduled"},
     "JournalValidationDeviceTest": {"auditJoinsBothFamiliesAndKeepsUnknownOutcomesSeparate"},
     "ProspectiveDeviceTest": {"registrationPersistsAndCannotBeReplaced", "sealedEvaluationAccountsForEverySlotAndSurvivesReopen", "prematureAndCorruptInputsNeverScore"},
     "RegimeDeviceTest": {"immutableJournalPreservesActualConfirmationTimeAndRejectsReplay"},

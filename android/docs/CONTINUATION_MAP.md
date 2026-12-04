@@ -39,3 +39,5 @@ ENACORE — единая адаптивная количественная си�
 
 ## Definition of done
 Для каждого узла source/units/as-of/availability/version/quality, для модели immutable actual evidence and baseline; отсутствие данных = reason. Engineering CI отдельно от live market data и independent OOS/shadow. Никаких обещаний прибыльности. Следующий шаг: CI нового патча, завершение L12 acceptance gaps, затем L13 schema migration/isolated memory and tools. Сохранять прежние данные.
+
+Follow-up: L12 now exposes observed status history via Engine.attemptHistory / ModelAttemptJournal.statusHistory / MainActivity, with market/family/period/build/status filters and JSON export. Details limited to 50, no complete scheduled denominator. CI pending.

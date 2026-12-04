@@ -172,6 +172,7 @@ public final class MainActivity extends Activity {
         root=panel(content,Workspace.HISTORY);
         LinearLayout historyCard=card("Журнал прогнозов");historyIntro=text("Выбери рынок и открой журнал. Исторический экран и будущие проверки не смешиваются.",13,true);historyCard.addView(historyIntro);
         Button historyOpen=btn("Открыть журнал · фильтры");historyOpen.setOnClickListener(v->historyDialog());historyCard.addView(historyOpen);
+        Button attempts=btn("Причины отсутствия прогноза");attempts.setOnClickListener(v->attemptHistoryDialog());historyCard.addView(attempts);
         Button archiveMarket=btn("Рынок из локального архива");archiveMarket.setOnClickListener(v->archiveMarkets(""));historyCard.addView(archiveMarket);
         Button notes=btn("Сохранённые наблюдения");notes.setOnClickListener(v->showObservations());historyCard.addView(notes);
         Button gap=btn("Качество истории · 7 суток");gap.setOnClickListener(v->historyQuality());historyCard.addView(gap);
@@ -271,6 +272,49 @@ public final class MainActivity extends Activity {
     }
     private void historyQuality(){final String id=archiveSelection();final Context app=getApplicationContext();boolean ok=AnalysisService.maintain(service,()->{long end=System.currentTimeMillis()/MIN*MIN;try(Store store=new Store(app)){String r=store.historyCoverage(id,end-7*1440*MIN,end);ui.post(()->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle("Качество M1 · "+id).setMessage(r).setPositiveButton("Закрыть",null).show();});}},error->{if(error!=null&&!isDestroyed())Toast.makeText(this,error,Toast.LENGTH_LONG).show();});if(!ok)Toast.makeText(this,"Останови анализ для проверки архива.",Toast.LENGTH_LONG).show();}
     private ArrayAdapter<String> historyAdapter(String[] labels){return new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels){@Override public View getView(int p,View old,android.view.ViewGroup parent){TextView v=text(getItem(p),15,false);v.setPadding(dp(6),dp(10),dp(6),dp(10));return v;}@Override public View getDropDownView(int p,View old,android.view.ViewGroup parent){TextView v=text(getItem(p),15,false);v.setBackgroundColor(surface());v.setPadding(dp(12),dp(12),dp(12),dp(12));return v;}};}
+    private void attemptHistoryDialog(){
+        final String id=archiveSelection();
+        LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(10));form.setBackgroundColor(bg());
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        form.addView(text("Модель",14,false));Spinner family=new Spinner(this);family.setAdapter(historyAdapter(new String[]{"Все семейства","Forecast","CScalp"}));form.addView(family);
+        form.addView(text("Период",14,false));Spinner period=new Spinner(this);period.setAdapter(historyAdapter(new String[]{"1 сутки","3 суток","7 суток"}));period.setSelection(2);form.addView(period);
+        form.addView(text("Сборка",14,false));Spinner builds=new Spinner(this);builds.setAdapter(historyAdapter(new String[]{"Все сборки","Текущая сборка"}));form.addView(builds);
+        form.addView(text("Статус",14,false));Spinner statuses=new Spinner(this);statuses.setAdapter(historyAdapter(new String[]{"Не опубликовано","Все статусы","Опубликовано","Точная причина"}));form.addView(statuses);
+        EditText reason=new EditText(this);reason.setTextColor(fg());reason.setHintTextColor(muted());reason.setSingleLine(true);reason.setHint("QUOTE_UNAVAILABLE");reason.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});reason.setVisibility(View.GONE);form.addView(reason);
+        statuses.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long itemId){reason.setVisibility(pos==3?View.VISIBLE:View.GONE);reason.setError(null);}
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p){reason.setVisibility(View.GONE);}
+        });
+        form.addView(text("Одна минута может содержать несколько статусов. Пропущенные записи не означают отказ модели. Это не статистика точности.",12,false));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Статусы · "+id).setView(scroll).setNegativeButton("Отмена",null).setPositiveButton("Открыть",null).create();dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int pos=statuses.getSelectedItemPosition();String filter=pos==0?"NOT_PUBLISHED":pos==1?"":pos==2?"PUBLISHED":reason.getText().toString().trim().toUpperCase(Locale.ROOT);
+            if(pos==3&&(!filter.matches("[A-Z0-9_]{1,80}")||"NOT_PUBLISHED".equals(filter))){reason.setError("Введи точный код причины");return;}
+            if(historyBusy){Toast.makeText(this,"Предыдущий запрос ещё выполняется",Toast.LENGTH_SHORT).show();return;}
+            loadAttemptHistory(id,new String[]{"","FORECAST","CSCALP"}[family.getSelectedItemPosition()],new int[]{1,3,7}[period.getSelectedItemPosition()],builds.getSelectedItemPosition()==0?"":BuildConfig.SOURCE_SHA,filter,System.currentTimeMillis());dialog.dismiss();
+        });
+    }
+    private void loadAttemptHistory(String id,String family,int days,String build,String filter,long asOf){
+        if(historyBusy||isDestroyed())return;historyBusy=true;Engine e=engine();Context app=getApplicationContext();
+        snapshots.execute(()->{
+            org.json.JSONObject result=null;String error=null;
+            try{if(e!=null)result=e.attemptHistory(id,family,days,build,filter,asOf);else try(ModelAttemptJournal j=new ModelAttemptJournal(app,ModelAttemptJournal.NAME)){result=j.statusHistory(id,family,days,build,filter,asOf);}}catch(Exception ex){error=ex.getClass().getSimpleName()+": "+ex.getMessage();}
+            final org.json.JSONObject page=result;final String failure=error;
+            ui.post(()->{historyBusy=false;if(isDestroyed()||!visible||workspace!=Workspace.HISTORY)return;if(failure!=null){new AlertDialog.Builder(this).setMessage(failure).setPositiveButton("Закрыть",null).show();return;}showAttemptHistory(page);});
+        });
+    }
+    private void showAttemptHistory(org.json.JSONObject p){
+        ScrollView scroll=new ScrollView(this);LinearLayout list=column();list.setPadding(dp(16),dp(8),dp(16),dp(8));list.setBackgroundColor(bg());scroll.addView(list);
+        list.addView(text(p.optString("market")+" · "+java.time.Instant.ofEpochMilli(p.optLong("as_of"))+"\nНаблюдаемых статусов: "+p.optLong("total_observed_status_rows")+"\nЭто не число прогнозов, отказов за все минуты или показатель точности.",14,true));
+        org.json.JSONArray summary=p.optJSONArray("summary"),rows=p.optJSONArray("rows");
+        if(rows.length()==0)list.addView(text("Нет записей по фильтру. Причина отсутствия записей неизвестна.",14,false));
+        for(int i=0;i<summary.length();i++){org.json.JSONObject r=summary.optJSONObject(i);list.addView(text(attemptLabel(r.optString("status"))+" · "+r.optLong("count")+"\n"+r.optString("status"),13,false));}
+        if(p.optBoolean("summary_truncated"))list.addView(text("Показано 50 наиболее частых статусов.",12,false));
+        list.addView(text("Последние "+rows.length()+" записей"+(p.optBoolean("details_truncated")?" (выборка ограничена)":""),14,true));
+        for(int i=0;i<rows.length();i++){org.json.JSONObject r=rows.optJSONObject(i);Button item=btn(java.time.Instant.ofEpochMilli(r.optLong("observed"))+"\n"+r.optString("family")+" · "+attemptLabel(r.optString("status")));item.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Запись статуса · UTC").setMessage(r.toString()).setPositiveButton("Закрыть",null).show());list.addView(item);}
+        new AlertDialog.Builder(this).setTitle("Причины и статусы").setView(scroll).setNeutralButton("Экспорт JSON",(d,w)->exportHistoryPage(p)).setPositiveButton("Закрыть",null).show();
+    }
+    private static String attemptLabel(String code){switch(code){case "PUBLISHED":return "Опубликован исследовательский прогноз";case "QUOTE_UNAVAILABLE":return "Нет свежей котировки";case "INSTRUMENT_BLOCKED":return "Источник не готов";case "PROVENANCE_UNAVAILABLE":return "Нет подтверждённого происхождения входов";case "ORIGIN_CHANGED":return "Начальная свеча изменилась";case "CALCULATION_NO_RESULT":return "Нет результата расчёта";case "JOURNAL_REJECTED":return "Журнал отклонил публикацию";default:return code;}}
     private void historyDialog(){
         final String requestedMarket=archiveSelection();
         LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(10));form.setBackgroundColor(bg());
@@ -323,7 +367,7 @@ public final class MainActivity extends Activity {
     private void exportHistoryPage(org.json.JSONObject p){
         try{
             File f=File.createTempFile("history-page-",".json",getCacheDir());try(OutputStream o=new FileOutputStream(f)){o.write(p.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
-            pendingHistoryFile=f.getName();Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"user-observations-v1".equals(p.optString("kind"))?"ENAVERSE-observations.json":"ENAVERSE-history.json");startActivityForResult(create,EXPORT_HISTORY);
+            pendingHistoryFile=f.getName();Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"user-observations-v1".equals(p.optString("kind"))?"ENAVERSE-observations.json":"observed-model-status-v1".equals(p.optString("kind"))?"ENAVERSE-status-history.json":"ENAVERSE-history.json");startActivityForResult(create,EXPORT_HISTORY);
         }catch(Exception e){Toast.makeText(this,"Экспорт не подготовлен: "+e.getMessage(),Toast.LENGTH_LONG).show();}
     }
     private void writeHistory(Uri uri,String name){

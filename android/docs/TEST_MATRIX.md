@@ -174,3 +174,5 @@ Required WorkspaceDeviceTest actual MainActivity navigation, preserved chart ins
 WorkspaceDeviceTest scalpWorkspaceOfflineAndLocalNotes: actual offline CScalp workspace screenshot, real quote comparison/refusal, persisted isolated user note and invalid note refusal. Four actual APK screenshots required. CI pending.
 
 ResearchTaskGraphTest adds deterministic mid-cycle hard pause, invalid/throwing budget refusal, recovery and InterruptedException flag restoration. History form usability follow-up needs emulator/manual verification; CI pending.
+
+L13 groundwork: required AssistantMemoryDeviceTest.actualContextExclusionsRecoverOmittedRecentAndOversizedTurns checks actual SQLite selection, char cap gaps, oversized excerpts, no duplication of included turns, profile separation and preservation; actual prompt and search_memory caller use same selection. New CI pending.

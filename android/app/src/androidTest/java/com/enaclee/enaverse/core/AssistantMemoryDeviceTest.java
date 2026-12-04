@@ -46,4 +46,21 @@ public class AssistantMemoryDeviceTest {
         try(AssistantMemory m=new AssistantMemory(c,name)){m.addNote("project","real note");m.addTurn("A","question","answer");m.addTurn("B","other","secret");}
         try(AssistantMemory m=new AssistantMemory(c,name)){assertEquals(1,m.noteCount());assertTrue(m.notes().contains("real note"));assertTrue(m.history("A").contains("answer"));assertFalse(m.history("A").contains("secret"));m.clearHistory("A");assertTrue(m.history("A").isEmpty());assertTrue(m.history("B").contains("secret"));assertEquals(1,m.noteCount());}
     }finally{c.deleteDatabase(name);}}
+    @Test public void actualContextExclusionsRecoverOmittedRecentAndOversizedTurns(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="assistant-context-"+java.util.UUID.randomUUID()+".db";
+        try(AssistantMemory m=new AssistantMemory(c,name)){
+            m.addTurn("A","ЗОЛОТО omitted-short","recover-short");
+            m.addTurn("A","large "+ "x".repeat(22000),"y".repeat(18000)+" ЗОЛОТО recover-long");
+            m.addTurn("A","newest "+ "n".repeat(9000),"r".repeat(9000)+" ЗОЛОТО included-recent");
+            m.addTurn("B","ЗОЛОТО other-profile","private-other");
+            AssistantMemory.DialogueContext d=m.dialogueContext("A","золото",32000);
+            assertTrue(d.recent.contains("included-recent"));assertTrue(d.recent.contains("recover-short"));
+            assertFalse(d.relevant.contains("included-recent"));assertFalse(d.relevant.contains("recover-short"));assertTrue(d.relevant.contains("recover-long"));
+            AssistantMemory.DialogueContext small=m.dialogueContext("A","золото",1000);
+            assertTrue(small.recent.contains("recover-short"));assertTrue(small.relevant.contains("included-recent"));assertTrue(small.relevant.contains("recover-long"));
+            assertFalse(small.relevant.contains("private-other"));assertTrue(small.recent.length()<=1000);assertTrue(small.relevant.length()<=16000);
+            assertTrue(m.dialogueContext("B","золото",0).relevant.contains("private-other"));
+            assertEquals(3,m.page("A",Long.MAX_VALUE,20).size());
+        }finally{c.deleteDatabase(name);}
+    }
 }

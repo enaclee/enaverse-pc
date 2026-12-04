@@ -6,7 +6,7 @@ from pathlib import Path
 
 REQUIRED = {
     "BuildIdentityDeviceTest": {"installedArtifactMatchesRequestedCommit"},
-    "AssistantMemoryDeviceTest": {"unicodeRecall", "historyPersistsAndProfilesSeparate", "chatPaginationKeepsAccountAndOrder", "encryptedBackupIsProfileScopedAndTransactional"},
+    "AssistantMemoryDeviceTest": {"unicodeRecall", "historyPersistsAndProfilesSeparate", "chatPaginationKeepsAccountAndOrder", "encryptedBackupIsProfileScopedAndTransactional", "actualContextExclusionsRecoverOmittedRecentAndOversizedTurns"},
     "AssistantLayoutDeviceTest": {"loginDisappearsAndTranscriptFillsSpace"},
     "AssistantRuntimeDeviceTest": {"toolsRespectScopeAndFormatMarkdown", "databaseCursorPreservesEveryForecastHorizon"},
     "NativeDeviceTest": {"nativeBatchParity"},

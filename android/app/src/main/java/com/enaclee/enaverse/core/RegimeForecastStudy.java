@@ -1,0 +1,146 @@
+package com.enaclee.enaverse.core;
+import java.util.*;
+import org.json.*;
+import static com.enaclee.enaverse.core.Market.MIN;
+
+/** Forecast v2 development candidates: empirical return quantiles conditional on
+ * raw L05 M1 or M15 state. Same strictly causal features for both, no live publication.
+ * A dataset defines one horizon; no TEST scoring or parameter selection on VALIDATION. */
+public final class RegimeForecastStudy {
+    public static final String VERSION="forecast-v2-regime-development-v1";
+    public static final int LOOKBACK=525,MAX_POOL=2048,MAX_ORIGINS=256,MIN_TRAIN=100,MIN_GROUP=30,FOLD_MINUTES=360;
+    private static final String[] NAMES={"persistence","train-median","forecast-v2-m1","forecast-v2-m15"};
+    private static final double[] Q={.1,.5,.9};
+    private RegimeForecastStudy(){}
+    private static void cancel(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Regime forecast interrupted");}
+    private static boolean eligible(ResearchDataset.Row r,long at){return r!=null&&r.conflict==0&&r.quality(at)==ReplayWindow.Quality.ELIGIBLE;}
+    private static double log(double a,double b){return (StrictMath.log(a)-StrictMath.log(b))*10000;}
+    private static double quantile(double[] sorted,double q){double x=q*(sorted.length-1);int i=(int)x;return sorted[i]+(sorted[Math.min(i+1,sorted.length-1)]-sorted[i])*(x-i);}
+    private static JSONArray arr(double[] a)throws JSONException{JSONArray j=new JSONArray();for(double x:a)j.put(x);return j;}
+    private static Object avg(double x,int n){return n==0?JSONObject.NULL:x/n;}
+    private static final class Input{
+        final long origin;final double anchor;final RegimeDetector.State m1,m15;final String hash;
+        Input(long o,double a,RegimeDetector.State m1,RegimeDetector.State m15,String hash){origin=o;anchor=a;this.m1=m1;this.m15=m15;this.hash=hash;}
+    }
+    private static boolean usable(RegimeDetector.State s){return s!=RegimeDetector.State.UNKNOWN&&s!=RegimeDetector.State.ILLQ_OR_DATA_GAP;}
+    private static Input input(ResearchDataset d,NavigableMap<Long,ResearchDataset.Row> rows,long o){
+        long at=o+d.decisionDelayMs;
+        ReplayWindow.Builder b=new ReplayWindow.Builder(d.market,at,LOOKBACK);
+        for(long t=o-LOOKBACK*MIN;t<o;t+=MIN){
+            ResearchDataset.Row r=rows.get(t);
+            if(!eligible(r,at))return null;
+            b.add(new ReplayWindow.Observation(r.bar,r.source,r.received,r.available),0);
+        }
+        ReplayWindow w=b.finish();RegimeDetector.Observation obs=RegimeDetector.observe(w,Double.NaN,false);
+        RegimeDetector.State m1=obs.readings.get(0).raw,m15=obs.readings.get(1).raw;
+        if(!usable(m1)||!usable(m15))return null;
+        return new Input(o,rows.get(o-MIN).bar.c,m1,m15,w.inputSha256);
+    }
+    private static final class Example{
+        final Input x;final double label;final long available;
+        Example(Input x,double label,long available){this.x=x;this.label=label;this.available=available;}
+    }
+    private static final class Group{
+        final List<Example> train=new ArrayList<>();double[] q;
+        void seal(int minimum){
+            if(train.size()<minimum)return;
+            double[] a=new double[train.size()];for(int i=0;i<a.length;i++)a[i]=train.get(i).label;Arrays.sort(a);
+            q=new double[]{quantile(a,.1),quantile(a,.5),quantile(a,.9)};
+        }
+        JSONObject json()throws JSONException{
+            JSONArray origins=new JSONArray();for(Example e:train)origins.put(e.x.origin);
+            return new JSONObject().put("n",train.size()).put("origins",origins).put("quantiles",q==null?JSONObject.NULL:arr(q));
+        }
+    }
+    private static final class Fit{
+        final Group global=new Group();
+        final EnumMap<RegimeDetector.State,Group> m1=new EnumMap<>(RegimeDetector.State.class),m15=new EnumMap<>(RegimeDetector.State.class);
+        Fit(List<Example> pool,long cutoff,int h,int embargo){
+            for(Example e:pool){
+                if(e.x.origin+(h+(long)embargo)*MIN>cutoff||e.available>cutoff)continue;
+                global.train.add(e);m1.computeIfAbsent(e.x.m1,k->new Group()).train.add(e);m15.computeIfAbsent(e.x.m15,k->new Group()).train.add(e);
+            }
+            global.seal(MIN_TRAIN);
+            for(Group g:m1.values())g.seal(MIN_GROUP);for(Group g:m15.values())g.seal(MIN_GROUP);
+        }
+        Group group(int i,Input x){return (i==2?m1:m15).get(i==2?x.m1:x.m15);}
+        JSONObject json(long cutoff)throws JSONException{
+            JSONObject a=new JSONObject(),b=new JSONObject();for(Map.Entry<RegimeDetector.State,Group> e:m1.entrySet())a.put(e.getKey().name(),e.getValue().json());for(Map.Entry<RegimeDetector.State,Group> e:m15.entrySet())b.put(e.getKey().name(),e.getValue().json());
+            JSONObject payload=new JSONObject().put("version",VERSION).put("cutoff",cutoff).put("global",global.json()).put("m1",a).put("m15",b);
+            return new JSONObject().put("payload",payload).put("sha256",RidgeReturnModel.sha(payload.toString()));
+        }
+    }
+    private static final class Loss{
+        final ValidationStatistics evidence=new ValidationStatistics();int n,issued,covered;double abs,sq,bias,width,interval,medianBase;double[] pin=new double[3];
+        void add(long o,double y,double[] p,double median){
+            evidence.add(o,y,p[1]);n++;double e=p[1]-y;abs+=Math.abs(e);sq+=e*e;bias+=e;medianBase+=Math.abs(y-median);width+=p[2]-p[0];if(y>=p[0]&&y<=p[2])covered++;
+            interval+=p[2]-p[0]+10*Math.max(0,p[0]-y)+10*Math.max(0,y-p[2]);
+            for(int j=0;j<3;j++){double r=y-p[j];pin[j]+=r>=0?Q[j]*r:(Q[j]-1)*r;}
+        }
+        JSONObject json(int scheduled)throws JSONException{
+            return new JSONObject().put("evidence",evidence.json(scheduled,issued,4)).put("mae",avg(abs,n)).put("rmse",n==0?JSONObject.NULL:Math.sqrt(sq/n))
+                .put("bias",avg(bias,n)).put("train_median_mae",avg(medianBase,n)).put("skill_vs_train_median",medianBase>0?1-abs/medianBase:JSONObject.NULL)
+                .put("coverage",avg(covered,n)).put("width",avg(width,n)).put("interval_score",avg(interval,n))
+                .put("pinball",new JSONArray().put(avg(pin[0],n)).put(avg(pin[1],n)).put(avg(pin[2],n)));
+        }
+    }
+    private static Loss[] losses(){return new Loss[]{new Loss(),new Loss(),new Loss(),new Loss()};}
+    private static JSONObject metrics(Loss[] a,int scheduled)throws JSONException{JSONObject m=new JSONObject();for(int i=0;i<a.length;i++)m.put(NAMES[i],a[i].json(scheduled));return m;}
+    private static long stride(long span,long step,int cap){return step*Math.max(1,(span+cap*step-1)/(cap*step));}
+    public static JSONObject protocol(ResearchDataset d,String hash)throws JSONException{
+        if(d.lookback<LOOKBACK||hash==null||!hash.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Forecast v2: verified dataset with lookback >=525 required");
+        return new JSONObject().put("version",VERSION).put("dataset_sha",hash).put("dataset_frozen",d.frozen).put("market",d.market).put("horizon",d.horizon)
+            .put("hypothesis","raw observed M1 or M15 state improves conditional return quantiles versus unconditional TRAIN quantiles")
+            .put("models",new JSONArray(Arrays.asList(NAMES))).put("regime_detector",RegimeDetector.VERSION).put("features","raw M1/M15 states; 525 strictly eligible closed M1; no live quote or confirmed-state simulation")
+            .put("label","log(target close/last eligible close)*10000").put("train_end",d.trainEnd).put("validation_end",d.validationEnd).put("delay_ms",d.decisionDelayMs).put("embargo",d.embargo)
+            .put("fold_minutes",FOLD_MINUTES).put("min_train",MIN_TRAIN).put("min_regime",MIN_GROUP).put("max_pool",MAX_POOL).put("max_origins",MAX_ORIGINS)
+            .put("selection","fixed candidates, no hyperparameter search; fit at fold boundary only matured rows; no fallback masquerading as regime forecast")
+            .put("statistics",ValidationStatistics.VERSION).put("multiplicity","four descriptive models per selected horizon; no significance or promotion")
+            .put("acceptance","research only; independent future replication and calibration required");
+    }
+    public static JSONObject evaluate(ResearchDataset d,String hash)throws JSONException{
+        JSONObject protocol=protocol(d,hash);
+        NavigableMap<Long,ResearchDataset.Row> rows=new TreeMap<>();for(ResearchDataset.Row r:d.rows())if(r.bar.t<d.validationEnd)rows.put(r.bar.t,r);
+        long step=d.horizon*MIN,poolStride=stride(d.validationEnd-d.start,step,MAX_POOL),outerStride=stride(d.validationEnd-d.trainEnd,step,MAX_ORIGINS);
+        List<Example> pool=new ArrayList<>();
+        for(long o=d.start+(poolStride-d.start%poolStride)%poolStride;o<d.validationEnd;o+=poolStride){
+            cancel();ResearchDataset.Partition part=d.partition(o);if(part!=ResearchDataset.Partition.TRAIN&&part!=ResearchDataset.Partition.VALIDATION)continue;
+            Input x=input(d,rows,o);ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
+            if(x!=null&&eligible(y,d.frozen)){double label=log(y.bar.c,x.anchor);if(ModelAdapter.bounded(label))pool.add(new Example(x,label,y.available));}
+        }
+        Loss[] separate=losses(),common=losses();JSONArray folds=new JSONArray(),slots=new JSONArray();
+        int scheduled=0,inputs=0;long last=0;Fit fit=null;String fitHash=null;
+        for(long o=d.trainEnd+(outerStride-d.trainEnd%outerStride)%outerStride;o<d.validationEnd;o+=outerStride){
+            cancel();if(d.partition(o)!=ResearchDataset.Partition.VALIDATION)continue;scheduled++;
+            long cutoff=Math.max(d.trainEnd,o/(FOLD_MINUTES*MIN)*(FOLD_MINUTES*MIN));
+            if(cutoff!=last){
+                fit=new Fit(pool,cutoff,d.horizon,d.embargo);JSONObject artifact=fit.json(cutoff);fitHash=artifact.getString("sha256");folds.put(artifact);last=cutoff;
+            }
+            JSONObject slot=new JSONObject().put("origin",o).put("fit_sha",fitHash);
+            Input x=input(d,rows,o);if(x==null){slots.put(slot.put("state","MATCHED_INPUT_UNAVAILABLE"));continue;}inputs++;
+            slot.put("input_sha",x.hash).put("m1",x.m1.name()).put("m15",x.m15.name());
+            if(fit.global.q==null){slots.put(slot.put("state","INSUFFICIENT_TRAIN"));continue;}
+            double[][] p={new double[3],fit.global.q,null,null};JSONArray candidates=new JSONArray();
+            for(int i=0;i<4;i++){
+                JSONObject c=new JSONObject().put("model",NAMES[i]);
+                if(i>=2){Group g=fit.group(i,x);c.put("training_n",g==null?0:g.train.size());if(g!=null)p[i]=g.q;}
+                if(p[i]==null)c.put("state","INSUFFICIENT_REGIME");else{c.put("state","ISSUED").put("quantiles",arr(p[i]));separate[i].issued++;}
+                candidates.put(c);
+            }
+            boolean all=p[2]!=null&&p[3]!=null;if(all)for(Loss m:common)m.issued++;
+            slot.put("candidates",candidates);ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
+            if(!eligible(y,d.frozen)){slots.put(slot.put("state","TARGET_UNAVAILABLE"));continue;}
+            double actual=log(y.bar.c,x.anchor);if(!ModelAdapter.bounded(actual)){slots.put(slot.put("state","TARGET_NUMERIC_RANGE"));continue;}
+            for(int i=0;i<4;i++)if(p[i]!=null){separate[i].add(o,actual,p[i],p[1][1]);if(all)common[i].add(o,actual,p[i],p[1][1]);}
+            slots.put(slot.put("state","SCORED").put("actual",actual).put("target_available",y.available));
+        }
+        return new JSONObject().put("protocol",protocol).put("scheduled",scheduled).put("eligible_inputs",inputs).put("pool_stride_minutes",poolStride/MIN).put("outer_stride_minutes",outerStride/MIN)
+            .put("folds",folds).put("slots",slots).put("separate",metrics(separate,scheduled)).put("common_four",metrics(common,scheduled))
+            .put("limits","Research only; raw state, not live confirmed state; conservative complete 525-minute lookback and conflict quarantine. Empirical quantiles uncalibrated. Conditional metrics compared on identical scored rows versus TRAIN median; common set for direct model comparison. Selected dataset horizon only, rerun per horizon on a registered dataset. No TEST, no verified market skill, no promotion.");
+    }
+    public static String report(JSONObject out)throws JSONException{
+        StringBuilder s=new StringBuilder("L07.3 · FORECAST V2\nГоризонт ").append(out.getJSONObject("protocol").getInt("horizon")).append(" мин\nОкон ").append(out.getInt("scheduled")).append(" · доступные входы ").append(out.getInt("eligible_inputs"));
+        JSONObject m=out.getJSONObject("separate");for(String name:NAMES){JSONObject a=m.getJSONObject(name),e=a.getJSONObject("evidence");s.append("\n\n").append(name).append(" · n=").append(e.getInt("scored")).append(" · MAE ").append(a.get("mae")).append(" / TRAIN median ").append(a.get("train_median_mae")).append("\n").append(e.getString("state"));}
+        return s.append("\n\n").append(out.getString("limits")).toString();
+    }
+}

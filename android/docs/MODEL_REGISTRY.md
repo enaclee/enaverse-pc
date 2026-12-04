@@ -22,3 +22,5 @@ walk-forward-development-v2 candidate removes redundant zero-slope entry (same a
 CScalp v2 development candidates: cscalp-v2-own-equal, cscalp-v2-own-weighted, cscalp-v2-peer-equal, cscalp-v2-peer-weighted; caller ScalpV2Study via MultiMarketArchive.runScalpV2, matched peer-required inputs, inner K selection, robust scaling, density/OOD abstention. All RESEARCH_ONLY / NOT_VALIDATED. Fixed feature weights and fixed outer fit; no live deployment.
 
 CScalp v2 protocol v2: K/feature group weight selected only on inner tune; paired persistence and TRAIN median. No promotion.
+
+Forecast v2 candidates forecast-v2-m1 and forecast-v2-m15, RegimeForecastStudy through WalkForwardArchive.runForecastV2. Raw observed regime conditional empirical quantiles, matched strict eligibility, 6h fit boundaries, minimum 30 regime rows, no fallback, uncalibrated, RESEARCH_ONLY / NOT_VALIDATED. CI pending.

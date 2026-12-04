@@ -128,3 +128,5 @@ L07.1 required ModelLibraryDeviceTest: deterministic golden constant response, a
 Required ScalpV2DeviceTest: actual fit and analog predictions on synthetic matched inputs, K trials, no TEST mutation impact, training cutoff, quantile order, delayed peer rejection, bounded full denominator. CI pending.
 
 ScalpV2DeviceTest now requires six inner trials per variant and valid selected weight, fixed baseline shape. CI pending.
+
+Required RegimeForecastDeviceTest: actual M1/M15 forecast on synthetic trend, common scored denominator, fold hash/purge checks, TEST mutation invariance and late input refusal. CI pending.

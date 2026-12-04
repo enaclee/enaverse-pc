@@ -15,6 +15,8 @@ import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
 public final class Engine implements AutoCloseable {
     private static final int CAP=4500;
     private final long qualitySessionStarted=System.currentTimeMillis();
+    private final com.enaclee.enaverse.data.MarketObservationArchive observationArchive;
+    private long observationMinute=-1;private volatile String observationStatus="Rolling observations: waiting";
     private static class Feed{
         final Market market;final ChartSeries chartSeries=new ChartSeries();final OrderFlow flow=new OrderFlow();final Book book=new Book();final TopBook topBook=new TopBook();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
         Quote quote,top;Bar forming;String error="Ожидание данных",rest="Ожидание REST",ack="Ожидание подписки",liqAck="Ожидание liquidation";final DerivativeState derivatives=new DerivativeState();final FeedTelemetry telemetry;final InstrumentRegistry instrument=new InstrumentRegistry();
@@ -62,6 +64,7 @@ public final class Engine implements AutoCloseable {
     private Runnable listener=()->{};
     public Engine(Context c){this(c,"enacore7.db","research-evidence.db");}
     Engine(Context c,String marketDb,String evidenceDb){
+        observationArchive="enacore7.db".equals(marketDb)?new com.enaclee.enaverse.data.MarketObservationArchive(c,com.enaclee.enaverse.data.MarketObservationArchive.NAME):null;
         store=new Store(c.getApplicationContext(),marketDb);ledger=new ResearchLedger(c.getApplicationContext(),evidenceDb);regimeJournal=new RegimeJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?"regime-observed.db":marketDb+".regime");deviceBudget=new DeviceBudget(c.getApplicationContext());
         prospectiveJournal=new ProspectiveJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ProspectiveJournal.NAME:marketDb+".prospective");
         prospectivePlan=prospectiveJournal.plan();
@@ -73,7 +76,7 @@ public final class Engine implements AutoCloseable {
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
             ()->researchTasks.run(deviceBudget::sample,this::computeProspective,this::computeRegime,this::computeLifecycleShadow,this::computeScalp,this::computeHypothesisRetest),
-            ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}},deviceBudget::sample);
+            ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}captureObservationArchive();},deviceBudget::sample);
     }
     private void computeLifecycleShadow(){
         if(closed||lifecycle==null||lifecyclePlan==null||Thread.currentThread().isInterrupted())return;
@@ -380,14 +383,34 @@ public final class Engine implements AutoCloseable {
         return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
             .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
             .put("scope","active markets only; matured current segment max 120 minutes; counters since engine start; not exchange-wide completeness")
-            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("markets",rows);
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("markets",rows);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */
     public synchronized String diagnostics(long now,boolean verboseFeed){
         StringBuilder s=new StringBuilder(BuildIdentity.report()).append("\n").append(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.instrument.view().label(now,SystemClock.elapsedRealtime())).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(latestQuote(f)==null?"—":now-latestQuote(f).event).append(" | bookDepth=").append(freshQuote(f,now)==null?"—":freshQuote(f,now).depth);if(verboseFeed)s.append("\n  ").append(f.flow.coverage(now,f.bars).report());for(Quote q:new Quote[]{f.top,f.quote})if(q!=null)s.append(" | L").append(q.depth).append(" publish=").append(q.publishedAt).append(" cts=").append(q.matchingAt==0?"—":Long.toString(q.matchingAt)).append(" recv=").append(q.received).append(" seq=").append(q.sequence).append(" u=").append(q.updateId);for(FeedTelemetry.Observation o:f.telemetry.snapshot(SystemClock.elapsedRealtime())){if(verboseFeed)s.append("\n  ").append(o.summary());else s.append(" | ").append(o.compact());}if("linear".equals(f.market.category)){DerivativeState.Snapshot d=f.derivatives.snapshot(now);for(DerivativeState.Field field:DerivativeState.Field.values()){DerivativeState.Observation o=d.get(field);s.append(" | ").append(field.name()).append("=").append(o.quality).append("@").append(o.publishedAt==0?"—":Long.toString(o.publishedAt));}}}
         for(String category:Arrays.asList("spot","linear"))s.append("\nWS ").append(category).append(" · notices=").append(wsNoticeCounts.getOrDefault(category,0L)).append(" · ").append(wsNotices.getOrDefault(category,"—"));
-        return s.append("\n").append(agents.report()).append("\n").append(deviceBudget.report()).append("\nSQLite M1 ").append(writeLatency.snapshot().report()).append("\nSnapshot incl. lock wait ").append(snapshotLatency.snapshot().report()).append(" · ingress blocked mask=").append(ingressGaps.get()).append("\n").append(attemptStatus).append("\n").append(cohortStatus).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(ledgerReport).append("\n").append(hypothesisScheduler==null?"L09 · isolated test":hypothesisScheduler.report()).append("\n").append(experienceReport).append("\n").append(lifecycleStatus).append("\n").append(researchTasks.report()).append("\nВычислительные задачи:").append(supervisor.report()).toString();
+        return s.append("\n").append(observationStatus).append("\n").append(agents.report()).append("\n").append(deviceBudget.report()).append("\nSQLite M1 ").append(writeLatency.snapshot().report()).append("\nSnapshot incl. lock wait ").append(snapshotLatency.snapshot().report()).append(" · ingress blocked mask=").append(ingressGaps.get()).append("\n").append(attemptStatus).append("\n").append(cohortStatus).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(ledgerReport).append("\n").append(hypothesisScheduler==null?"L09 · isolated test":hypothesisScheduler.report()).append("\n").append(experienceReport).append("\n").append(lifecycleStatus).append("\n").append(researchTasks.report()).append("\nВычислительные задачи:").append(supervisor.report()).toString();
+    }
+    /** Sample every active instrument in the existing live lane. Copy only actual recent observations.
+     * No additional network clients, no model consumption, no database I/O under Engine monitor. */
+    private void captureObservationArchive(){
+        if(observationArchive==null||closed||Thread.currentThread().isInterrupted())return;
+        final List<com.enaclee.enaverse.data.MarketObservationArchive.Input> rows=new ArrayList<>();final long now;
+        synchronized(this){
+            now=System.currentTimeMillis();long minute=now/MIN;
+            if(closed||minute<=observationMinute)return;
+            observationMinute=minute;long elapsed=SystemClock.elapsedRealtime();
+            for(Feed f:feeds.values()){
+                boolean blocked=ingressBlocked(f);
+                rows.add(new com.enaclee.enaverse.data.MarketObservationArchive.Input(f.market.id,now,elapsed,
+                    blocked?null:freshQuote(f,now),blocked?null:f.book.levels(now,elapsed),f.derivatives.snapshot(now),f.instrument.view(),
+                    blocked?Collections.emptyList():f.flow.archiveMinutes(now,f.bars),blocked));
+            }
+        }
+        try{
+            synchronized(observationArchive){if(closed)return;observationStatus=observationArchive.append(rows,System.currentTimeMillis(),com.enaclee.enaverse.BuildConfig.SOURCE_SHA).report();}
+        }catch(Exception e){observationStatus="Rolling observations unavailable: "+e.getClass().getSimpleName();}
     }
     private void computeFlow(){
         final long now=System.currentTimeMillis();final long epoch;Map<String,List<OrderFlow.Sample>> data=new LinkedHashMap<>();
@@ -447,6 +470,7 @@ public final class Engine implements AutoCloseable {
         synchronized(this){closed=true;listener=()->{};}agents.close();
         if(hypothesisScheduler!=null)hypothesisScheduler.close();
         if(lifecycle!=null)synchronized(lifecycle){lifecycle.close();}
+        if(observationArchive!=null)synchronized(observationArchive){observationArchive.close();}
         synchronized(this){store.close();}
         synchronized(ledger){ledger.close();}
         synchronized(regimeJournal){regimeJournal.close();}

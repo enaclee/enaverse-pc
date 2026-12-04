@@ -35,6 +35,21 @@ public final class Book {
             lastEvent=event;matchingClock=usesMatching;lastPublished=published;if(seq>0)lastSequence=seq;lastQuote=q;ready=true;update=u;return q;
         }catch(RuntimeException e){resetForRepair();throw e;}
     }
+    /** Actual bounded L50 state at the last accepted update, not synthetic depth history.
+     * Each call returns detached copies. Caller owns the existing Engine synchronization. */
+    public static final class Levels {
+        public final Market.Quote quote;
+        public final double[][] bids,asks;
+        Levels(Market.Quote q,double[][] b,double[][] a){quote=q;bids=b;asks=a;}
+    }
+    private static double[][] copyLevels(NavigableMap<Double,Double> levels){
+        double[][] out=new double[levels.size()][2];int i=0;
+        for(Map.Entry<Double,Double> row:levels.entrySet()){out[i][0]=row.getKey();out[i++][1]=row.getValue();}
+        return out;
+    }
+    public Levels levels(long now,long elapsed){
+        return ready&&lastQuote!=null&&lastQuote.fresh(now,elapsed)?new Levels(lastQuote,copyLevels(bids),copyLevels(asks)):null;
+    }
     public static final class Depth {
         public final double bidSize,askSize,change;public final int bids,asks;public final long received,published;
         Depth(double b,double a,int bn,int an,double c,long r,long p){bidSize=b;askSize=a;bids=bn;asks=an;change=c;received=r;published=p;}

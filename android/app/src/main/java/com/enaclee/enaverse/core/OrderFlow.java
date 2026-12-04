@@ -112,6 +112,22 @@ public final class OrderFlow {
         for(long t=from;t<end;t+=MIN)counts.merge(coverageState(t,minutes.get(t),bars.get(t)),1,Integer::sum);
         return new Coverage(from,end,counts,this);
     }
+    /** First observed archive candidate for recent matured minutes. Partial bins remain partial;
+     * historical data without actual trades is never reconstructed. The price bins are logarithmic. */
+    public static final class ArchiveMinute{
+        public final Candle candle;public final CoverageState state;public final double barVolume;
+        ArchiveMinute(Candle c,CoverageState s,double v){candle=c;state=s;barVolume=v;}
+    }
+    public List<ArchiveMinute> archiveMinutes(long now,NavigableMap<Long,Bar> bars){
+        List<ArchiveMinute> out=new ArrayList<>();long end=now-2*MIN;
+        if(end<=0)return out;
+        for(Map.Entry<Long,Minute> e:minutes.subMap(Math.max(0,now-6*MIN),true,end,true).entrySet()){
+            long t=e.getKey();Minute m=e.getValue();Bar b=bars.get(t);CoverageState state=coverageState(t,m,b);
+            boolean partial=m.partial||t<start||b==null||Math.abs(m.base-b.v)>Math.max(1e-8,b.v*.01);
+            out.add(new ArchiveMinute(new Candle(t,m,partial),state,b==null?Double.NaN:b.v));
+        }
+        return Collections.unmodifiableList(out);
+    }
     public List<Sample> settled(long now,NavigableMap<Long,Bar> bars){
         List<Sample> out=new ArrayList<>();
         for(Map.Entry<Long,Minute> e:minutes.tailMap(now-CANDLES*MIN,true).entrySet()){

@@ -1,7 +1,7 @@
 name: ENAVERSE Android v7
 on:
   push:
-    branches: [main, android-v7, android-v7-native-agents, android-field-audit-r01]
+    branches: [main, android-v7, android-v7-native-agents, android-field-audit-r01, android-field-audit-r01-evidence]
   pull_request:
     branches: [main, android-v7-native-agents]
   workflow_dispatch:

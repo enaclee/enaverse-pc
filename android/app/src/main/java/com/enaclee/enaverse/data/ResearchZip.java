@@ -12,7 +12,7 @@ import com.enaclee.enaverse.BuildConfig;
 public final class ResearchZip{
     private static final long LIMIT=512L*1024*1024;
     private static final int MAX_ENTRIES=1024;
-    private static final String[][] DBS={{"02_market","enacore7.db"},{"03_forecasts","model-attempts.db"},{"03_forecasts","prospective-validation.db"},{"03_forecasts","actual-model-cohort.db"},{"04_research","research-evidence.db"},{"04_research","hypothesis-research.db"},{"04_research","holdout-registry.db"},{"04_research","model-lifecycle.db"},{"04_research","regime-observed.db"}};
+    private static final String[][] DBS={{"02_market","enacore7.db"},{"02_market",MarketObservationArchive.NAME},{"03_forecasts","model-attempts.db"},{"03_forecasts","prospective-validation.db"},{"03_forecasts","actual-model-cohort.db"},{"04_research","research-evidence.db"},{"04_research","hypothesis-research.db"},{"04_research","holdout-registry.db"},{"04_research","model-lifecycle.db"},{"04_research","regime-observed.db"}};
     private static final String[][] DIRS={{"05_datasets","research-datasets"},{"06_reports","walk-forward"},{"06_reports","multi-market-research"},{"06_reports","hypothesis-multi"},{"07_events","event-captures"}};
     private ResearchZip(){}
     private static void cancel()throws IOException{if(Thread.currentThread().isInterrupted())throw new IOException("Экспорт прерван");}

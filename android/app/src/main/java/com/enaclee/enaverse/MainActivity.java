@@ -58,9 +58,21 @@ public final class MainActivity extends Activity {
     };
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);selected=getPreferences(MODE_PRIVATE).getString("market","linear:BTCUSDT");interval=getPreferences(MODE_PRIVATE).getInt("interval",60);if(!ChartSeries.valid(interval))interval=60;scalpMode=getPreferences(MODE_PRIVATE).getBoolean("cscalp",false)&&interval==60;
-        workspace=Workspace.restore(getPreferences(MODE_PRIVATE).getString("workspace",scalpMode?"SCALP":"MARKET"));if(workspace==Workspace.ASSISTANT)workspace=Workspace.MARKET;
+        workspace=Workspace.restore(getPreferences(MODE_PRIVATE).getString("workspace",scalpMode?"SCALP":"MARKET"));
         if(b!=null){workspace=Workspace.restore(b.getString("workspace",workspace.name()));modelHorizon=Math.max(1,Math.min(5,b.getInt("modelHorizon",5)));historyMarket=b.getString("historyMarket","");pendingHistoryFile=b.getString("pendingHistoryFile");pendingCaptureName=b.getString("pendingCaptureName");selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedSelection=b.getLong("selection",-1);}
+        final Context app=getApplicationContext();snapshots.execute(()->retireLegacyLogin(app));
         if(!ChartSeries.valid(interval))interval=60;if(!full){scalpMode=workspace==Workspace.SCALP;if(scalpMode)interval=60;}build();setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    }
+    /** Narrow upgrade cleanup of retired login material; never opens or deletes a database. */
+    private static void retireLegacyLogin(Context app){
+        android.content.SharedPreferences marker=app.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);
+        if(marker.getBoolean("retired_chat_login_v1",false))return;
+        try{
+            java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+            if(ks.containsAlias("enaverse-assistant-oauth-v1"))ks.deleteEntry("enaverse-assistant-oauth-v1");
+            if(app.deleteSharedPreferences("assistant-auth-v1")&&app.deleteSharedPreferences("AssistantActivity"))
+                marker.edit().putBoolean("retired_chat_login_v1",true).commit();
+        }catch(Exception e){android.util.Log.w("ENAVERSE","Legacy login cleanup will retry on next launch");}
     }
     @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
@@ -125,8 +137,8 @@ public final class MainActivity extends Activity {
         workspaceTitle=text(workspace.label,14,true);title.addView(workspaceTitle);Button menu=btn("⋯");menu.setContentDescription("Настройки и резервные копии");menu.setOnClickListener(v->selectWorkspace(Workspace.SETTINGS));title.addView(menu);shell.addView(title);
         workspaceScroll=new ScrollView(this);workspaceScroll.setFillViewport(true);workspaceScroll.setBackgroundColor(bg());workspaceScroll.addView(content);shell.addView(workspaceScroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout nav=horizontal();nav.setPadding(dp(6),dp(4),dp(6),dp(4));
-        for(Workspace w:new Workspace[]{Workspace.MARKET,Workspace.SCALP,Workspace.RESEARCH,Workspace.HISTORY,Workspace.ASSISTANT}){
-            Button button=btn(w==Workspace.RESEARCH?"Исслед.":w==Workspace.ASSISTANT?"Чат":w.label);button.setTextSize(11);button.setPadding(dp(2),dp(4),dp(2),dp(4));button.setContentDescription(w.label);button.setId(View.generateViewId());navigation.put(w,button);
+        for(Workspace w:new Workspace[]{Workspace.MARKET,Workspace.SCALP,Workspace.RESEARCH,Workspace.HISTORY}){
+            Button button=btn(w==Workspace.RESEARCH?"Исслед.":w.label);button.setTextSize(11);button.setPadding(dp(2),dp(4),dp(2),dp(4));button.setContentDescription(w.label);button.setId(View.generateViewId());navigation.put(w,button);
             button.setOnClickListener(v->selectWorkspace(w));nav.addView(button,new LinearLayout.LayoutParams(0,-2,1));
         }shell.addView(nav);
         shell.requestApplyInsets();
@@ -166,13 +178,13 @@ public final class MainActivity extends Activity {
         maintenanceStatus=text("Сохраняются свечи, прогнозы, результаты проверки и архив минутных объёмов.",12,true);maintenance.addView(maintenanceStatus);
         Button backup=btn("Сохранить резервную копию");backup.setOnClickListener(v->chooseBackup(false));maintenance.addView(backup);
         Button restore=btn("Восстановить резервную копию");restore.setOnClickListener(v->chooseBackup(true));maintenance.addView(restore);
-        maintenance.addView(text("Архив состояний гипотез хранится отдельно. Переписки ассистента в эти файлы не входят.",12,true));
+        maintenance.addView(text("Архив состояний гипотез хранится отдельно от рыночных данных.",12,true));
         Button exportEvidence=btn("Сохранить архив гипотез");exportEvidence.setOnClickListener(v->chooseBackup(false,true));maintenance.addView(exportEvidence);
         Button importEvidence=btn("Восстановить архив гипотез");importEvidence.setOnClickListener(v->chooseBackup(true,true));maintenance.addView(importEvidence);
         root=panel(content,Workspace.HISTORY);
         LinearLayout historyCard=card("Журнал прогнозов");historyIntro=text("Выбери рынок и открой журнал. Исторический экран и будущие проверки не смешиваются.",13,true);historyCard.addView(historyIntro);
         Button historyOpen=btn("Открыть журнал · фильтры");historyOpen.setOnClickListener(v->historyDialog());historyCard.addView(historyOpen);
-        Button attempts=btn("Причины отсутствия прогноза");attempts.setOnClickListener(v->attemptHistoryDialog());historyCard.addView(attempts);
+        Button statusHistory=btn("Причины отсутствия прогноза");statusHistory.setOnClickListener(v->attemptHistoryDialog());historyCard.addView(statusHistory);
         Button archiveMarket=btn("Рынок из локального архива");archiveMarket.setOnClickListener(v->archiveMarkets(""));historyCard.addView(archiveMarket);
         Button notes=btn("Сохранённые наблюдения");notes.setOnClickListener(v->showObservations());historyCard.addView(notes);
         Button gap=btn("Качество истории · 7 суток");gap.setOnClickListener(v->historyQuality());historyCard.addView(gap);
@@ -256,10 +268,9 @@ public final class MainActivity extends Activity {
         if(chartPanel!=null)chartPanel.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         for(Map.Entry<Workspace,LinearLayout> e:panels.entrySet())e.getValue().setVisibility(e.getKey()==workspace?View.VISIBLE:View.GONE);
         for(Map.Entry<Workspace,Button> e:navigation.entrySet())style(e.getValue(),e.getKey()==workspace);
-        if(historyIntro!=null)set(historyIntro,archiveSelection()+"\nЖурнал опубликованных точек; неопубликованные попытки доступны в исследованиях.");
+        if(historyIntro!=null)set(historyIntro,archiveSelection()+"\nОпубликованные точки и наблюдаемые причины отсутствия прогноза — раздельно.");
     }
     private void selectWorkspace(Workspace w){
-        if(w==Workspace.ASSISTANT){startActivity(new Intent(this,AssistantActivity.class).putExtra("market",selected).putExtra("dark",dark));return;}
         workspace=w;layoutRevision++;
         if(w==Workspace.SCALP){scalpMode=true;if(interval!=60)setInterval(60);scalpMode=true;if(service!=null&&!service.active())startSession();}
         else scalpMode=false;

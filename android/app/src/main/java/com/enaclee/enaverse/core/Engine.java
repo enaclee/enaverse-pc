@@ -206,7 +206,7 @@ public final class Engine implements AutoCloseable {
             synchronized(this){if(!closed&&generation==scalpGeneration&&id.equals(scalpId)&&archive!=null)ledgerReport=archive;}}
         changed();
     }
-    /** Read-only bounded assistant archive query; do not hold engine monitor during disk I/O. */
+    /** Read-only bounded archive query; do not hold engine monitor during disk I/O. */
     public org.json.JSONObject archivedMarkets(String after,int limit)throws org.json.JSONException{
         synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.archivedMarkets(after,limit);}
     }
@@ -221,10 +221,10 @@ public final class Engine implements AutoCloseable {
     public org.json.JSONObject attemptHistory(String id,String family,int days,String build,String filter,long asOf)throws org.json.JSONException{
         synchronized(modelAttempts){if(closed)throw new IllegalStateException("Engine stopped");return modelAttempts.statusHistory(id,family,days,build,filter,asOf);}
     }
-    public org.json.JSONObject assistantRows(String id,String table,long before,int afterH,int limit)throws org.json.JSONException{
+    public org.json.JSONObject archiveRows(String id,String table,long before,int afterH,int limit)throws org.json.JSONException{
         final boolean active;
         synchronized(this){if(closed)throw new IllegalStateException("Engine stopped");active=feeds.containsKey(id);}
-        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");if(!active&&!store.hasArchivedMarket(id))throw new IllegalArgumentException("Unknown market");return store.assistantRows(id,table,before,afterH,limit);}
+        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");if(!active&&!store.hasArchivedMarket(id))throw new IllegalArgumentException("Unknown market");return store.archiveRows(id,table,before,afterH,limit);}
     }
     public synchronized ResearchGraph researchGraph(String id){return !closed&&scalpId.equals(id)?researchGraph:null;}
     public synchronized void listen(Runnable r){if(!closed)listener=r==null?()->{}:r;}
@@ -343,7 +343,7 @@ public final class Engine implements AutoCloseable {
         return "Свежие котировки "+q+"/"+feeds.size()+" · закрытые свечи "+b+"/"+feeds.size()+"\n"+discovery+"\nЦиклы расчёта "+computeCount+" · последний "+computeMs+" мс"+(computeError.isEmpty()?"":"\nВычисления: "+computeError);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
-    /** Full diagnostics for the operator; bounded compact source status for the assistant. */
+    /** Full or compact diagnostics for the operator. */
     public synchronized String diagnostics(long now,boolean verboseFeed){
         StringBuilder s=new StringBuilder(BuildIdentity.report()).append("\n").append(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.instrument.view().label(now,SystemClock.elapsedRealtime())).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(latestQuote(f)==null?"—":now-latestQuote(f).event).append(" | bookDepth=").append(freshQuote(f,now)==null?"—":freshQuote(f,now).depth);for(Quote q:new Quote[]{f.top,f.quote})if(q!=null)s.append(" | L").append(q.depth).append(" publish=").append(q.publishedAt).append(" cts=").append(q.matchingAt==0?"—":Long.toString(q.matchingAt)).append(" recv=").append(q.received).append(" seq=").append(q.sequence).append(" u=").append(q.updateId);for(FeedTelemetry.Observation o:f.telemetry.snapshot(SystemClock.elapsedRealtime())){if(verboseFeed)s.append("\n  ").append(o.summary());else s.append(" | ").append(o.compact());}if("linear".equals(f.market.category)){DerivativeState.Snapshot d=f.derivatives.snapshot(now);for(DerivativeState.Field field:DerivativeState.Field.values()){DerivativeState.Observation o=d.get(field);s.append(" | ").append(field.name()).append("=").append(o.quality).append("@").append(o.publishedAt==0?"—":Long.toString(o.publishedAt));}}}
         for(String category:Arrays.asList("spot","linear"))s.append("\nWS ").append(category).append(" · notices=").append(wsNoticeCounts.getOrDefault(category,0L)).append(" · ").append(wsNotices.getOrDefault(category,"—"));

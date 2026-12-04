@@ -30,7 +30,38 @@ def main():
     current=tree("HEAD")
     result=compare(base,current)
     print(json.dumps({"baseline":len(base),"current":len(current),**result},indent=2))
-    if result["missing"]:
-        raise SystemExit("Audited files removed; explicit migration/approval required.")
+    # Owner explicitly retired the Android chat on 2026-12-04; exact paths only.
+    approved_retired = {
+        "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantLayoutDeviceTest.java",
+        "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantMemoryDeviceTest.java",
+        "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantRuntimeDeviceTest.java",
+        "android/app/src/main/java/com/enaclee/enaverse/AssistantActivity.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantContext.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantEvents.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantLoop.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantMarkdown.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantPrompt.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantRuntime.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/ChatExport.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/ReasoningSettings.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/SourcePatch.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantGitHub.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantMemory.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantOAuthProtocol.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantOpenAI.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantVault.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/AssistantLoopTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/AssistantOAuthTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/AssistantPromptTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/ChatExportTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/ReasoningSettingsTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/SourcePatchTest.java",
+        "android/docs/ASSISTANT.md",
+    }
+    assert approved_retired <= set(base), "Retirement allowlist not in baseline"
+    if set(result["missing"]) - approved_retired:
+        raise SystemExit("Unapproved audited files removed; explicit migration/approval required.")
+    if approved_retired & set(current):
+        raise SystemExit("Retired assistant baseline paths reintroduced without scope revision.")
 if __name__=="__main__":
     main()

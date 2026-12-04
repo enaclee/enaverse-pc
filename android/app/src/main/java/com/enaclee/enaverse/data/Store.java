@@ -65,8 +65,8 @@ public final class Store extends SQLiteOpenHelper {
             while(c.moveToNext())out.add(new com.enaclee.enaverse.core.FlowResearch.Observation(c.getLong(0),c.getLong(1),c.getDouble(2),c.getDouble(3)));
         }return out;
     }
-    /** Fixed read-only query shapes. No arbitrary SQL from the assistant. */
-    public synchronized org.json.JSONObject assistantRows(String id,String table,long before,int afterH,int limit)throws org.json.JSONException{
+    /** Fixed read-only archive query shapes. No arbitrary SQL. */
+    public synchronized org.json.JSONObject archiveRows(String id,String table,long before,int afterH,int limit)throws org.json.JSONException{
         if(limit<1||limit>200||before<0||afterH<0||afterH>5)throw new IllegalArgumentException("Invalid query bounds");
         String columns,time;switch(table){
             case "bars":columns="t,o,h,l,c,v";time="t";break;

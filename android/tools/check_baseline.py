@@ -60,6 +60,23 @@ def main():
         "android/app/src/test/java/com/enaclee/enaverse/core/ReasoningSettingsTest.java",
         "android/app/src/test/java/com/enaclee/enaverse/core/SourcePatchTest.java",
         "android/docs/ASSISTANT.md",
+        # Owner-approved retirement of the legacy PC product from the Android-only branch.
+        ".github/workflows/windows.yml",
+        "ai_provider.py",
+        "analytics_app.py",
+        "app.py",
+        "codex_bridge.py",
+        "codex_context.py",
+        "core_host.py",
+        "paper.py",
+        "start.cmd",
+        "tests/test_app.py",
+        "tests/test_codex_context.py",
+        "tests/test_packaged.py",
+        "tests/test_v2.py",
+        "web/app.js",
+        "web/index.html",
+        "web/style.css",
     }
     assert approved_retired <= set(base), "Retirement allowlist not in baseline"
     if set(result["missing"]) - approved_retired:

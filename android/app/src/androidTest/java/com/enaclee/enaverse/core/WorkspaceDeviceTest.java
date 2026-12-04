@@ -22,7 +22,7 @@ public class WorkspaceDeviceTest{
         return null;
     }
     private static void screenshot(Instrumentation i,String name)throws Exception{
-        i.waitForIdleSync();Bitmap b=i.getUiAutomation().takeScreenshot();assertNotNull(b);File dir=i.getTargetContext().getExternalFilesDir("workspace-screens");assertNotNull(dir);if(!dir.exists())assertTrue(dir.mkdirs());
+        i.waitForIdleSync();Bitmap b=i.getUiAutomation().takeScreenshot();assertNotNull(b);File dir=new File(i.getTargetContext().getFilesDir(),"workspace-screens");assertNotNull(dir);if(!dir.exists())assertTrue(dir.mkdirs());
         try(OutputStream o=new FileOutputStream(new File(dir,name+".png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,o));}finally{b.recycle();}
     }
     @Test public void actualWorkspacesKeepChartAndOfflineStates()throws Exception{
@@ -40,6 +40,23 @@ public class WorkspaceDeviceTest{
             inst.runOnMainSync(()->{find(root,"Настройки и резервные копии").performClick();assertTrue(root.findViewWithTag("panel-SETTINGS").isShown());find(root,"Рынок").performClick();assertSame(chart,root.findViewWithTag("market-chart"));assertTrue(chart.isShown());});
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
         assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));
+    }
+    @Test public void scalpWorkspaceOfflineAndLocalNotes()throws Exception{
+        Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
+        android.content.SharedPreferences pref=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);String old=pref.getString("workspace","MARKET");boolean oldScalp=pref.getBoolean("cscalp",false);int oldInterval=pref.getInt("interval",60);
+        pref.edit().putString("workspace","SCALP").putBoolean("cscalp",true).putInt("interval",60).commit();
+        MainActivity activity=null;
+        try{
+            activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));MainActivity actual=activity;
+            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);assertTrue(root.findViewWithTag("panel-CHART").isShown());assertNotNull(find(root,"CScalp"));});
+            screenshot(inst,"cscalp-offline");
+        }finally{if(activity!=null){MainActivity actual=activity;inst.runOnMainSync(actual::finish);inst.waitForIdleSync();}pref.edit().putString("workspace",old).putBoolean("cscalp",oldScalp).putInt("interval",oldInterval).commit();}
+        Market a=null,b=null;for(Market m:Market.defaults()){if("linear:BTCUSDT".equals(m.id))a=m;if("spot:BTCUSDT".equals(m.id))b=m;}assertNotNull(a);assertNotNull(b);
+        long now=System.currentTimeMillis();Engine.QuoteObservation x=new Engine.QuoteObservation(a,new Market.Quote(now-1000,now,100,102,0),now,null),y=new Engine.QuoteObservation(b,new Market.Quote(now-500,now,99,101,0),now,null);
+        assertTrue(MarketPresentation.comparison(x,y).contains("100.000"));assertTrue(MarketPresentation.comparison(x,new Engine.QuoteObservation(b,null,now,null)).contains("отсутствует"));
+        final String suffix=UUID.randomUUID().toString();Context isolated=new android.content.ContextWrapper(c){@Override public android.content.SharedPreferences getSharedPreferences(String name,int mode){return c.getSharedPreferences(name+"-"+suffix,mode);}};
+        try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(x),"Проверка заметки");JSONArray rows=com.enaclee.enaverse.data.ObservationNotes.read(isolated);assertEquals(1,rows.length());assertEquals("USER_NOTE_NOT_MODEL_EVIDENCE",rows.getJSONObject(0).getString("role"));assertEquals("linear:BTCUSDT",rows.getJSONObject(0).getJSONObject("observation").getString("market"));try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(y),"");fail();}catch(IllegalArgumentException expected){}}
+        finally{c.deleteSharedPreferences("workspace-observations-v1-"+suffix);}
     }
     @Test public void filteredJournalPreservesUnknownAndConflict()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String db="workspace-history-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";

@@ -170,3 +170,5 @@ Required PerformanceFixtureDeviceTest burst/slow-consumer loss accounting, nativ
 ResearchTaskGraphTest verifies actual ordered invocation, optional resource deferral and dependent memory skip after research error. CI device benchmark log retained. CI pending.
 
 Required WorkspaceDeviceTest actual MainActivity navigation, preserved chart instance, offline state labels, actual filtered SQLite journal and unknown/conflict fixture. UiAutomation screenshots market-offline/research/history required in device-test artifact. CI pending.
+
+WorkspaceDeviceTest scalpWorkspaceOfflineAndLocalNotes: actual offline CScalp workspace screenshot, real quote comparison/refusal, persisted isolated user note and invalid note refusal. Four actual APK screenshots required. CI pending.

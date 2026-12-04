@@ -7,3 +7,5 @@
 - Mandatory emulator tests for actual activity navigation, chart identity, empty/stale/analogs states, exact build/horizon filter and conflict fixture. Screenshot capture via UiAutomation and required CI artifact. CI pending. Physical user workflow, accessibility at large font/landscape, comparison of two live markets, saved notes, full history abstention filter and calibrated production forecast integration remain open; no mock screenshots.
 
 Additional instruments: atomic two-market quote observation under Engine monitor with 1.5s publication alignment guard, same-asset USDT relative quote difference only; explicit user notes saved with timestamped quote/last-close snapshot (max 64, local separate preferences, not training or market backup), standalone JSON export. No automatic deletion. CI pending.
+
+CScalp offline screen and explicit observation-note persistence fixture added; synchronized quote comparison tested with matched and missing quotes. Screenshot files read from actual debug APK sandbox using run-as, four required PNGs. Fullscreen exit aligns restored workspace with current CScalp state. CI pending.

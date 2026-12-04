@@ -190,3 +190,5 @@ L14 train-only: PC ResearchCliTest asserts actual matured TRAIN fit, exact membe
 Owner override: previous PC tests are retired with the worker. Required Android ModelLibraryDeviceTest.trainOnlyOnDeviceExcludesTestAndRefusesEmpty verifies real shared trainOnly implementation, exact training membership/embargo and TEST mutation invariance, insufficient samples null. Prior Android archive export test retained. CI pending.
 
 L14 local dataset-bound verification: required LifecycleStudyDeviceTest.datasetBoundVerificationRejectsSelfConsistentWrongTraining; actual ModelLifecycleDeviceTest.restartAndBlockedPromotionRace verifies private dataset readback, exact candidate reconstruction, missing source refusal and unchanged champion. No independent predictive proof. CI pending.
+
+L14 follow-up: required restartAndBlockedPromotionRace also verifies validation-inclusive local audit and rejects altered registry build before restoring original metadata. CI pending.

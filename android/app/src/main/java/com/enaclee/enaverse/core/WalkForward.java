@@ -8,10 +8,10 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * Fixed candidates and thresholds; all trials retained. Not blind final OOS or promotion. */
 public final class WalkForward {
     private WalkForward(){}
-    public static final String VERSION="walk-forward-development-v1";
+    public static final String VERSION="walk-forward-development-v2";
     public static final int FOLD_MINUTES=360, MAX_ORIGINS=512, MIN_FIT=60, MIN_TUNE=30, MAX_SCALP=32;
     private static final double[] WEIGHTS={-1,0,1};
-    private static final String[] NAMES={"persistence","train-median","reversal","zero-slope","momentum","inner-selected","cscalp-own-legacy"};
+    private static final String[] NAMES={"persistence","train-median","reversal","momentum","inner-selected","cscalp-own-legacy"};
     private static final double[] Q={.1,.5,.9};
     private static final class Sample{
         final long origin,available;final double x,y;
@@ -123,9 +123,9 @@ public final class WalkForward {
             double x=ds.horizon*log(a.bar.c,b.bar.c);
             Prediction[] predicted=null;
             if(coefficients!=null){
-                predicted=new Prediction[6];predicted[0]=new Prediction(0,0,0);predicted[1]=coefficients[1];
-                for(int i=0;i<3;i++){Prediction p=coefficients[i];double shift=WEIGHTS[i]*x;predicted[i+2]=new Prediction(p.lo+shift,p.mid+shift,p.hi+shift);}
-                predicted[5]=predicted[selected+2];
+                predicted=new Prediction[5];predicted[0]=new Prediction(0,0,0);predicted[1]=coefficients[1];
+                Prediction r=coefficients[0],m=coefficients[2];predicted[2]=new Prediction(r.lo-x,r.mid-x,r.hi-x);predicted[3]=new Prediction(m.lo+x,m.mid+x,m.hi+x);
+                predicted[4]=predicted[selected==0?2:selected==1?1:3];
             }
             // Actual CScalp own algorithm, strict as-of map, no peer or target data.
             Prediction scalp=null;
@@ -146,7 +146,7 @@ public final class WalkForward {
             ResearchDataset.Row target=rows.get(o+(ds.horizon-1)*MIN);
             if(!eligible(target,ds.frozen)){slot.put("state","TARGET_UNAVAILABLE");slots.put(slot);continue;}
             double y=log(target.bar.c,a.bar.c);slot.put("actual",y);
-            if(scalp!=null){scalpPairs++;metrics[6].add(o,scalp,y);scalpBase.add(o,new Prediction(0,0,0),y);}
+            if(scalp!=null){scalpPairs++;metrics[5].add(o,scalp,y);scalpBase.add(o,new Prediction(0,0,0),y);}
             if(predicted==null){slot.put("state","INSUFFICIENT_TRAIN_TUNE");slots.put(slot);continue;}
             eligible++;JSONArray preds=new JSONArray();for(int i=0;i<predicted.length;i++){metrics[i].add(o,predicted[i],y);preds.put(predicted[i].json());}
             slot.put("state","SCORED").put("predictions",preds);slots.put(slot);

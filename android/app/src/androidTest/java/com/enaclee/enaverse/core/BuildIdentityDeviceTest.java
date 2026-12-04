@@ -11,6 +11,12 @@ public class BuildIdentityDeviceTest {
         assertEquals(expected,BuildConfig.SOURCE_SHA);
         assertEquals("debug",BuildConfig.BUILD_TYPE);
         assertTrue(BuildIdentity.report().contains(expected));
-        assertTrue(BuildIdentity.report().contains("рынок v6"));
+        android.content.Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String name="identity-"+java.util.UUID.randomUUID()+".db";
+        try(com.enaclee.enaverse.data.Store store=new com.enaclee.enaverse.data.Store(c,name)){
+            int version=store.getReadableDatabase().getVersion();
+            assertEquals(7,version);
+            assertTrue(BuildIdentity.report().contains("рынок v"+version));
+        }finally{c.deleteDatabase(name);}
     }
 }

@@ -1,0 +1,2 @@
+# ADR — atomic publication provenance
+One SQLite transaction with path and identity; deduplicated membership in market schema7. Keep existing legacy rows and compatible legacy methods; Engine must use evidence-required entry points. Refuse missing evidence or quota rather than publishing an untraceable new prediction. Portable v7 snapshot, restore v3–6 without fabrication. No automatic pruning. Supplied snapshot digest is not point-in-time proof. Physical cost and quota policy need further measurements.

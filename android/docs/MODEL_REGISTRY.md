@@ -10,3 +10,9 @@ None has sealed independent evidence/calibration across all horizons. Do not pro
 L06 checkpoints: run 83 actual journal audit, run 85 input/output digest and observed states. Forecast/CScalp remain PROSPECTIVE_RESEARCH_PENDING, no verified model skill. L06.3b2 records actual split/fit/scored/neighbor origins when split reached; sidecar v2 candidate, not full numeric feature lineage or frozen artifact.
 
 Development protocol walk-forward-development-v1: persistence, train median, fixed reversal/zero-slope/momentum residual quantiles, inner-selected, bounded legacy CScalp own. No promotion. Forecast and CScalp peer require multi-market archive.
+
+L06.3b3 candidate: Engine publication requires atomic input/output/membership identity in market v7. Legacy model status unchanged; no full feature availability or validated skill.
+
+Actual-model-cohort-v1 candidate: Forecast legacy and dynamically selected CScalp own/peer; 288 fixed slots, 1–5m, paired persistence, no promotion. Missing selection explicitly not equivalent to independent own/peer evaluation.
+
+walk-forward-development-v2 candidate removes redundant zero-slope entry (same as train median), same fixed weights and selection. Local real reference showed no robust skill, no promotion.

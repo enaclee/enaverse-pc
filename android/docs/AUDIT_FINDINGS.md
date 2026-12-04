@@ -15,13 +15,13 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | D09 | P1 | L03 | History coverage | CODE_READY — 90-day checkpoint and coverage; actual multi-month history pending |
 | D10 | P1 | L03/L04 | Microstructure capacity/coverage | IN_PROGRESS — separate aggregate/footprint flags and native units in L04 candidate; physical coverage pending |
 | D11 | P1 | L03 | Event capture/replay | DEVICE_VERIFIED runs 72–73 baseline; extended replay candidate, live parity pending |
-| M01 | P0 | L06/L07 | Per-horizon validation | IN_PROGRESS — journal audit run 83; walk-forward, full metrics and real evidence pending |
-| M02 | P0 | L03/L06 | Frozen OOS/experiment registry | CODE_READY — immutable source datasets and partitions; L06 fixed local cohort and seal device verified runs 80–81; actual-model sealed holdout pending |
+| M01 | P0 | L06/L07 | Per-horizon validation | IN_PROGRESS — journal audit run 83, development walk-forward run 91; actual multi-market replay, full independent evidence pending |
+| M02 | P0 | L03/L06 | Frozen OOS/experiment registry | CODE_READY — immutable source datasets and partitions; L06 fixed local cohort and seal device verified runs 80–81; development walk-forward run 91; actual-model prospective candidate, true independent sealed holdout pending |
 | M03 | P1 | L06/L07 | KNN fair comparison and OOD | NOT_STARTED |
 | M04 | P1 | L05 | Regime discovery | CODE_READY — fixed observed-state baseline and experimental filters; real time-block and downstream lift evidence pending |
-| M05 | P1 | L06/L09 | Multiple hypothesis control | NOT_STARTED |
+| M05 | P1 | L06/L09 | Multiple hypothesis control | IN_PROGRESS — fixed trials and no outer selection, formal multiplicity/replication pending |
 | M06 | P1 | L09/L10 | Executable retest and drift | NOT_STARTED |
-| M07 | P1 | L06/L10 | Versioned model journal | IN_PROGRESS — input/output digest and attempt states run 85; membership candidate, atomic publication pending |
+| M07 | P1 | L06/L10 | Versioned model journal | IN_PROGRESS — input/output digest and attempt states run 85; membership verified run 87; atomic v7 migration and actual cohort integrated candidate |
 | M08 | P1 | L08 | Probability calibration | NOT_STARTED |
 | M09 | P1 | L04/L07 | Incremental feature lift | CODE_READY — shared descriptive/candidate features; ablation and lift unvalidated |
 | M10 | P1 | L06/L08 | Decision latency and anchor | IN_PROGRESS — journal anchor/outcome audit run 83; full as-of/latency/abstention evidence pending |

@@ -6,7 +6,7 @@ public final class BuildIdentity {
     public static String report(){
         return "ENAVERSE "+BuildConfig.VERSION_NAME+" ("+BuildConfig.VERSION_CODE+") · "+BuildConfig.BUILD_TYPE
             +"\nИсходный коммит: "+BuildConfig.SOURCE_SHA
-            +"\nСхемы: рынок v6 · память ассистента v1 · доказательства v1 · snapshot v4"
+            +"\nСхемы: рынок v7 · память ассистента v1 · доказательства v1 · snapshot v4"
             +"\nМодели: legacy Forecast (unversioned), cscalp-knn-v1-own/peer, flow-v1"
             +"\nПризнаки: "+FeatureFrame.VERSION+" (research/descriptive) · проверенных артефактов моделей пока нет.";
     }

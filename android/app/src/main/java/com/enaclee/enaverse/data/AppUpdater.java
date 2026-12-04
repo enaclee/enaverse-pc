@@ -17,7 +17,7 @@ public final class AppUpdater {
         public final long version,size;public final String tag,digest,url;
         Release(long v,long s,String t,String d,String u){version=v;size=s;tag=t;digest=d;url=u;}
     }
-    private static long version(PackageInfo p){return Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;}
+    private static long version(PackageInfo p){return androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(p);}
     public static long installed(Context c)throws Exception{return version(c.getPackageManager().getPackageInfo(PACKAGE,0));}
     public static String installedName(Context c){try{return c.getPackageManager().getPackageInfo(PACKAGE,0).versionName;}catch(Exception e){return "—";}}
     private static byte[] read(InputStream in,long cap)throws IOException{
@@ -47,13 +47,18 @@ public final class AppUpdater {
             JSONArray a=new JSONArray(new String(read(r.body().byteStream(),4*1024*1024),java.nio.charset.StandardCharsets.UTF_8));return select(a,installed(c));
         }
     }
+    // API 26–27 only: signingInfo and GET_SIGNING_CERTIFICATES were introduced in API 28.
+    @SuppressWarnings("deprecation")
+    private static Signature[] legacySignatures(PackageInfo p){return p.signatures;}
+    @SuppressWarnings("deprecation")
+    private static int legacySigningFlag(){return PackageManager.GET_SIGNATURES;}
     private static Set<String> signers(PackageInfo p)throws Exception{
-        Signature[] signatures=Build.VERSION.SDK_INT>=28?(p.signingInfo==null?null:p.signingInfo.getApkContentsSigners()):p.signatures;
+        Signature[] signatures=Build.VERSION.SDK_INT>=28?(p.signingInfo==null?null:p.signingInfo.getApkContentsSigners()):legacySignatures(p);
         if(signatures==null||signatures.length==0)throw new IOException("Missing signing certificate");
         Set<String> out=new TreeSet<>();for(Signature s:signatures)out.add(ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(s.toByteArray())));return out;
     }
     public static void verify(Context c,File apk,long code)throws Exception{
-        PackageManager pm=c.getPackageManager();int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
+        PackageManager pm=c.getPackageManager();int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:legacySigningFlag();
         PackageInfo old=pm.getPackageInfo(PACKAGE,flags),next=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
         if(next==null||!PACKAGE.equals(next.packageName)||version(next)!=code||version(next)<=version(old))throw new IOException("Неверный пакет или версия APK");
         if(!signers(old).equals(signers(next)))throw new IOException("Подпись APK отличается. Сохрани резервную копию; обновление заблокировано.");

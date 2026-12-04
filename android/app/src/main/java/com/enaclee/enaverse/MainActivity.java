@@ -15,6 +15,11 @@ import com.enaclee.enaverse.data.ModelAttemptJournal;
 import com.enaclee.enaverse.data.ActualModelCohort;
 import com.enaclee.enaverse.data.AppUpdater;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import android.os.*;
 import android.content.*;
 import android.content.pm.ActivityInfo;
@@ -77,9 +82,23 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingDatasetName",pendingDatasetName);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
     @Override protected void onStop(){visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
-    @Override protected void onDestroy(){snapshots.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(Build.VERSION.SDK_INT>=33)updateBackCallback(false);snapshots.shutdownNow();super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);windowMode();}
-    @Override public void onBackPressed(){if(full){toggleFull();return;}if(workspace!=Workspace.MARKET){selectWorkspace(Workspace.MARKET);return;}super.onBackPressed();}
+    private boolean handleInternalBack(){if(full){toggleFull();return true;}if(workspace!=Workspace.MARKET){selectWorkspace(Workspace.MARKET);return true;}return false;}
+    // Android 8–12 have no OnBackInvokedDispatcher; keep their framework Back behavior.
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed(){if(!handleInternalBack())super.onBackPressed();}
+    private android.window.OnBackInvokedCallback backCallback;
+    @androidx.annotation.RequiresApi(33)
+    private void updateBackCallback(boolean needed){
+        if(needed&&backCallback==null){
+            backCallback=()->handleInternalBack();
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
+        }else if(!needed&&backCallback!=null){
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);backCallback=null;
+        }
+    }
+    private void syncBack(){if(Build.VERSION.SDK_INT>=33)updateBackCallback(full||workspace!=Workspace.MARKET);}
     private void detach(){if(listening!=null){listening.listen(null);listening=null;}}
     private Engine engine(){return service==null?null:service.engine();}
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -99,9 +118,25 @@ public final class MainActivity extends Activity {
     private TextView cardBody(String title){LinearLayout box=card(title);TextView body=text("—",14,false);box.addView(body);return body;}
     private TextView collapsible(String title,String hint,boolean opened,Runnable action){LinearLayout box=card(title);Button toggle=btn(opened?"Свернуть":"Подробнее");if(title.startsWith("Выбранная свеча"))footToggle=toggle;box.addView(toggle);TextView body=text(hint,13,false);body.setVisibility(opened?View.VISIBLE:View.GONE);box.addView(body);toggle.setOnClickListener(v->{action.run();boolean open=body.getVisibility()!=View.VISIBLE;body.setVisibility(open?View.VISIBLE:View.GONE);toggle.setText(open?"Свернуть":"Подробнее");render();});return body;}
     private void windowMode(){
-        getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());
-        int light=dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        getWindow().getDecorView().setSystemUiVisibility(full?View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:light);
+        Window window=getWindow();
+        WindowCompat.setDecorFitsSystemWindows(window,false);
+        if(Build.VERSION.SDK_INT<35)legacyBarColors(window);
+        WindowInsetsControllerCompat controller=WindowCompat.getInsetsController(window,window.getDecorView());
+        controller.setAppearanceLightStatusBars(!dark);controller.setAppearanceLightNavigationBars(!dark);
+        controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if(full)controller.hide(WindowInsetsCompat.Type.systemBars());else controller.show(WindowInsetsCompat.Type.systemBars());
+        syncBack();
+    }
+    // These color setters are necessary only before enforced edge-to-edge on Android 15.
+    @SuppressWarnings("deprecation")
+    private void legacyBarColors(Window window){window.setStatusBarColor(bg());window.setNavigationBarColor(bg());}
+    private void protectInsets(View target,boolean immersive){
+        ViewCompat.setOnApplyWindowInsetsListener(target,(v,i)->{
+            Insets safe=i.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout());
+            int side=immersive?dp(8):0,vertical=immersive?dp(3):0;
+            v.setPadding(side+safe.left,vertical+safe.top,side+safe.right,vertical+safe.bottom);return i;
+        });
+        ViewCompat.requestApplyInsets(target);
     }
     private void saveViewport(){if(chart!=null){savedAnchor=chart.anchor();savedBars=chart.visibleBars();savedPriceScale=chart.priceScale();savedSelection=chart.selectedMinute();}}
     private void toggleFull(){saveViewport();full=!full;if(!full){workspace=scalpMode?Workspace.SCALP:Workspace.MARKET;getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace.name()).apply();}if(full&&savedAnchor==Long.MAX_VALUE)savedBars=Math.max(savedBars,100);setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);build();render();}
@@ -127,12 +162,12 @@ public final class MainActivity extends Activity {
         layoutRevision++;panels.clear();navigation.clear();chartPanel=null;workspaceScroll=null;marketFacts=marketUnknown=historyIntro=null;
         windowMode();sourceKey="";assets.clear();sources.clear();scalpCard=null;scalpInfo=null;
         root=column();root.setBackgroundColor(bg());root.setPadding(dp(12),dp(10),dp(12),dp(10));
-        if(full){setContentView(root);root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(8)+i.getSystemWindowInsetLeft(),dp(3),dp(8)+i.getSystemWindowInsetRight(),dp(3));return i;});
+        if(full){setContentView(root);protectInsets(root,true);
             price=text(selected,18,false);root.addView(price);toolbar(root);
             chart=new MarketChart(this);chart.setTag("market-chart");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);syncChartMode();chart.onSelection(this::render);root.addView(chart,new LinearLayout.LayoutParams(-1,0,1));
             fullInfo=text("",12,true);fullInfo.setMaxLines(2);root.addView(fullInfo);return;}
         LinearLayout content=root,shell=column();shell.setBackgroundColor(bg());setContentView(shell);
-        shell.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
+        protectInsets(shell,false);
         LinearLayout title=horizontal();title.setPadding(dp(12),dp(4),dp(12),dp(2));TextView name=text("enaverse",25,false);name.setTypeface(null,Typeface.BOLD);title.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         workspaceTitle=text(workspace.label,14,true);title.addView(workspaceTitle);Button menu=btn("⋯");menu.setContentDescription("Настройки и резервные копии");menu.setOnClickListener(v->selectWorkspace(Workspace.SETTINGS));title.addView(menu);shell.addView(title);
         workspaceScroll=new ScrollView(this);workspaceScroll.setFillViewport(true);workspaceScroll.setBackgroundColor(bg());workspaceScroll.addView(content);shell.addView(workspaceScroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -264,6 +299,7 @@ public final class MainActivity extends Activity {
         for(Map.Entry<String,Button> e:assets.entrySet())style(e.getValue(),e.getKey().equals(asset));for(Map.Entry<String,Button> e:sources.entrySet())style(e.getValue(),e.getKey().equals(id));
     }
     private void applyWorkspace(){
+        syncBack();
         if(full)return;workspaceTitle.setText(workspace.label);
         if(chartPanel!=null)chartPanel.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         for(Map.Entry<Workspace,LinearLayout> e:panels.entrySet())e.getValue().setVisibility(e.getKey()==workspace?View.VISIBLE:View.GONE);

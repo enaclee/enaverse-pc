@@ -40,6 +40,9 @@ public class WorkspaceDeviceTest{
             screenshot(inst,"research");
             inst.runOnMainSync(()->{find(root,"История").performClick();assertTrue(root.findViewWithTag("panel-HISTORY").isShown());assertFalse(root.findViewWithTag("panel-RESEARCH").isShown());});
             screenshot(inst,"history");
+            // Real Android Back event returns to the market rather than closing the activity.
+            inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
+            inst.runOnMainSync(()->{assertFalse(activity.isFinishing());assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-HISTORY").isShown());});
             inst.runOnMainSync(()->{find(root,"Настройки и резервные копии").performClick();assertTrue(root.findViewWithTag("panel-SETTINGS").isShown());find(root,"Рынок").performClick();assertSame(chart,root.findViewWithTag("market-chart"));assertTrue(chart.isShown());});
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
         assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));

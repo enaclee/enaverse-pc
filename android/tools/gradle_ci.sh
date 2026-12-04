@@ -16,6 +16,7 @@ if ! grep -Eq 'Received status code 429|Too Many Requests' "$log" ||
    grep -Eq '(^|[[:space:]])error:|[0-9]+ tests? (completed, .*failed|failed)|There were failing tests' "$log"; then
   exit "$status"
 fi
+if [[ "${ENA_CENTRAL_MIRROR:-0}" == 1 ]]; then exit "$status"; fi
 echo "::warning::Maven Central rate limited dependency resolution; retrying once through documented Google-hosted Central mirror."
 export ENA_CENTRAL_MIRROR=1
 sleep 10

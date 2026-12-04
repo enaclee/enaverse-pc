@@ -32,3 +32,14 @@ for prefix in ("publicTrade.","kline.1.","orderbook.1.","orderbook.50.","tickers
 for caller in ("Topic.TRADES","Topic.M1","Topic.L1","Topic.L50","Topic.TICKER","Topic.LIQUIDATIONS","t.prefix+m.symbol","core.feedMessage("):
     assert caller in feed, "Missing topic integration "+caller
 print("Inventory and public-network checks passed; this is not a security or Android runtime proof.")
+
+# Android-only product boundary: no desktop worker/source set or unsupported desktop Java runtime.
+assert not (root.parent/"research-pc").exists(), "Retired desktop worker returned"
+settings=(root/"settings.gradle").read_text()
+assert re.findall(r"(?m)^\s*include\s+['\"]([^'\"]+)['\"]",settings)==[":app"], "Unexpected Android module"
+for p in files:
+    s=p.read_text()
+    assert not re.search(r"(?m)^\s*import\s+(?:java\.awt\.|javax\.swing\.|javafx\.|java\.lang\.management\.|com\.sun\.|jdk\.)",s), "Desktop-only Java API: "+str(p)
+    assert not re.search(r"\b(?:ProcessBuilder|Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec)\s*\(",s), "External process in APK: "+str(p)
+    assert not re.search(r"research-pc|com\.enaclee\.research\.",s), "Retired PC module reference: "+str(p)
+print("Android-only source boundary passed; this is static coverage, not physical-device proof.")

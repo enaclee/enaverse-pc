@@ -194,3 +194,5 @@ L14 local dataset-bound verification: required LifecycleStudyDeviceTest.datasetB
 L14 follow-up: required restartAndBlockedPromotionRace also verifies validation-inclusive local audit and rejects altered registry build before restoring original metadata. CI pending.
 
 L15 AppUpdaterTest checks redirect allowlist, scheme, port, credentials, deceptive host, missing Location, tampered/short bytes; release_manifest.py --self-test validates deterministic metadata and rejects bad identity. Actual network download, signed APK upgrade and physical evidence OPEN. CI pending.
+
+CI158 successful build and required emulator suite. L15 next: actual Node24 pinned actions, CI mirror consistency and Android-only source guard; compiler warnings now show exact locations. New CI pending. No warning suppression, no skipped mandatory tests.

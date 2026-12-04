@@ -243,7 +243,7 @@ public final class MainActivity extends Activity {
     private void actualCohortDialog(){
         new AlertDialog.Builder(this).setTitle("Будущая проверка моделей")
             .setItems(new String[]{"Зарегистрировать","Статус","Зафиксировать итог / экспорт"},(d,i)->{
-                if(i==0)new AlertDialog.Builder(this).setTitle("Когорта · "+selected).setMessage("Один неизменяемый локальный эксперимент: 24 часа, 288 окон, горизонты 1–5 минут. Останови анализ, зарегистрируй, затем запусти снова. CScalp должен оставаться выбран на этом рынке. Не обновляй сборку до окончания. Никаких сделок.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",(x,y)->actualCohortAction(0)).show();
+                if(i==0)new AlertDialog.Builder(this).setTitle("Когорта · "+selected).setMessage("Один неизменяемый локальный эксперимент: 14 суток, 672 окна с шагом 30 минут, горизонты 1–5 минут. Это длительный сбор, не гарантия достаточности данных. Старые зарегистрированные когорты не меняются. Останови анализ, зарегистрируй, затем запусти снова. CScalp должен оставаться выбран на этом рынке. Не обновляй сборку до окончания. Никаких сделок.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",(x,y)->actualCohortAction(0)).show();
                 else actualCohortAction(i);
             }).setNegativeButton("Отмена",null).show();
     }

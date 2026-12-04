@@ -12,7 +12,7 @@ public class ActualCohortDeviceTest {
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="actual-"+UUID.randomUUID()+".db",market="market-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
         long registered=System.currentTimeMillis()-3*24*60*MIN,start=ProspectivePlan.startAfter(registered),end=start+288*5*MIN;
         try(Store store=new Store(c,market);ActualModelCohort j=new ActualModelCohort(c,name)){
-            j.getWritableDatabase().execSQL("INSERT INTO plan VALUES(1,?,?,?,?,?)",new Object[]{id,com.enaclee.enaverse.BuildConfig.SOURCE_SHA,registered,start,end});
+            j.getWritableDatabase().execSQL("INSERT INTO plan(id,m,build,registered,start,end) VALUES(1,?,?,?,?,?)",new Object[]{id,com.enaclee.enaverse.BuildConfig.SOURCE_SHA,registered,start,end});
             double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
             Forecast.Result f=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",1,1,1,start,1,2,2,.8,.2,0,0,mid,lo,hi);
             TrainingMembership m=TrainingMembership.create(Collections.singletonList(start-20*MIN),Collections.singletonList(start-10*MIN),Collections.singletonList(start-20*MIN),Collections.singletonList(start-10*MIN),Collections.emptyList());
@@ -33,10 +33,23 @@ public class ActualCohortDeviceTest {
             try(ActualModelCohort again=new ActualModelCohort(c,name)){assertArrayEquals(before,again.exportEvidence());}
         }finally{c.deleteDatabase(name);c.deleteDatabase(market);}
     }
+    @Test public void migrationRetainsOriginalSchedule()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="actual-v1-"+UUID.randomUUID()+".db";
+        long registered=System.currentTimeMillis()-3*24*60*MIN,start=ProspectivePlan.startAfter(registered);
+        android.database.sqlite.SQLiteDatabase raw=c.openOrCreateDatabase(name,Context.MODE_PRIVATE,null);
+        try{
+            raw.execSQL("CREATE TABLE plan(id INTEGER PRIMARY KEY CHECK(id=1),m TEXT NOT NULL,build TEXT NOT NULL,registered INTEGER NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL)");
+            raw.execSQL("INSERT INTO plan VALUES(1,?,?,?,?,?)",new Object[]{"linear:BTCUSDT",com.enaclee.enaverse.BuildConfig.SOURCE_SHA,registered,start,start+288*5*MIN});
+            raw.setVersion(1);
+        }finally{raw.close();}
+        try(ActualModelCohort j=new ActualModelCohort(c,name)){
+            ActualCohortPlan p=j.plan();assertEquals(ActualCohortPlan.LEGACY,p.protocol);assertEquals(288,p.slots);assertEquals(5*MIN,p.step);assertEquals(start,p.start);
+        }finally{c.deleteDatabase(name);}
+    }
     @Test public void cannotSealOrReplaceFuturePlan()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="actual-new-"+UUID.randomUUID()+".db",market="market-"+UUID.randomUUID()+".db";
         try(Store store=new Store(c,market);ActualModelCohort j=new ActualModelCohort(c,name)){
-            j.register("linear:BTCUSDT");try{j.register("spot:BTCUSDT");fail();}catch(IllegalStateException expected){}
+            j.register("linear:BTCUSDT");assertEquals(672,j.plan().slots);assertEquals(14*24*60*MIN,j.plan().end-j.plan().start);try{j.register("spot:BTCUSDT");fail();}catch(IllegalStateException expected){}
             try{j.seal(store);fail();}catch(IllegalStateException expected){}
             try{j.exportEvidence();fail();}catch(IllegalStateException expected){}
         }finally{c.deleteDatabase(name);c.deleteDatabase(market);}

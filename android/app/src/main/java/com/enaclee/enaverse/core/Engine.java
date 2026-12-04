@@ -33,7 +33,7 @@ public final class Engine implements AutoCloseable {
     private final FeatureStore sharedFeatures=new FeatureStore();
     private final RegimeJournal regimeJournal;
     private final ModelAttemptJournal modelAttempts;
-    private final ActualModelCohort actualCohort;private final ProspectivePlan actualPlan;
+    private final ActualModelCohort actualCohort;private final ActualCohortPlan actualPlan;
     private final Map<String,Long> attemptMinutes=new HashMap<>();private final Map<String,Set<String>> attemptStates=new HashMap<>();
     private volatile String attemptStatus="Model input audit: ожидание",cohortStatus="Actual cohort: ожидание";
     private final ProspectiveJournal prospectiveJournal;private final ProspectivePlan prospectivePlan;private long prospectiveAttempt=-1;

@@ -20,26 +20,25 @@ import static com.enaclee.enaverse.core.Market.MIN;
 public final class ActualModelCohort extends SQLiteOpenHelper {
     public static final String NAME="actual-model-cohort.db",VERSION="actual-model-cohort-v1";
     private static final int CAP=12000,MAX=4*1024*1024,MAX_COMPRESSED=1024*1024;
-    public ActualModelCohort(Context c,String name){super(c,name,null,1);setWriteAheadLoggingEnabled(true);}
+    public ActualModelCohort(Context c,String name){super(c,name,null,2);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
-        d.execSQL("CREATE TABLE plan(id INTEGER PRIMARY KEY CHECK(id=1),m TEXT NOT NULL,build TEXT NOT NULL,registered INTEGER NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL)");
+        d.execSQL("CREATE TABLE plan(id INTEGER PRIMARY KEY CHECK(id=1),m TEXT NOT NULL,build TEXT NOT NULL,registered INTEGER NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,protocol TEXT NOT NULL DEFAULT 'actual-24h-v1')");
         d.execSQL("CREATE TABLE observations(origin INTEGER NOT NULL,family TEXT NOT NULL,model TEXT NOT NULL,status TEXT NOT NULL,calculation INTEGER NOT NULL,attempt_origin INTEGER NOT NULL,created INTEGER NOT NULL,confirmed INTEGER NOT NULL,input_sha TEXT,training_sha TEXT,output_sha TEXT,PRIMARY KEY(origin,family,status)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE seal(id INTEGER PRIMARY KEY CHECK(id=1),payload BLOB NOT NULL,sha TEXT NOT NULL)");
     }
-    @Override public void onUpgrade(SQLiteDatabase d,int old,int next){throw new IllegalStateException("Unsupported actual cohort migration");}
-    public synchronized ProspectivePlan plan(){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT m,build,registered,start,end FROM plan WHERE id=1",null)){
-            return c.moveToFirst()?new ProspectivePlan(c.getString(0),c.getString(1),c.getLong(2),c.getLong(3),c.getLong(4)):null;
+    @Override public void onUpgrade(SQLiteDatabase d,int old,int next){if(old==1&&next==2){d.execSQL("ALTER TABLE plan ADD COLUMN protocol TEXT NOT NULL DEFAULT 'actual-24h-v1'");return;}throw new IllegalStateException("Unsupported actual cohort migration");}
+    public synchronized ActualCohortPlan plan(){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT m,build,registered,start,end,protocol FROM plan WHERE id=1",null)){
+            return c.moveToFirst()?new ActualCohortPlan(c.getString(0),c.getString(1),c.getString(5),c.getLong(2),c.getLong(3),c.getLong(4)):null;
         }
     }
     public synchronized void register(String market){
         if(plan()!=null)throw new IllegalStateException("Когорта уже зарегистрирована");
-        long now=System.currentTimeMillis(),start=ProspectivePlan.startAfter(now);
-        ProspectivePlan p=new ProspectivePlan(market,BuildConfig.SOURCE_SHA,now,start,start+ProspectivePlan.SLOTS*ProspectivePlan.STEP);
-        ContentValues v=new ContentValues();v.put("id",1);v.put("m",p.market);v.put("build",p.build);v.put("registered",p.registered);v.put("start",p.start);v.put("end",p.end);getWritableDatabase().insertOrThrow("plan",null,v);
+        long now=System.currentTimeMillis();ActualCohortPlan p=ActualCohortPlan.create(market,BuildConfig.SOURCE_SHA,now);
+        ContentValues v=new ContentValues();v.put("id",1);v.put("m",p.market);v.put("build",p.build);v.put("registered",p.registered);v.put("start",p.start);v.put("end",p.end);v.put("protocol",p.protocol);getWritableDatabase().insertOrThrow("plan",null,v);
     }
     /** Called after the real market journal transaction returned, not on simulated/replayed paths. */
-    public synchronized void observe(ProspectivePlan p,ModelAttemptJournal.Event e,ModelInputIdentity input){
+    public synchronized void observe(ActualCohortPlan p,ModelAttemptJournal.Event e,ModelInputIdentity input){
         if(p==null||!p.build.equals(BuildConfig.SOURCE_SHA)||!p.market.equals(e.market))return;
         boolean published="PUBLISHED".equals(e.status);long slot=published?e.origin:e.slot(),now=System.currentTimeMillis();
         if(!p.slot(slot)||now<slot||now>slot+30000||e.observed<slot||e.observed>now)return;
@@ -85,9 +84,9 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
             double[] v={lo,mid,hi},q={.1,.5,.9};for(int i=0;i<3;i++){double r=y-v[i];pin[i]+=r>=0?q[i]*r:(q[i]-1)*r;}
             if(y>0){up++;if(mid>0)hitUp++;}else if(y<0){down++;if(mid<0)hitDown++;}else flat++;if(y!=0&&mid==0)abstain++;
         }
-        JSONObject json()throws JSONException{
+        JSONObject json(int scheduled)throws JSONException{
             JSONArray p=new JSONArray();for(double x:pin)p.put(avg(x,scored));
-            return new JSONObject().put("evidence",evidence.json(ProspectivePlan.SLOTS,issued,15)).put("scheduled",ProspectivePlan.SLOTS).put("issued",issued).put("scored",scored).put("mae",avg(abs,scored)).put("baseline_mae",avg(base,scored))
+            return new JSONObject().put("evidence",evidence.json(scheduled,issued,15)).put("scheduled",scheduled).put("issued",issued).put("scored",scored).put("mae",avg(abs,scored)).put("baseline_mae",avg(base,scored))
                 .put("rmse",scored==0?JSONObject.NULL:Math.sqrt(sq/scored)).put("bias",avg(bias,scored)).put("skill",base>0?1-abs/base:JSONObject.NULL)
                 .put("pinball",p).put("coverage",avg(covered,scored)).put("width",avg(width,scored)).put("interval_score",avg(interval,scored))
                 .put("balanced_direction",up>0&&down>0?.5*(hitUp/(double)up+hitDown/(double)down):JSONObject.NULL)
@@ -96,7 +95,7 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
     }
     private static final String[] GROUPS={"forecast-legacy","cscalp-knn-v1-own","cscalp-knn-v1-peer"};
     /** Re-read real committed path and provenance; do not score unconfirmed or changed outputs. */
-    private static double[][] proof(Store store,ProspectivePlan p,long o,String family,String model,long calculation,long created,String input,String training,String output)throws Exception{
+    private static double[][] proof(Store store,ActualCohortPlan p,long o,String family,String model,long calculation,long created,String input,String training,String output)throws Exception{
         SQLiteDatabase d=store.getReadableDatabase();
         try(Cursor c=d.rawQuery("SELECT model,build,calculation,created,input_sha,training_sha,output_sha FROM prediction_provenance WHERE m=? AND origin=? AND family=?",new String[]{p.market,Long.toString(o),family})){
             if(!c.moveToFirst()||!model.equals(c.getString(0))||!p.build.equals(c.getString(1))||calculation!=c.getLong(2)||created!=c.getLong(3)||!Objects.equals(input,c.getString(4))||!Objects.equals(training,c.getString(5))||!Objects.equals(output,c.getString(6)))return null;
@@ -119,12 +118,12 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
     public String seal(Store store)throws Exception{
         synchronized(store){synchronized(this){
             String old=payload();if(old!=null)return report(new JSONObject(old));
-            ProspectivePlan p=plan();if(p==null)throw new IllegalStateException("Сначала зарегистрируй когорту");
+            ActualCohortPlan p=plan();if(p==null)throw new IllegalStateException("Сначала зарегистрируй когорту");
             long now=System.currentTimeMillis(),cutoff=p.end+ProspectiveEvaluation.GRACE;
             if(now<cutoff)throw new IllegalStateException("Итог доступен после окончания + 30 минут");
             Metrics[][] stats=new Metrics[3][5];for(int i=0;i<3;i++)for(int h=0;h<5;h++)stats[i][h]=new Metrics();
             JSONArray slots=new JSONArray();
-            for(long o=p.start;o<p.end;o+=ProspectivePlan.STEP){
+            for(long o=p.start;o<p.end;o+=p.step){
                 if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Cohort interrupted");
                 JSONObject slot=new JSONObject().put("origin",o);
                 for(String family:new String[]{"FORECAST","CSCALP"}){
@@ -161,21 +160,21 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
                     }result.put("points",points);
                 }slots.put(slot);
             }
-            JSONObject metrics=new JSONObject();for(int i=0;i<3;i++){JSONArray a=new JSONArray();for(Metrics m:stats[i])a.put(m.json());metrics.put(GROUPS[i],a);}
-            JSONObject result=new JSONObject().put("version",VERSION).put("statistics",ValidationStatistics.VERSION).put("market",p.market).put("build",p.build).put("registered",p.registered).put("start",p.start).put("end",p.end).put("cutoff",cutoff).put("sealed_at",now).put("slots",slots).put("metrics",metrics)
-                .put("limits","All 288 slots per horizon; CScalp own/peer selected dynamically, not independent simultaneous candidates. Paired persistence only; no external timestamp, full feature availability, significance, or promotion. Unobserved is not a known abstention; device stopped/late/skipped may cause it. Current known conflicts quarantined. No execution returns.");
+            JSONObject metrics=new JSONObject();for(int i=0;i<3;i++){JSONArray a=new JSONArray();for(Metrics m:stats[i])a.put(m.json(p.slots));metrics.put(GROUPS[i],a);}
+            JSONObject result=new JSONObject().put("version",VERSION).put("protocol",p.protocol).put("schedule_slots",p.slots).put("step_minutes",p.step/MIN).put("statistics",ValidationStatistics.VERSION).put("market",p.market).put("build",p.build).put("registered",p.registered).put("start",p.start).put("end",p.end).put("cutoff",cutoff).put("sealed_at",now).put("slots",slots).put("metrics",metrics)
+                .put("limits","All registered slots per horizon; CScalp own/peer selected dynamically, not independent simultaneous candidates. Paired persistence only; no external timestamp, full feature availability, significance, or promotion. Unobserved is not a known abstention; device stopped/late/skipped may cause it. Current known conflicts quarantined. No execution returns.");
             save(result);return report(new JSONObject(Objects.requireNonNull(payload())));
         }}
     }
     private static String report(JSONObject result)throws JSONException{
         StringBuilder s=new StringBuilder("ACTUAL_MODEL_COHORT · итог зафиксирован\n").append(result.getString("market"));
         JSONObject m=result.getJSONObject("metrics");for(String name:GROUPS){s.append("\n\n").append(name);JSONArray a=m.getJSONArray(name);
-            for(int i=0;i<5;i++){JSONObject x=a.getJSONObject(i);s.append("\n+").append(i+1).append("м · ").append(x.getInt("issued")).append("/288 подтверждённых · ").append(x.getInt("scored")).append(" оценено · MAE ").append(x.get("mae")).append(" / база ").append(x.get("baseline_mae")).append(" · skill ").append(x.get("skill"));}
+            for(int i=0;i<5;i++){JSONObject x=a.getJSONObject(i);s.append("\n+").append(i+1).append("м · ").append(x.getInt("issued")).append("/").append(x.getInt("scheduled")).append(" подтверждённых · ").append(x.getInt("scored")).append(" оценено · MAE ").append(x.get("mae")).append(" / база ").append(x.get("baseline_mae")).append(" · skill ").append(x.get("skill"));}
         }
         return s.append("\n\n").append(result.getString("limits")).toString();
     }
     public synchronized String status()throws Exception{
-        String s=payload();if(s!=null)return report(new JSONObject(s));ProspectivePlan p=plan();if(p==null)return "Когорта не зарегистрирована.";
-        return "ACTUAL_MODEL_COHORT · "+p.market+"\nНачало UTC "+java.time.Instant.ofEpochMilli(p.start)+"\nКонец UTC "+java.time.Instant.ofEpochMilli(p.end)+"\nBuild "+p.build+"\n288 фиксированных окон по 5 минут, 1–5 горизонты. Сбор только в этой сборке; CScalp должен оставаться выбран на этом рынке. "+(p.build.equals(BuildConfig.SOURCE_SHA)?"":"Сбор остановлен из-за смены версии. ")+"Итог только после окончания +30 минут.";
+        String s=payload();if(s!=null)return report(new JSONObject(s));ActualCohortPlan p=plan();if(p==null)return "Когорта не зарегистрирована.";
+        return "ACTUAL_MODEL_COHORT · "+p.market+"\nНачало UTC "+java.time.Instant.ofEpochMilli(p.start)+"\nКонец UTC "+java.time.Instant.ofEpochMilli(p.end)+"\nBuild "+p.build+"\n"+p.protocol+" · "+p.slots+" фиксированных окон, шаг "+p.step/MIN+" мин, 1–5 горизонты. Сбор только в этой сборке; CScalp должен оставаться выбран на этом рынке. "+(p.build.equals(BuildConfig.SOURCE_SHA)?"":"Сбор остановлен из-за смены версии. ")+"Итог только после окончания +30 минут.";
     }
 }

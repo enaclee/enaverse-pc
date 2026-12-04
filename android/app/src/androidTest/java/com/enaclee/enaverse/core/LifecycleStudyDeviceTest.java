@@ -54,4 +54,17 @@ public class LifecycleStudyDeviceTest{
         List<DriftMonitor.Row> unknown=new ArrayList<>();for(int i=0;i<672;i++){long o=T+i*step;unknown.add(new DriftMonitor.Row(o,o+MIN,null,true,5,0,4,8,false,null));}
         JSONObject u=DriftMonitor.evaluate(unknown,1,split,now);assertTrue(u.getJSONObject("recent").isNull("input_coverage"));assertFalse(u.getJSONArray("warnings").toString().contains("INPUT_MISSINGNESS"));
     }
+
+    @Test public void datasetBoundVerificationRejectsSelfConsistentWrongTraining()throws Exception{
+        ResearchDataset d=fixture(T,false,false,false);
+        JSONObject report=LifecycleStudy.evaluate(d,H);
+        assertEquals(LifecycleStudy.verifyTraining(report).sha256(),LifecycleStudy.verifyTrainingFromDataset(d,H,report).sha256());
+        assertEquals(LifecycleStudy.verifyTraining(report).sha256(),LifecycleStudy.verifyTrainingFromDataset(fixture(T,true,false,false),H,report).sha256());
+        JSONObject other=LifecycleStudy.evaluate(fixture(T,false,false,true),H);
+        assertNotNull(LifecycleStudy.verifyTraining(other)); // internally coherent, but from a different source
+        try{LifecycleStudy.verifyTrainingFromDataset(d,H,other);fail();}catch(IllegalArgumentException expected){}
+        try{LifecycleStudy.verifyTrainingFromDataset(d,"b".repeat(64),report);fail();}catch(IllegalArgumentException expected){}
+        JSONObject bad=new JSONObject(report.toString());bad.put("train_scheduled",bad.getInt("train_scheduled")+1);
+        try{LifecycleStudy.verifyTrainingFromDataset(d,H,bad);fail();}catch(IllegalArgumentException expected){}
+    }
 }

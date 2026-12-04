@@ -635,13 +635,18 @@ public final class MainActivity extends Activity {
         });
     }
     private void lifecycleDialog(){
-        new AlertDialog.Builder(this).setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production","Проверить отдельное OOS-окно · 12 суток","Назначить исследовательский champion","Вернуть предыдущий исследовательский champion","Исполнить готовое переобучение","Память исследований / L06 drift"},(d,i)->{
-            if(i==0||i==1||i==5||i==6||i==7||i==8)new AlertDialog.Builder(this).setTitle("Горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->{if(i==7||i==8)new AlertDialog.Builder(this).setTitle("Изменить только исследовательскую версию?").setMessage("Только после проверки сохранённых доказательств. Рабочие прогнозы и торговые операции не изменяются.").setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю",(a,b)->runLifecycle(null,i,h+1)).show();else runLifecycle(null,i,h+1);}).show();else runLifecycle(null,i,1);
+        new AlertDialog.Builder(this).setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production","Проверить отдельное OOS-окно · 12 суток","Назначить исследовательский champion","Вернуть предыдущий исследовательский champion","Исполнить готовое переобучение","Память исследований / L06 drift","L14 · Воспроизводимость модели"},(d,i)->{
+            if(i==0||i==1||i==5||i==6||i==7||i==8||i==11)new AlertDialog.Builder(this).setTitle("Горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->{if(i==7||i==8)new AlertDialog.Builder(this).setTitle("Изменить только исследовательскую версию?").setMessage("Только после проверки сохранённых доказательств. Рабочие прогнозы и торговые операции не изменяются.").setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю",(a,b)->runLifecycle(null,i,h+1)).show();else runLifecycle(null,i,h+1);}).show();else runLifecycle(null,i,1);
         }).setNegativeButton("Отмена",null).show();
     }
     private void runLifecycle(String name,int mode,int h){
         final Context app=getApplicationContext();final String market=selected;final File datasets=datasetDirectory();final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{try(com.enaclee.enaverse.data.ModelLifecycle life=new com.enaclee.enaverse.data.ModelLifecycle(app)){
+            if(mode==11){
+                com.enaclee.enaverse.core.DeviceBudget budget=new com.enaclee.enaverse.core.DeviceBudget(app);
+                if(budget.sample()!=0)throw new IOException("Проверка отложена: "+budget.report());
+                report[0]=life.verifyLatestTraining(datasets,market,h);return;
+            }
             life.recoverInterrupted();
             if(mode==4){report[0]=life.history(market);return;}
             if(mode==10){report[0]=com.enaclee.enaverse.data.ResearchMemoryAgent.report(app,market);return;}

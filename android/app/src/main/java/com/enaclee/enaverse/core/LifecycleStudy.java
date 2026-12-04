@@ -33,8 +33,11 @@ public final class LifecycleStudy{
             .put("model",RidgeReturnModel.ID).put("lambda",RidgeReturnModel.LAMBDA).put("min_train",ModelAdapter.MIN_TRAIN).put("min_eval",MIN_EVAL).put("min_blocks",MIN_BLOCKS)
             .put("selection","fixed train, no validation refit, no TEST, no automatic promotion");
     }
-    public static JSONObject evaluate(ResearchDataset d,String sha)throws JSONException{
-        JSONObject p=protocol(d,sha);TreeMap<Long,ResearchDataset.Row> rows=new TreeMap<>();for(ResearchDataset.Row r:d.rows())if(r.bar.t<d.validationEnd)rows.put(r.bar.t,r);
+    private static final class Training{
+        final List<ModelAdapter.Example> examples;final JSONArray members;final int scheduled;
+        Training(List<ModelAdapter.Example> x,JSONArray m,int n){examples=x;members=m;scheduled=n;}
+    }
+    private static Training training(ResearchDataset d,Map<Long,ResearchDataset.Row> rows)throws JSONException{
         long step=d.horizon*MIN;List<ModelAdapter.Example> train=new ArrayList<>();JSONArray members=new JSONArray();int scheduledTrain=0;
         for(long o=d.start+(step-d.start%step)%step;o<d.trainEnd;o+=step){
             cancel();if(d.partition(o)!=ResearchDataset.Partition.TRAIN||o+(d.horizon+(long)d.embargo)*MIN>d.trainEnd)continue;scheduledTrain++;
@@ -43,6 +46,21 @@ public final class LifecycleStudy{
         }
         if(train.size()>ModelAdapter.MAX_TRAIN)train=new ArrayList<>(train.subList(train.size()-ModelAdapter.MAX_TRAIN,train.size()));
         for(ModelAdapter.Example e:train)members.put(new JSONArray().put(e.snapshot.origin).put(e.snapshot.decision).put(e.available).put(vector(new double[]{e.snapshot.feature(0),e.snapshot.feature(1),e.snapshot.feature(2)})).put(e.label));
+        return new Training(train,members,scheduledTrain);
+    }
+    /** Reconstruct exact matured training membership from the verified frozen archive.
+     * Does not evaluate validation/TEST or modify a model pointer. Caller must verify archive bytes. */
+    public static RidgeReturnModel.Fitted verifyTrainingFromDataset(ResearchDataset d,String sha,JSONObject report)throws JSONException{
+        JSONObject expected=protocol(d,sha);
+        if(!expected.toString().equals(report.getJSONObject("protocol").toString()))throw new IllegalArgumentException("Dataset protocol mismatch");
+        TreeMap<Long,ResearchDataset.Row> rows=new TreeMap<>();for(ResearchDataset.Row r:d.rows())if(r.bar.t<d.trainEnd)rows.put(r.bar.t,r);
+        Training actual=training(d,rows);
+        if(actual.scheduled!=report.getInt("train_scheduled")||!actual.members.toString().equals(report.getJSONArray("train_members").toString()))throw new IllegalArgumentException("Dataset training membership mismatch");
+        return verifyTraining(report);
+    }
+    public static JSONObject evaluate(ResearchDataset d,String sha)throws JSONException{
+        JSONObject p=protocol(d,sha);TreeMap<Long,ResearchDataset.Row> rows=new TreeMap<>();for(ResearchDataset.Row r:d.rows())if(r.bar.t<d.validationEnd)rows.put(r.bar.t,r);
+        long step=d.horizon*MIN;Training training=training(d,rows);List<ModelAdapter.Example> train=training.examples;JSONArray members=training.members;int scheduledTrain=training.scheduled;
         RidgeReturnModel.Fitted model=null;RidgeReturnModel m=new RidgeReturnModel();
         if(train.size()>=ModelAdapter.MIN_TRAIN)model=(RidgeReturnModel.Fitted)m.restore(m.fit(d.market,sha,d.horizon,d.trainEnd,d.embargo,train).serialize());
         long stride=step*Math.max(1,(d.validationEnd-d.trainEnd+MAX_EVAL*step-1)/(MAX_EVAL*step));

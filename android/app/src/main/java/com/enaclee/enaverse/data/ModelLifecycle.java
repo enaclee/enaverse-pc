@@ -91,8 +91,22 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         try(Cursor c=d.rawQuery("SELECT artifact,protocol FROM candidates WHERE id=?",new String[]{id})){
             if(!c.moveToFirst()||c.isNull(0)||!hash(c.getString(1)).equals(id))throw new IOException("Candidate artifact unavailable");
             JSONObject p=new JSONObject(c.getString(1));RidgeReturnModel.Fitted f=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(new JSONObject(c.getString(0)));
-            if(!p.getString("market").equals(f.market)||p.getInt("horizon")!=f.horizon||!p.getString("dataset_sha").equals(f.datasetSha)||p.getLong("train_end")!=f.cutoff)throw new IOException("Artifact scope mismatch");return f;
+            if(!p.getString("market").equals(f.market)||p.getInt("horizon")!=f.horizon||!p.getString("dataset_sha").equals(f.datasetSha)||p.getLong("train_end")!=f.cutoff||p.getInt("embargo")!=f.embargo)throw new IOException("Artifact scope mismatch");return f;
         }
+    }
+    /** Read-only explicit local reproducibility check, never a new fit candidate or OOS admission. */
+    public synchronized String verifyLatestTraining(File datasets,String market,int horizon)throws Exception{
+        if(market==null||!market.matches("(spot|linear):[A-Z0-9-]{2,45}")||horizon<1||horizon>5)throw new IllegalArgumentException("Invalid research scope");
+        SQLiteDatabase d=getReadableDatabase();String id,state,build;
+        try(Cursor c=d.rawQuery("SELECT id,state,build FROM candidates WHERE market=? AND horizon=? AND artifact IS NOT NULL AND report_sha IS NOT NULL ORDER BY created DESC,id DESC LIMIT 1",new String[]{market,Integer.toString(horizon)})){
+            if(!c.moveToFirst())return "Нет сохранённой модели для проверки.";
+            id=c.getString(0);state=c.getString(1);build=c.getString(2);
+        }
+        RidgeReturnModel.Fitted stored=artifact(d,id);JSONObject report=trainingReport(d,id);
+        DatasetArchive.Verified source=DatasetArchive.open(datasets,"dataset-"+stored.datasetSha+".end");
+        RidgeReturnModel.Fitted rebuilt=LifecycleStudy.verifyTrainingFromDataset(source.dataset,source.sha256,report);
+        if(!stored.sha256().equals(rebuilt.sha256()))throw new IOException("Stored artifact differs from reconstructed training");
+        return "Локальная воспроизводимость подтверждена\nРынок: "+market+" · +"+horizon+"м\nСостояние: "+state+"\nИсходная сборка: "+build+"\nКандидат: "+id+"\nДатасет SHA-256: "+source.sha256+"\nМодель SHA-256: "+stored.sha256()+"\nОбучающих примеров: "+stored.n+"\nПроверены архив, протокол, точное членство TRAIN, параметры и локальный повторный расчёт. Не проверяет прибыльность, OOS или production; указатель модели не изменён.";
     }
     private JSONObject trainingReport(SQLiteDatabase d,String id)throws Exception{
         try(Cursor c=d.rawQuery("SELECT report_sha FROM candidates WHERE id=?",new String[]{id})){if(!c.moveToFirst()||c.isNull(0))throw new IOException("Missing training report");return read(d,id,"TRAIN",c.getString(0));}

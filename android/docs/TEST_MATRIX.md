@@ -188,3 +188,5 @@ L14.1–2: DatasetArchiveTest.exportVerifiedRetainsExactIdentityAndRejectsDamage
 L14 train-only: PC ResearchCliTest asserts actual matured TRAIN fit, exact membership boundary, TEST mutation invariance of training SHA/coefs, dataset SHA changes, insufficient samples produce null artifact, build identity format. No signed import or market evidence. CI pending.
 
 Owner override: previous PC tests are retired with the worker. Required Android ModelLibraryDeviceTest.trainOnlyOnDeviceExcludesTestAndRefusesEmpty verifies real shared trainOnly implementation, exact training membership/embargo and TEST mutation invariance, insufficient samples null. Prior Android archive export test retained. CI pending.
+
+L14 local dataset-bound verification: required LifecycleStudyDeviceTest.datasetBoundVerificationRejectsSelfConsistentWrongTraining; actual ModelLifecycleDeviceTest.restartAndBlockedPromotionRace verifies private dataset readback, exact candidate reconstruction, missing source refusal and unchanged champion. No independent predictive proof. CI pending.

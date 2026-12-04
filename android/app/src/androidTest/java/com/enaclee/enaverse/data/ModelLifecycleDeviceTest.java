@@ -23,6 +23,10 @@ public class ModelLifecycleDeviceTest{
             }
             try(ModelLifecycle l=new ModelLifecycle(c,name);ModelLifecycle other=new ModelLifecycle(c,name)){
                 assertTrue(l.history(ds.market).contains("HISTORICAL_NOT_BEATEN"));assertNull(l.champion(ds.market,1).id);
+                assertTrue(l.verifyLatestTraining(dir,ds.market,1).contains("Локальная воспроизводимость подтверждена"));
+                assertTrue(l.verifyLatestTraining(dir,ds.market,2).contains("Нет сохранённой модели"));
+                File unavailable=new File(dir,"not-present");try{l.verifyLatestTraining(unavailable,ds.market,1);fail();}catch(IOException expected){}
+                assertNull(l.champion(ds.market,1).id);assertEquals(0,l.champion(ds.market,1).revision);
                 try{l.selectResearchChampion(ds.market,1,0,true);fail();}catch(IOException expected){}
                 try{other.selectResearchChampion(ds.market,1,1,true);fail();}catch(IOException expected){assertTrue(expected.getMessage().contains("revision"));}
                 try{l.rollbackResearchChampion(ds.market,1,0,true);fail();}catch(IOException expected){}

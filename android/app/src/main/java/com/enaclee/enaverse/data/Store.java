@@ -216,6 +216,13 @@ public final class Store extends SQLiteOpenHelper {
             db.setTransactionSuccessful();return result;
         }finally{db.endTransaction();}
     }
+    /** Exact canonical row and its stored lineage, no synthetic timestamps. */
+    public synchronized ResearchDataset.Row prospectiveRow(String id,long t){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT b.t,b.o,b.h,b.l,b.c,b.v,l.source,l.received_at,l.available_at,x.first_seen FROM bars b LEFT JOIN bar_lineage l ON b.m=l.m AND b.t=l.t LEFT JOIN bar_conflicts x ON b.m=x.m AND b.t=x.t WHERE b.m=? AND b.t=?",new String[]{id,Long.toString(t)})){
+            if(!c.moveToFirst())return null;
+            return new ResearchDataset.Row(new Market.Bar(c.getLong(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4),c.getDouble(5)),c.isNull(6)?null:c.getString(6),c.isNull(7)?0:c.getLong(7),c.isNull(8)?0:c.getLong(8),c.isNull(9)?0:c.getLong(9));
+        }
+    }
     /** Refuse prospective publication if any bar in its future outcome interval already exists. */
     public synchronized boolean hasTargetWindow(String id,long origin,int horizon){
         if(horizon<1||horizon>5||origin<=0||origin%Market.MIN!=0)throw new IllegalArgumentException("Invalid target window");

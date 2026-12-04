@@ -90,3 +90,5 @@ L05 RegimeDetectorTest: known trends/range/shock, different M1/H1, gap/wide spre
 L06.1 candidate: IndependentValidationTest covers analytic rising/flat fixtures, missing/conflicted inputs, forbidden TEST/EXCLUDED, invariance to changed TEST rows, bounded schedule and deterministic hourly resampling. Full CI pending; no real-data benchmark run or blind OOS.
 
 L06.2a: ProspectivePlanTest schedule, causal complete inputs and window boundaries; required ProspectiveDeviceTest persistent registration and replacement refusal. Commit crash/restart and actual outcome evidence still require L06.2b tests. CI pending.
+
+L06.2b required ProspectiveDeviceTest: sealedEvaluationAccountsForEverySlotAndSurvivesReopen; prematureAndCorruptInputsNeverScore. Android SQLite fixture uses synthetic past records, never claims real prospective evidence. Candidate CI pending.

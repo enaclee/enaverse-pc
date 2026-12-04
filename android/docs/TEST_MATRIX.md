@@ -154,3 +154,5 @@ HypothesisSchedulerTest validates monotonic polling/cooldown guard; actual persi
 HypothesisJournalDeviceTest additionally checks actual replication output and no recursive queued job. CI pending.
 
 HypothesisEngineDeviceTest matchedLeadLagControlsFixedFactor: planted peer lag with common factor, train-only choice, matched outer denominator, late factor refusal. CI pending.
+
+CI128 runner passed all 58, checker package mismatch corrected with qualified class identity and package self-tests. Final CI pending.

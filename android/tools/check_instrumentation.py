@@ -15,7 +15,7 @@ REQUIRED = {
     "MultiMarketDeviceTest": {"fixedCatalogRoundtripAndNoFuturePeerOrTestAccess"},
     "FamilyIntervalAuditDeviceTest": {"earlyOnlyExpansionAndLaterMetrics", "insufficientCalibrationRefusesAllHorizons"},
     "HypothesisEngineDeviceTest": {"plantedVolumeEffectAndNullHoldout", "missingSourcesAndTestMutation", "matchedLeadLagControlsFixedFactor"},
-    "HypothesisJournalDeviceTest": {"durableDuplicateAndRetestExecution"},
+    "com.enaclee.enaverse.data.HypothesisJournalDeviceTest": {"durableDuplicateAndRetestExecution"},
     "CalibrationDeviceTest": {"intervalRankAndTemperatureHeldOut", "actualCalibrationDagExplanationAndTestIsolation"},
     "ModelArtifactScopeDeviceTest": {"typedScopeAndArtifactMismatchAreRejected"},
     "ResearchRegistryDeviceTest": {"registryUniqueAndAdvancedGateBlocked", "sharedRunnerBindsProtocolAndReusesVerifiedResult"},
@@ -99,7 +99,8 @@ def validate(raw, required=REQUIRED):
         errors.append("Incomplete test run: declared=" + repr(totals) + " started=" + str(len(started)) + " passed=" + str(len(passed)))
     for cls, methods in required.items():
         for method in methods:
-            if not any(c == "com.enaclee.enaverse.core." + cls and m == method for c, m in passed):
+            qualified = cls if "." in cls else "com.enaclee.enaverse.core." + cls
+            if (qualified, method) not in passed:
                 errors.append("Required test not passed: " + cls + "#" + method)
     if "FAILURES!!!" in raw:
         errors.append("JUnit failure summary")
@@ -117,6 +118,9 @@ def self_test():
     ) + "\nINSTRUMENTATION_CODE: -1\n"
     required = {"Fixture": {"ok"}}
     assert validate(sample, required)["ok"]
+    data_sample = sample.replace("com.enaclee.enaverse.core.Fixture", "com.enaclee.enaverse.data.Fixture")
+    assert validate(data_sample, {"com.enaclee.enaverse.data.Fixture": {"ok"}})["ok"]
+    assert not validate(data_sample, required)["ok"]
     for bad in (sample.replace("CODE: 0", "CODE: -2"),
                 sample.replace("CODE: 0", "CODE: -3"),
                 sample.replace("CODE: 0", "CODE: -4"),
@@ -126,7 +130,7 @@ def self_test():
                 sample + "INSTRUMENTATION_FAILED: crash\n",
                 "", sample.replace("test=ok", "test=other")):
         assert not validate(bad, required)["ok"], bad
-    print("Instrumentation validator self-test passed (10 cases).")
+    print("Instrumentation validator self-test passed (12 cases).")
 
 def main():
     ap = argparse.ArgumentParser()

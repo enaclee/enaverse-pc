@@ -219,3 +219,5 @@ L09 scheduler candidate: actual queued retest in existing research lane on norma
 L09 final hardening: one-generation replication, same-template and coefficient-sign comparison, actual historical forecast/outcome group lineage, prospective priority, optional 530-M1 raw regime context and train-only matched lag choice with block stability. Combined CI pending.
 
 L09 factor control: predeclared BTC/ETH market proxy, TRAIN-only partial residual projections, matched lag comparison and delayed-factor refusal fixture. Retest result binds parent identity. Regime transition requires registered >=530 lookback. Combined CI pending.
+
+CI128 compiled and AndroidJUnitRunner passed 58/58; required scanner failed due data package path. Exact qualified identity fix added. Final CI pending.

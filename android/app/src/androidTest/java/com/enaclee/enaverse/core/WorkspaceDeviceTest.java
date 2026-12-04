@@ -120,7 +120,7 @@ public class WorkspaceDeviceTest{
             d.execSQL("INSERT INTO forecast_points(m,origin,h,anchor,median,lo,hi,actual) VALUES(?,?,?,?,?,?,?,?)",new Object[]{id,origin,5,100,105,103,106,104});
             JSONObject p=s.historyPage(id,"forecast-legacy",5,7,"UNKNOWN",0,System.currentTimeMillis());
             assertEquals(1,p.getJSONArray("rows").length());assertEquals(0,p.getInt("scored"));assertTrue(p.getJSONArray("rows").getJSONObject(0).isNull("build"));assertEquals("ANCHOR_UNVERIFIED",p.getJSONArray("rows").getJSONObject(0).getString("state"));
-            assertEquals(0,s.historyPage(id,"forecast-legacy",5,7,"a".repeat(40),0,System.currentTimeMillis()).getJSONArray("rows").length());
+            assertEquals(0,s.historyPage(id,"forecast-legacy",5,7,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",0,System.currentTimeMillis()).getJSONArray("rows").length());
             assertEquals(0,s.historyPage(id,"forecast-legacy",1,7,"",0,System.currentTimeMillis()).getJSONArray("rows").length());
             s.writeObserved(id,Collections.singletonList(new Market.Bar(origin-MIN,999,999,999,999,1)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
             assertEquals("CONFLICT_QUARANTINED",s.historyPage(id,"forecast-legacy",5,7,"",0,System.currentTimeMillis()).getJSONArray("rows").getJSONObject(0).getString("state"));

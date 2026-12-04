@@ -37,7 +37,7 @@ public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714,EXPORT_CAPTURE=715,EXPORT_PROSPECTIVE=716,EXPORT_ACTUAL_COHORT=717;
     private String pendingCaptureName,pendingDatasetName;private static final int EXPORT_DATASET=719;
-    private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus,regimeText;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
+    private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus,regimeText;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private AppUpdater.Release pendingRelease;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
     private Engine.View lastView;private boolean scalpMode=false;private boolean[] layers={true,true,true,true};private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
@@ -425,21 +425,27 @@ public final class MainActivity extends Activity {
     }
     private void downloadUpdate(AppUpdater.Release release){
         if(updating)return;updating=true;updateMessage("Скачивание и проверка подписи APK…");
-        new Thread(()->{try{File apk=AppUpdater.download(getApplicationContext(),release);ui.post(()->{updating=false;if(isDestroyed())return;pendingApk=apk;pendingVersion=release.version;updateMessage("APK проверен. Подтверди установку.");installUpdate();});}
+        new Thread(()->{try{File apk=AppUpdater.download(getApplicationContext(),release);ui.post(()->{updating=false;if(isDestroyed())return;pendingApk=apk;pendingRelease=release;updateMessage("APK проверен. Подтверди установку.");installUpdate();});}
         catch(Exception e){ui.post(()->{updating=false;updateMessage("Обновление отклонено: "+e.getMessage());});}},"enaverse-update-download").start();
     }
     private void installUpdate(){
-        if(pendingApk==null||!pendingApk.isFile())return;
-        if(AnalysisService.maintenance()){updateMessage("Дождись завершения резервного копирования и повтори проверку.");return;}
-        try{
-            AppUpdater.verify(this,pendingApk,pendingVersion);
-            if(!getPackageManager().canRequestPackageInstalls()){
-                new AlertDialog.Builder(this).setTitle("Разрешение установки").setMessage("Разреши ENAVERSE устанавливать обновления. Установка всегда требует твоего подтверждения.").setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(d,w)->startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),712)).show();return;
-            }
-            Uri uri=FileProvider.getUriForFile(this,getPackageName()+".updates",pendingApk);
-            Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(i);
-        }catch(Exception e){updateMessage("Установка недоступна: "+e.getMessage());}
+        if(updating||pendingApk==null||!pendingApk.isFile()||pendingRelease==null)return;
+        if(AnalysisService.maintenance()||service==null||service.active()){updateMessage("Останови анализ и заверши обслуживание перед установкой. Повтори проверку обновления.");return;}
+        if(!getPackageManager().canRequestPackageInstalls()){
+            new AlertDialog.Builder(this).setTitle("Разрешение установки").setMessage("Разреши ENAVERSE устанавливать обновления. Установка всегда требует твоего подтверждения.").setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(d,w)->startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),712)).show();return;
+        }
+        final File apk=pendingApk;final AppUpdater.Release release=pendingRelease;updating=true;updateMessage("Повторная проверка SHA-256 и подписи…");
+        new Thread(()->{
+            try{AppUpdater.verifyDownload(getApplicationContext(),apk,release);ui.post(()->{
+                updating=false;if(isDestroyed())return;
+                if(AnalysisService.maintenance()||service==null||service.active()){updateMessage("Установка отложена: анализ или обслуживание активны.");return;}
+                try{
+                    Uri uri=FileProvider.getUriForFile(this,getPackageName()+".updates",apk);
+                    Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(i);updateMessage("APK проверен. Подтверди установку в Android.");
+                }catch(Exception e){updateMessage("Установка недоступна: "+e.getMessage());}
+            });}catch(Exception e){ui.post(()->{updating=false;updateMessage("Установка отклонена: "+e.getClass().getSimpleName());});}
+        },"enaverse-update-recheck").start();
     }
     private void showFeatures(Button button){
         Engine e=engine();if(e==null){new AlertDialog.Builder(this).setTitle("Признаки").setMessage("Запусти анализ или используй Replay сохранённого датасета.").setPositiveButton("Закрыть",null).show();return;}

@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 public final class AppUpdater {
     private static final String REPO="enaclee/enaverse-pc",PACKAGE="com.enaclee.enaverse",ASSET="ENAVERSE-android.apk";
     private static final long MAX=100L*1024*1024;
-    private static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).callTimeout(5,TimeUnit.MINUTES).followSslRedirects(false).build();
+    private static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).callTimeout(5,TimeUnit.MINUTES).followRedirects(false).followSslRedirects(false).build();
     public static final class Release{
         public final long version,size;public final String tag,digest,url;
         Release(long v,long s,String t,String d,String u){version=v;size=s;tag=t;digest=d;url=u;}
@@ -58,12 +58,42 @@ public final class AppUpdater {
         if(next==null||!PACKAGE.equals(next.packageName)||version(next)!=code||version(next)<=version(old))throw new IOException("Неверный пакет или версия APK");
         if(!signers(old).equals(signers(next)))throw new IOException("Подпись APK отличается. Сохрани резервную копию; обновление заблокировано.");
     }
-    public static File download(Context c,Release release)throws Exception{
+    /** Validate each hop before issuing a request; do not forward to arbitrary hosts. */
+    static boolean assetHost(HttpUrl u){
+        return u!=null&&u.isHttps()&&u.port()==443&&u.username().isEmpty()&&u.password().isEmpty()&&
+            Arrays.asList("github.com","release-assets.githubusercontent.com","objects.githubusercontent.com").contains(u.host());
+    }
+    static HttpUrl redirect(HttpUrl from,String location)throws IOException{
+        HttpUrl next=location==null?null:from.resolve(location);
+        if(!assetHost(next))throw new IOException("Unexpected asset redirect");
+        return next;
+    }
+    private static Response assetResponse(Release release)throws IOException{
+        HttpUrl url=HttpUrl.parse(release.url);
+        for(int hop=0;hop<=5;hop++){
+            if(!assetHost(url))throw new IOException("Unexpected asset host");
+            Response r=HTTP.newCall(new Request.Builder().url(url).build()).execute();
+            int code=r.code();
+            if(code!=301&&code!=302&&code!=303&&code!=307&&code!=308)return r;
+            try{url=redirect(url,r.header("Location"));}finally{r.close();}
+        }
+        throw new IOException("Too many asset redirects");
+    }
+    static void verifyBytes(File apk,Release release)throws Exception{
+        if(release==null||apk==null||!apk.isFile()||apk.length()!=release.size||release.size<=0||release.size>MAX||!release.digest.matches("[a-f0-9]{64}"))throw new IOException("APK size/identity mismatch");
+        MessageDigest sha=MessageDigest.getInstance("SHA-256");long total=0;
+        try(InputStream in=new FileInputStream(apk)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){total+=n;if(total>release.size)throw new IOException("APK size mismatch");sha.update(b,0,n);}}
+        if(total!=release.size||!ResearchBackup.hex(sha.digest()).equals(release.digest))throw new IOException("APK SHA-256 mismatch");
+    }
+    public static void verifyDownload(Context c,File apk,Release release)throws Exception{
+        verifyBytes(apk,release);verify(c,apk,release.version);
+    }
+    public static synchronized File download(Context c,Release release)throws Exception{
         File dir=new File(c.getCacheDir(),"updates");if(!dir.exists()&&!dir.mkdirs())throw new IOException("No update directory");
         File tmp=new File(dir,"download.part.apk"),apk=new File(dir,"ENAVERSE-android.apk");if(tmp.exists()&&!tmp.delete())throw new IOException("Old temporary file");
         MessageDigest sha=MessageDigest.getInstance("SHA-256");
         try{
-            try(Response r=HTTP.newCall(new Request.Builder().url(release.url).build()).execute()){
+            try(Response r=assetResponse(release)){
                 if(!r.isSuccessful()||r.body()==null||!r.request().url().isHttps())throw new IOException("Download HTTP "+r.code());
                 String host=r.request().url().host();if(!host.equals("github.com")&&!host.equals("release-assets.githubusercontent.com")&&!host.equals("objects.githubusercontent.com"))throw new IOException("Unexpected asset host");
                 long size=0;try(InputStream in=r.body().byteStream();FileOutputStream out=new FileOutputStream(tmp)){

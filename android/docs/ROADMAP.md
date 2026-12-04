@@ -17,5 +17,5 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 | L12 | Product workspaces | IN_PROGRESS — workspaces, audited history and research index candidate |
 | L13 | Cancelled by owner — no built-in assistant | CANCELLED |
 | L14 | Local Android research / sources | IN_PROGRESS — desktop canceled |
-| L15 | Release / evidence | NOT_STARTED |
+| L15 | Release / evidence | IN_PROGRESS — security and metadata candidate |
 Gates: preserve old data; no dependent live model on unresolved P0; no trade execution; no fabricated data. CI is not evidence of market skill. Each phase requires negative tests, actual callers, reproducible artifact and state update.

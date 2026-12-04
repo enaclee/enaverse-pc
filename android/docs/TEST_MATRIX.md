@@ -192,3 +192,5 @@ Owner override: previous PC tests are retired with the worker. Required Android 
 L14 local dataset-bound verification: required LifecycleStudyDeviceTest.datasetBoundVerificationRejectsSelfConsistentWrongTraining; actual ModelLifecycleDeviceTest.restartAndBlockedPromotionRace verifies private dataset readback, exact candidate reconstruction, missing source refusal and unchanged champion. No independent predictive proof. CI pending.
 
 L14 follow-up: required restartAndBlockedPromotionRace also verifies validation-inclusive local audit and rejects altered registry build before restoring original metadata. CI pending.
+
+L15 AppUpdaterTest checks redirect allowlist, scheme, port, credentials, deceptive host, missing Location, tampered/short bytes; release_manifest.py --self-test validates deterministic metadata and rejects bad identity. Actual network download, signed APK upgrade and physical evidence OPEN. CI pending.

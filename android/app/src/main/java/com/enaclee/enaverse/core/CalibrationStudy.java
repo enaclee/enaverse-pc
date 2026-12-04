@@ -16,19 +16,8 @@ public final class CalibrationStudy{
     private static double log(double a,double b){return (StrictMath.log(a)-StrictMath.log(b))*10000;}
     private static JSONArray arr(double[] q)throws JSONException{JSONArray a=new JSONArray();for(double x:q)a.put(x);return a;}
     private static Object avg(double x,int n){return n==0?JSONObject.NULL:x/n;}
-    private static final class Frame{
-        final ModelAdapter.Snapshot x;final long latest;final String hash;final double anchor;
-        Frame(ModelAdapter.Snapshot x,long latest,String hash,double anchor){this.x=x;this.latest=latest;this.hash=hash;this.anchor=anchor;}
-    }
-    private static Frame frame(ResearchDataset d,Map<Long,ResearchDataset.Row> rows,long o)throws JSONException{
-        long at=o+d.decisionDelayMs,latest=0;JSONArray identity=new JSONArray();double[] c=new double[LOOKBACK];
-        for(int i=1;i<=LOOKBACK;i++){
-            ResearchDataset.Row r=rows.get(o-i*MIN);if(!eligible(r,at))return null;
-            Market.Bar b=r.bar;c[i-1]=b.c;latest=Math.max(latest,r.available);
-            identity.put(new JSONArray().put(b.t).put(b.o).put(b.h).put(b.l).put(b.c).put(b.v).put(r.source).put(r.received).put(r.available));
-        }
-        double[] f={log(c[0],c[1]),log(c[0],c[3]),log(c[0],c[5])};for(double a:f)if(!ModelAdapter.bounded(a))return null;
-        return new Frame(new ModelAdapter.Snapshot(d.market,o,at,d.horizon,f),latest,RidgeReturnModel.sha(identity.toString()),c[0]);
+    private static LifecycleStudy.Frame frame(ResearchDataset d,Map<Long,ResearchDataset.Row> rows,long o)throws JSONException{
+        return LifecycleStudy.frame(d.market,d.horizon,o,o+d.decisionDelayMs,rows);
     }
     private static double[] q(ModelAdapter.Prediction p){return p==null||!p.issued()?null:new double[]{p.low,p.median,p.high};}
     private static final class Classification{
@@ -77,8 +66,8 @@ public final class CalibrationStudy{
         List<ModelAdapter.Example> train=new ArrayList<>();JSONArray fitIds=new JSONArray();
         for(long o=d.start+(step-d.start%step)%step;o<cut;o+=step){
             cancel();if(d.partition(o)!=ResearchDataset.Partition.TRAIN||o+(d.horizon+(long)d.embargo)*MIN>cut)continue;
-            Frame f=frame(d,rows,o);ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
-            if(f!=null&&eligible(y,cut)){double a=log(y.bar.c,f.anchor);if(ModelAdapter.bounded(a))train.add(new ModelAdapter.Example(f.x,y.available,a));}
+            LifecycleStudy.Frame f=frame(d,rows,o);ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
+            if(f!=null&&eligible(y,cut)){double a=log(y.bar.c,f.anchor);if(ModelAdapter.bounded(a))train.add(new ModelAdapter.Example(f.snapshot,y.available,a));}
         }
         if(train.size()>MAX_TRAIN)train=new ArrayList<>(train.subList(train.size()-MAX_TRAIN,train.size()));
         for(ModelAdapter.Example e:train)fitIds.put(e.snapshot.origin);
@@ -90,14 +79,14 @@ public final class CalibrationStudy{
         for(long o=calStart+(step-calStart%step)%step;o<d.trainEnd;o+=step){
             cancel();if(d.partition(o)!=ResearchDataset.Partition.TRAIN||o+(d.horizon+(long)d.embargo)*MIN>d.trainEnd)continue;calScheduled++;
             JSONObject slot=new JSONObject().put("origin",o);
-            Frame f=frame(d,rows,o);ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
+            LifecycleStudy.Frame f=frame(d,rows,o);ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
             if(model==null||f==null||!eligible(y,d.trainEnd)){calibrationRows.put(slot.put("state","UNAVAILABLE"));continue;}
-            double[] raw=q(model.predict(f.x));double actual=log(y.bar.c,f.anchor);
+            double[] raw=q(model.predict(f.snapshot));double actual=log(y.bar.c,f.anchor);
             if(raw==null||!ModelAdapter.bounded(actual)){calibrationRows.put(slot.put("state","OOD_OR_NUMERIC"));continue;}
             if(cal.size()>=MAX_CAL){calibrationRows.put(slot.put("state","CALIBRATION_CAP"));continue;}
             cal.add(new IntervalCalibration.Row(o,y.available,actual,raw));calRaw.add(actual,raw);
             slot.put("state","CALIBRATION_ROW").put("raw",arr(raw)).put("actual",actual).put("available",y.available).put("input_sha",f.hash);
-            if(cls.sufficient()){double[] logits=cls.predict(f.x);if(logits!=null){probs.add(new ProbabilityCalibration.Row(o,y.available,logits,ValidationStatistics.direction(actual)));slot.put("logits",arr(logits));}}
+            if(cls.sufficient()){double[] logits=cls.predict(f.snapshot);if(logits!=null){probs.add(new ProbabilityCalibration.Row(o,y.available,logits,ValidationStatistics.direction(actual)));slot.put("logits",arr(logits));}}
             calibrationRows.put(slot);
         }
         IntervalCalibration interval=null;
@@ -110,8 +99,8 @@ public final class CalibrationStudy{
         JSONArray slots=new JSONArray();JSONObject firstExplanation=null;Map<String,Integer> reasons=new TreeMap<>();
         for(long o=d.trainEnd+(stride-d.trainEnd%stride)%stride;o<d.validationEnd;o+=stride){
             cancel();if(d.partition(o)!=ResearchDataset.Partition.VALIDATION)continue;scheduled++;
-            Frame f=frame(d,rows,o);double[] raw=f==null||model==null?null:q(model.predict(f.x)),expanded=raw==null||interval==null?null:interval.apply(raw);
-            double[] logits=f==null||cls==null||temp==null?null:cls.predict(f.x),p=logits==null?null:temp.apply(logits);
+            LifecycleStudy.Frame f=frame(d,rows,o);double[] raw=f==null||model==null?null:q(model.predict(f.snapshot)),expanded=raw==null||interval==null?null:interval.apply(raw);
+            double[] logits=f==null||cls==null||temp==null?null:cls.predict(f.snapshot),p=logits==null?null:temp.apply(logits);
             ForecastDecisionGate.Input gate=new ForecastDecisionGate.Input();gate.origin=o;gate.decision=o+d.decisionDelayMs;gate.completed=gate.decision;gate.horizon=d.horizon;
             gate.anchor=f==null?Double.NaN:f.anchor;gate.latestAvailability=f==null?0:f.latest;gate.dataQuality=f!=null;gate.requiredFeatures=f!=null;gate.train=train.size();gate.calibration=cal.size();gate.regimeSupported=true;
             gate.ood=f!=null&&model!=null&&raw==null;gate.calibrationHealthy=widthHealthy&&calScheduled>0&&cal.size()>=.5*calScheduled;gate.quantiles=expanded;gate.probabilities=p;
@@ -121,7 +110,7 @@ public final class CalibrationStudy{
             if(f!=null)slot.put("input_sha",f.hash).put("anchor",f.anchor);
             if(!decision.getBoolean("issued")){slots.put(slot.put("state","ABSTAIN"));continue;}
             issued++;slot.put("raw_interval_bps",arr(raw)).put("expanded_interval_bps",arr(expanded));
-            JSONObject explanation=model.explanation(f.x).put("source_sha",f.hash).put("anchor",f.anchor).put("latest_available",f.latest).put("interval_expansion_bps",interval.expansion).put("calibration_sha",interval.sourceSha)
+            JSONObject explanation=model.explanation(f.snapshot).put("source_sha",f.hash).put("anchor",f.anchor).put("latest_available",f.latest).put("interval_expansion_bps",interval.expansion).put("calibration_sha",interval.sourceSha)
                 .put("uncertainty","held-out expansion; not proven coverage").put("counterevidence","unvalidated candidate; no historical spread/live context; regime shift and dependent residuals may invalidate coverage");
             slot.put("explanation",explanation);if(firstExplanation==null)firstExplanation=explanation;
             if(p!=null){probIssued++;slot.put("raw_probabilities",arr(ProbabilityCalibration.softmax(logits,1))).put("temperature_probabilities",arr(p)).put("direction_logits",arr(logits)).put("classifier_sha",cls.artifact.getString("sha256"));}

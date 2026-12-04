@@ -14,15 +14,35 @@ public final class LifecycleQualification{
     public static long startAfter(long registered){return (registered/STEP+2)*STEP;}
     public static JSONObject calibration(JSONObject train,RidgeReturnModel.Fitted model)throws JSONException{
         JSONObject p=train.getJSONObject("protocol");long start=p.getLong("train_end"),end=p.getLong("validation_end");
+        if(!LifecycleStudy.VERSION.equals(p.getString("version"))||!model.market.equals(p.getString("market"))||
+            !model.datasetSha.equals(p.getString("dataset_sha"))||model.horizon!=p.getInt("horizon")||
+            model.embargo!=p.getInt("embargo")||model.cutoff!=start||end<=start||
+            !model.sha256().equals(train.getJSONObject("artifact").getString("sha256")))throw new IllegalArgumentException("Calibration scope");
         List<IntervalCalibration.Row> rows=new ArrayList<>();double width=0;JSONArray slots=train.getJSONArray("slots");
+        if(slots.length()!=train.getInt("scheduled")||slots.length()>LifecycleStudy.MAX_EVAL)throw new IllegalArgumentException("Calibration schedule");
+        long prev=0;int scored=0;
         for(int i=0;i<slots.length();i++){
-            JSONObject s=slots.getJSONObject(i);if(!"SCORED".equals(s.getString("state")))continue;
-            long o=s.getLong("origin"),available=s.getLong("available");if(available>end||o+(model.horizon+(long)model.embargo)*MIN>end)continue;
-            double[] q=vector(s.getJSONArray("prediction"));rows.add(new IntervalCalibration.Row(o,available,s.getDouble("actual"),q));width+=q[2]-q[0];
+            if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Calibration interrupted");
+            JSONObject s=slots.getJSONObject(i);long o=s.getLong("origin");
+            if(o%MIN!=0||o<start+(LifecycleStudy.LOOKBACK+(long)model.embargo)*MIN||o+(long)model.horizon*MIN>end||prev>0&&o-prev<model.horizon*MIN)throw new IllegalArgumentException("Calibration slot origin");
+            prev=o;if(!"SCORED".equals(s.getString("state")))continue;scored++;
+            long available=s.getLong("available");if(available<o+model.horizon*MIN||available>p.getLong("frozen"))throw new IllegalArgumentException("Calibration label availability");
+            if(available>end||o+(model.horizon+(long)model.embargo)*MIN>end)continue;
+            double[] q=vector(s.getJSONArray("prediction")),features=vector(s.getJSONArray("features"));
+            ModelAdapter.Prediction predicted=model.predict(new ModelAdapter.Snapshot(model.market,o,o+30000,model.horizon,features));
+            if(!predicted.issued()||!Arrays.equals(q,new double[]{predicted.low,predicted.median,predicted.high}))throw new IllegalArgumentException("Calibration prediction mismatch");
+            rows.add(new IntervalCalibration.Row(o,available,s.getDouble("actual"),q));width+=q[2]-q[0];
         }
+        if(scored!=train.getInt("scored"))throw new IllegalArgumentException("Calibration scored count");
         IntervalCalibration f=null;if(rows.size()>=IntervalCalibration.MIN)try{f=IntervalCalibration.fit(rows,start,end,model.horizon,model.embargo);}catch(IllegalArgumentException ex){if(!"Insufficient calibration time blocks".equals(ex.getMessage()))throw ex;}
         boolean ok=f!=null&&rows.size()>=.5*train.getInt("scheduled")&&f.expansion<=4*Math.max(1,width/Math.max(1,rows.size()));
         return new JSONObject().put("artifact_sha",model.sha256()).put("state",ok?"FROZEN_DEVELOPMENT_CALIBRATOR":"CALIBRATION_INSUFFICIENT").put("n",rows.size()).put("fit",f==null?JSONObject.NULL:f.json()).put("scope","historical development VALIDATION; not independent evidence");
+    }
+    /** Refit the calibration from stored, model-checked development predictions before admission. */
+    public static JSONObject verifyCalibration(JSONObject train,RidgeReturnModel.Fitted model)throws JSONException{
+        JSONObject actual=calibration(train,model),stored=train.getJSONObject("calibration");
+        if(!actual.toString().equals(stored.toString()))throw new IllegalArgumentException("Calibration evidence mismatch");
+        return actual;
     }
     public static double expansion(JSONObject cal,RidgeReturnModel.Fitted model)throws JSONException{
         if(!model.sha256().equals(cal.getString("artifact_sha"))||!"FROZEN_DEVELOPMENT_CALIBRATOR".equals(cal.getString("state")))throw new IllegalArgumentException("Unusable calibrator");

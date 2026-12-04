@@ -26,6 +26,22 @@ public class LifecycleStudyDeviceTest{
         RidgeReturnModel.Fitted m=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(a.getJSONObject("artifact"));JSONObject cal=LifecycleQualification.calibration(a,m);assertEquals(m.sha256(),cal.getString("artifact_sha"));assertEquals(m.sha256(),LifecycleStudy.verifyTraining(a).sha256());
         JSONObject bad=new JSONObject(a.toString());bad.getJSONArray("train_members").getJSONArray(0).put(4,999);try{LifecycleStudy.verifyTraining(bad);fail();}catch(IllegalArgumentException expected){}
     }
+    @Test public void calibrationRefusesAlteredEvidence()throws Exception{
+        JSONObject a=LifecycleStudy.evaluate(fixture(T,false,false,false),H);
+        RidgeReturnModel.Fitted model=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(a.getJSONObject("artifact"));
+        JSONObject cal=LifecycleQualification.calibration(a,model);a.put("calibration",cal);
+        assertEquals(cal.toString(),LifecycleQualification.verifyCalibration(a,model).toString());
+        JSONObject bad=new JSONObject(a.toString());bad.getJSONObject("calibration").getJSONObject("fit").put("expansion_bps",999);
+        try{LifecycleQualification.verifyCalibration(bad,model);fail();}catch(IllegalArgumentException expected){}
+        bad=new JSONObject(a.toString());bad.put("scheduled",bad.getInt("scheduled")+1);
+        try{LifecycleQualification.calibration(bad,model);fail();}catch(IllegalArgumentException expected){}
+        bad=new JSONObject(a.toString());JSONArray slots=bad.getJSONArray("slots");boolean changed=false;
+        for(int i=0;i<slots.length();i++){JSONObject row=slots.getJSONObject(i);if("SCORED".equals(row.getString("state"))&&row.getLong("origin")+2*MIN<=bad.getJSONObject("protocol").getLong("validation_end")&&row.getLong("available")<=bad.getJSONObject("protocol").getLong("validation_end")){
+            row.getJSONArray("prediction").put(1,999);changed=true;break;}}
+        assertTrue(changed);try{LifecycleQualification.calibration(bad,model);fail();}catch(IllegalArgumentException expected){}
+        bad=new JSONObject(a.toString());bad.getJSONObject("protocol").put("horizon",2);
+        try{LifecycleQualification.calibration(bad,model);fail();}catch(IllegalArgumentException expected){}
+    }
     @Test public void futureWindowAndInsufficientEvidence()throws Exception{
         JSONObject a=LifecycleStudy.evaluate(fixture(T,false,false,false),H);RidgeReturnModel.Fitted m=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(a.getJSONObject("artifact"));JSONObject cal=LifecycleQualification.calibration(a,m);
         assertEquals("FROZEN_DEVELOPMENT_CALIBRATOR",cal.getString("state"));

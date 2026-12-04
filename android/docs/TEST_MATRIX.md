@@ -122,3 +122,5 @@ Extended required FrozenHoldoutDeviceTest checks corrupted sealed payload reject
 FrozenHoldoutDeviceTest also checks report JSON roundtrip/recomputed metrics and a forged aggregate with matching new SHA-256. Existing test remains required.
 
 AtomicProvenanceDeviceTest extends capacity estimate insufficient-history check. Candidate CI pending.
+
+L07.1 required ModelLibraryDeviceTest: deterministic golden constant response, artifact roundtrip and corruption, future label rejection, OOD and cutoff refusal, actual research DAG TEST mutation invariance and paired denominator/purge. Synthetic fixtures not market skill. CI pending.

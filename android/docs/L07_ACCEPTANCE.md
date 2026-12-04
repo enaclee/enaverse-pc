@@ -1,0 +1,3 @@
+# L07 acceptance — IN_PROGRESS
+
+L07.1 candidate: ModelAdapter and fixed ridge-return-v1 on causal M1/M3/M5 returns, immutable fit artifact and actual research DAG, strict TRAIN/VALIDATION availability and chronological folds; fixed parameters, no tuning, no TEST or live promotion. Residual quantiles are uncalibrated. CI pending. Remaining: distinct CScalp v2 own/peer with robust scaling, K/weights inner-only, density/OOD/analog provenance and weighted vs equal; versioned regime Forecast; causal flow ablations; regularized logistic/robust and quantile candidates, separate tasks; real independent evidence, resource costs and calibration; ensembles only after individual evidence. Keep legacy champions and negative results. L06 scientific acceptance remains OPEN.

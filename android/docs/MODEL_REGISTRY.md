@@ -16,3 +16,5 @@ L06.3b3 candidate: Engine publication requires atomic input/output/membership id
 Actual-model-cohort-v1 candidate: Forecast legacy and dynamically selected CScalp own/peer; 288 fixed slots, 1–5m, paired persistence, no promotion. Missing selection explicitly not equivalent to independent own/peer evaluation.
 
 walk-forward-development-v2 candidate removes redundant zero-slope entry (same as train median), same fixed weights and selection. Local real reference showed no robust skill, no promotion.
+
+| ridge-return-v1 | fixed regularized return regression, train-only scaling, residual quantiles | ModelLibraryStudy via stopped-maintenance dataset menu | fixed development protocol, artifact and paired metrics; CI pending | RESEARCH_ONLY / NOT_VALIDATED |

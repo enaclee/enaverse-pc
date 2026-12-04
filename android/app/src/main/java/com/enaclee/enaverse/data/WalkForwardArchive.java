@@ -1,6 +1,7 @@
 package com.enaclee.enaverse.data;
 import com.enaclee.enaverse.BuildConfig;
 import com.enaclee.enaverse.core.WalkForward;
+import com.enaclee.enaverse.core.ModelLibraryStudy;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
@@ -23,20 +24,23 @@ public final class WalkForwardArchive {
         File tmp=File.createTempFile("walk-",".pending",dir);
         try{try(FileOutputStream out=new FileOutputStream(tmp)){out.write(data);out.getFD().sync();}if(!java.util.Arrays.equals(data,read(tmp))||!tmp.renameTo(dest))throw new IOException("Report commit failed");}finally{if(tmp.exists())tmp.delete();}
     }
-    public static synchronized String run(File dir,DatasetArchive.Verified v)throws Exception{
+    public static synchronized String run(File dir,DatasetArchive.Verified v)throws Exception{return runInternal(dir,v,false);}
+    public static synchronized String runModels(File dir,DatasetArchive.Verified v)throws Exception{return runInternal(dir,v,true);}
+    private static String runInternal(File dir,DatasetArchive.Verified v,boolean models)throws Exception{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Report directory");
-        JSONObject p=WalkForward.protocol(v.dataset,v.sha256).put("build",BuildConfig.SOURCE_SHA);
+        JSONObject p=(models?ModelLibraryStudy.protocol(v.dataset,v.sha256):WalkForward.protocol(v.dataset,v.sha256)).put("build",BuildConfig.SOURCE_SHA);
         byte[] manifest=p.toString().getBytes(StandardCharsets.UTF_8);String id=sha(manifest);
         File registered=new File(dir,id+".protocol"),result=new File(dir,id+".result");
         save(dir,registered,manifest);
         if(result.exists()){
             JSONObject envelope=new JSONObject(new String(read(result),StandardCharsets.UTF_8));String payload=envelope.getString("payload");
             if(!sha(payload.getBytes(StandardCharsets.UTF_8)).equals(envelope.getString("sha256"))||!id.equals(envelope.getString("protocol_sha")))throw new IOException("Report damaged");
-            return WalkForward.report(new JSONObject(payload))+"\nОтчёт: "+result.getName()+"\nПовторно не рассчитывался.";
+            return report(new JSONObject(payload),models)+"\nОтчёт: "+result.getName()+"\nПовторно не рассчитывался.";
         }
-        JSONObject output=WalkForward.evaluate(v.dataset,v.sha256);String payload=output.toString();
+        long began=System.nanoTime();JSONObject output=models?ModelLibraryStudy.evaluate(v.dataset,v.sha256):WalkForward.evaluate(v.dataset,v.sha256);String payload=output.toString();
         JSONObject envelope=new JSONObject().put("protocol_sha",id).put("payload",payload).put("sha256",sha(payload.getBytes(StandardCharsets.UTF_8)));
         save(dir,result,envelope.toString().getBytes(StandardCharsets.UTF_8));
-        return WalkForward.report(output)+"\nОтчёт: "+result.getName();
+        return report(output,models)+"\nОтчёт: "+result.getName()+"\nВремя расчёта на этом устройстве: "+(System.nanoTime()-began)/1000000+" мс (вне хеша).";
     }
+    private static String report(JSONObject output,boolean models)throws JSONException{return models?ModelLibraryStudy.report(output):WalkForward.report(output);}
 }

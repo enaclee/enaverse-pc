@@ -42,6 +42,9 @@ public class AtomicProvenanceDeviceTest {
                 java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
                 long n=ResearchBackup.exportTo(s.getWritableDatabase(),out);assertEquals(n,ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(out.toByteArray())));
                 assertEquals(1,count(target,"prediction_provenance"));assertEquals(1,count(target,"prediction_membership"));
+                assertTrue(target.researchIntegrity().contains("PROVENANCE_LOCAL_INTEGRITY_CHECKED"));
+                target.getWritableDatabase().execSQL("UPDATE prediction_membership SET payload='invalid'");
+                try{target.researchIntegrity();fail();}catch(java.io.IOException expected){}
             }
         }finally{c.deleteDatabase(name);c.deleteDatabase(copy);}
     }

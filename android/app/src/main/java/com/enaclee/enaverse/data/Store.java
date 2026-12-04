@@ -303,6 +303,20 @@ public final class Store extends SQLiteOpenHelper {
             d.setTransactionSuccessful();return true;
         }finally{d.endTransaction();}
     }
+    /** Stopped-analysis integrity and capacity report. Does not prune or rewrite records. */
+    public synchronized String researchIntegrity()throws java.io.IOException{
+        SQLiteDatabase d=getReadableDatabase();d.beginTransactionNonExclusive();
+        try{
+            long records,bytes,legacyForecast,legacyScalp;
+            try(Cursor c=d.rawQuery("SELECT count(*) FROM prediction_provenance",null)){c.moveToFirst();records=c.getLong(0);}
+            try(Cursor c=d.rawQuery("SELECT coalesce(sum(bytes),0) FROM prediction_membership",null)){c.moveToFirst();bytes=c.getLong(0);}
+            try(Cursor c=d.rawQuery("SELECT count(*) FROM forecasts f WHERE NOT EXISTS(SELECT 1 FROM prediction_provenance p WHERE p.m=f.m AND p.origin=f.origin AND p.family='FORECAST')",null)){c.moveToFirst();legacyForecast=c.getLong(0);}
+            try(Cursor c=d.rawQuery("SELECT count(*) FROM scalp_points f WHERE f.h=1 AND NOT EXISTS(SELECT 1 FROM prediction_provenance p WHERE p.m=f.m AND p.origin=f.origin AND p.family='CSCALP')",null)){c.moveToFirst();legacyScalp=c.getLong(0);}
+            PredictionProvenance.verify(d);
+            String report="PROVENANCE_LOCAL_INTEGRITY_CHECKED\nЗаписи "+records+" / "+PredictionProvenance.RECORD_LIMIT+"\nСоставы выборок "+bytes+" / "+PredictionProvenance.PAYLOAD_LIMIT+" байт\nИсторические записи без доказательств: Forecast "+legacyForecast+", CScalp "+legacyScalp+"\n"+(records>=PredictionProvenance.RECORD_LIMIT||bytes>=PredictionProvenance.PAYLOAD_LIMIT?"QUOTA_REACHED":records>=.8*PredictionProvenance.RECORD_LIMIT||bytes>=.8*PredictionProvenance.PAYLOAD_LIMIT?"QUOTA_WARNING":"QUOTA_AVAILABLE")+"\nПри достижении лимита новые прогнозы могут блокироваться. Запас не гарантирует 14 суток сбора. История не удаляется. Проверены хеши состава и опубликованного пути, не исходные признаки и не точность.";
+            d.setTransactionSuccessful();return report;
+        }finally{d.endTransaction();}
+    }
     /** Bounded stopped-analysis audit of existing journals. One cursor per family, no model invocation. */
     public synchronized String journalValidation(String id,long now){
         long end=now/Market.MIN*Market.MIN,start=end-com.enaclee.enaverse.core.JournalValidation.DAYS*1440L*Market.MIN;

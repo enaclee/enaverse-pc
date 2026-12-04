@@ -33,3 +33,5 @@ Shared evidence diagnostic candidate: explicit neutral three-class metrics and f
 Local one-use historical TEST candidate: fixed fit before TEST, all tuning trials recorded; paired metrics; overlapping test periods consumed across horizons/builds, reservation before outcome scoring, immutable result. This does not satisfy blind external final holdout; true prospective replication and sufficient independent data still required. CI pending.
 
 Prospective schedule correction: new actual model cohorts 14d/672 slots, 30-min nonoverlapping stride, 1–5m horizons; legacy 24h cohorts preserved. Calendar design can cover 20 x 12h blocks, but actual scored coverage and dependence still require evidence. No automatic start, promotion or claim of sufficient power. Candidate CI pending.
+
+Integrity candidate: verify historical registry hashes, linkage, ordered slots and metric denominators; preserve reservations and block damaged records, capacity precheck before TEST. Market provenance membership/path integrity and capacity report. No claim of external immutability, full recomputation or real model skill. CI pending.

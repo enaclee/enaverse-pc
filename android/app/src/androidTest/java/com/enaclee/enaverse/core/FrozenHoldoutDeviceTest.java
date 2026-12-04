@@ -24,10 +24,13 @@ public class FrozenHoldoutDeviceTest{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="holdout-"+UUID.randomUUID()+".db";
         try{
             DatasetArchive.Verified v=verified(a);String first;
-            try(HoldoutRegistry j=new HoldoutRegistry(c,name)){first=j.run(v);assertTrue(j.history().contains("SEALED"));}
+            try(HoldoutRegistry j=new HoldoutRegistry(c,name)){first=j.run(v);assertTrue(j.history().contains("SEALED_CHECKED"));}
             try(HoldoutRegistry j=new HoldoutRegistry(c,name)){
                 assertTrue(j.run(v).contains("без пересчёта"));
                 try{j.run(verified(fixture(500,3)));fail();}catch(IllegalStateException expected){assertTrue(expected.getMessage().contains("Пересекающийся"));}
+                j.getWritableDatabase().execSQL("UPDATE trials SET result='{}'");
+                assertTrue(j.history().contains("CORRUPT"));
+                try{j.run(v);fail();}catch(IllegalStateException expected){assertTrue(expected.getMessage().contains("checksum"));}
             }
         }finally{c.deleteDatabase(name);}
     }

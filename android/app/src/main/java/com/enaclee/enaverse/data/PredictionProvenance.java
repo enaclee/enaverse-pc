@@ -39,10 +39,21 @@ public final class PredictionProvenance {
         try(Cursor c=d.rawQuery("SELECT count(*),coalesce(sum(bytes),0) FROM prediction_membership",null)){
             c.moveToFirst();if(c.getLong(0)>RECORD_LIMIT||c.getLong(1)>PAYLOAD_LIMIT)throw new IOException("Membership quota");
         }
+        try(Cursor c=d.rawQuery("SELECT sha,payload,bytes FROM prediction_membership",null)){
+            while(c.moveToNext()){
+                if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Provenance audit interrupted");
+                String payload=c.getString(1);
+                try{
+                    if(c.getLong(2)!=payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length||!TrainingMembership.parse(payload).sha256.equals(c.getString(0)))throw new IOException("Membership payload mismatch");
+                }catch(IllegalArgumentException ex){throw new IOException("Invalid membership payload",ex);}
+            }
+        }
         try(Cursor c=d.rawQuery("SELECT count(*) FROM prediction_provenance",null)){c.moveToFirst();if(c.getLong(0)>RECORD_LIMIT)throw new IOException("Provenance quota");}
         try(Cursor c=d.rawQuery("SELECT a.m,a.origin,a.family,a.model,a.created,a.output_sha,b.sha FROM prediction_provenance a LEFT JOIN prediction_membership b ON a.training_sha=b.sha",null)){
             while(c.moveToNext()){
+                if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Provenance audit interrupted");
                 if(c.isNull(6))throw new IOException("Missing membership");
+                if(!Arrays.asList("FORECAST","CSCALP").contains(c.getString(2)))throw new IOException("Unknown provenance family");
                 boolean scalp="CSCALP".equals(c.getString(2));String table=scalp?"scalp_points":"forecast_points",parent=scalp?"":" JOIN forecasts f ON f.m=p.m AND f.origin=p.origin";
                 String created=scalp?"p.created":"f.created",model=scalp?"p.model":"'forecast-legacy'";
                 double[] lo=new double[5],mid=new double[5],hi=new double[5];double anchor=0;int n=0;

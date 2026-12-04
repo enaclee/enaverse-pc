@@ -1,0 +1,52 @@
+package com.enaclee.enaverse.core;
+import java.util.*;
+import static com.enaclee.enaverse.core.Market.*;
+/** Display-only OHLC. Seconds are observed executed trades, never interpolated from minute bars. */
+public final class ChartSeries {
+    public static final int[] INTERVALS={1,5,15,30,60,180,300,900,1800,3600,14400};
+    public static boolean valid(int sec){for(int i:INTERVALS)if(i==sec)return true;return false;}
+    public static final class Candle{
+        public final long t;public final double o,h,l,c;public final boolean partial;
+        Candle(long t,double o,double h,double l,double c,boolean partial){this.t=t;this.o=o;this.h=h;this.l=l;this.c=c;this.partial=partial;}
+    }
+    private static class Bucket{
+        long first,last;double o,h,l,c;int n;boolean partial;
+        Bucket(long t,double o,double h,double l,double c){first=last=t;this.o=o;this.h=h;this.l=l;this.c=c;n=1;}
+        void add(long t,double o,double h,double l,double c){if(t<first){first=t;this.o=o;}if(t>=last){last=t;this.c=c;}this.h=Math.max(this.h,h);this.l=Math.min(this.l,l);n++;}
+    }
+    private final NavigableMap<Long,Bucket> seconds=new TreeMap<>();
+    private long observedSince=0;
+    public void reset(){seconds.clear();observedSince=0;}
+    public void trade(long t,double price,long now){
+        if(t<=0||t>now+2000||now-t>120000||!positive(price))return;
+        if(observedSince==0)observedSince=now;
+        long key=t-t%1000;Bucket b=seconds.get(key);
+        if(b==null)seconds.put(key,new Bucket(t,price,price,price,price));else b.add(t,price,price,price,price);
+        seconds.headMap(now-1800000,false).clear();while(seconds.size()>1800)seconds.pollFirstEntry();
+    }
+    public List<Candle> seconds(int sec,long now){
+        if(!valid(sec)||sec>=60)throw new IllegalArgumentException("interval");
+        long width=sec*1000L;TreeMap<Long,Bucket> out=new TreeMap<>();
+        for(Map.Entry<Long,Bucket> e:seconds.tailMap(now-1800000,true).entrySet()){
+            Bucket b=e.getValue();long t=e.getKey()-e.getKey()%width;Bucket a=out.get(t);
+            if(a==null){a=new Bucket(e.getKey(),b.o,b.h,b.l,b.c);out.put(t,a);}else a.add(e.getKey(),b.o,b.h,b.l,b.c);
+        }
+        List<Candle> result=new ArrayList<>();for(Map.Entry<Long,Bucket> e:out.entrySet()){
+            long t=e.getKey();Bucket b=e.getValue();result.add(new Candle(t,b.o,b.h,b.l,b.c,t<observedSince||t+width>now));
+        }return bounded(result,1200);
+    }
+    public static List<Candle> minutes(NavigableMap<Long,Bar> bars,Bar forming,int sec,long now){
+        if(!valid(sec)||sec<60)throw new IllegalArgumentException("interval");
+        long width=sec*1000L;int expected=sec/60;TreeMap<Long,Bucket> out=new TreeMap<>();
+        long cutoff=bars.isEmpty()?0:Math.max(0,bars.lastKey()-1201L*width);for(Bar b:bars.tailMap(cutoff,true).values()){if(b.t+MIN>now)continue;put(out,b,width,false);}
+        if(forming!=null&&forming.t<=now&&forming.t+MIN>now&&!bars.containsKey(forming.t))put(out,forming,width,true);
+        List<Candle> result=new ArrayList<>();
+        for(Map.Entry<Long,Bucket> e:out.entrySet()){long t=e.getKey();Bucket b=e.getValue();boolean complete=b.n==expected&&b.first==t&&b.last==t+width-MIN&&!b.partial;
+            result.add(new Candle(t,b.o,b.h,b.l,b.c,!complete||t+width>now));
+        }return bounded(result,1200);
+    }
+    private static void put(Map<Long,Bucket> out,Bar b,long width,boolean partial){
+        long t=b.t-b.t%width;Bucket a=out.get(t);if(a==null){a=new Bucket(b.t,b.o,b.h,b.l,b.c);out.put(t,a);}else a.add(b.t,b.o,b.h,b.l,b.c);a.partial|=partial;
+    }
+    private static List<Candle> bounded(List<Candle> a,int cap){return Collections.unmodifiableList(new ArrayList<>(a.subList(Math.max(0,a.size()-cap),a.size())));}
+}

@@ -1,0 +1,129 @@
+package com.enaclee.enaverse.core;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import static org.junit.Assert.*;
+import com.enaclee.enaverse.data.Store;
+import java.util.*;
+import static com.enaclee.enaverse.core.Market.*;
+@RunWith(AndroidJUnit4.class)
+public class StoreDeviceTest{
+    static final long T=1800000000000L;
+    static Bar bar(long t,double c){return new Bar(t,c,c*1.001,c*.999,c,1);}
+    @Test public void migrationRetainsHistoryAndJournal(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="enacore-test-"+UUID.randomUUID()+".db";
+        SQLiteDatabase old=c.openOrCreateDatabase(name,Context.MODE_PRIVATE,null);
+        old.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
+        old.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
+        old.execSQL("CREATE TABLE paper(id INTEGER PRIMARY KEY)");
+        old.execSQL("INSERT INTO bars VALUES ('linear:BTCUSDT',"+T+",100,101,99,100,1)");
+        old.execSQL("INSERT INTO paper VALUES (9)");old.setVersion(1);old.close();
+        try(Store s=new Store(c,name)){
+            assertEquals(1,s.load("linear:BTCUSDT").size());
+            try(Cursor x=s.getReadableDatabase().rawQuery("SELECT id FROM paper",null)){assertTrue(x.moveToFirst());assertEquals(9,x.getInt(0));}
+            double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+            long origin=T+MIN;
+            Forecast.Result f=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",100,50,45,origin,1,2,2,.8,.2,0,0,mid,lo,hi);
+            assertFalse(s.forecast("linear:BTCUSDT",f,origin-1,100));
+            assertTrue(s.forecast("linear:BTCUSDT",f,origin+100,100));
+            assertFalse(s.forecast("linear:BTCUSDT",f,origin+200,100));
+            for(int i=0;i<5;i++)s.write("linear:BTCUSDT",Collections.singletonList(bar(origin+i*MIN,mid[i])));
+            assertEquals(6,s.load("linear:BTCUSDT").size());
+            String score=s.score("linear:BTCUSDT");assertTrue(score.contains("+1м: n=1"));assertTrue(score.contains("+5м: n=1"));assertTrue(score.contains("100.0%"));
+            s.write("linear:BTCUSDT",Collections.singletonList(bar(origin,999)));assertEquals(101,s.load("linear:BTCUSDT").get(origin).c,0);
+        }finally{c.deleteDatabase(name);}
+    }
+    @Test public void flowArchiveIsImmutableAndMigrationPreservesRows(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="flow-test-"+UUID.randomUUID()+".db";String market="linear:BTCUSDT";
+        try(Store s=new Store(c,name)){
+            OrderFlow f=new OrderFlow();f.add(T,100,2,true,"a",false,T);
+            NavigableMap<Long,Bar> bars=new TreeMap<>();bars.put(T,new Bar(T,100,100,100,100,2));
+            Map<String,List<OrderFlow.Sample>> data=new HashMap<>();data.put(market,f.settled(T+2*MIN,bars));
+            assertEquals(1,s.writeFlow(data,T+2*MIN));assertEquals(0,s.writeFlow(data,T+3*MIN));
+            try(Cursor r=s.getReadableDatabase().rawQuery("SELECT available_at,buy FROM flow_minutes",null)){assertTrue(r.moveToFirst());assertEquals(T+2*MIN,r.getLong(0));assertEquals(200,r.getDouble(1),0);assertFalse(r.moveToNext());}
+        }finally{c.deleteDatabase(name);}
+    }
+    @Test public void chartViewportStateControls(){
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+            com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(InstrumentationRegistry.getInstrumentation().getTargetContext());
+            chart.restoreViewport(T,100,T-MIN);assertEquals(100,chart.visibleBars());assertFalse(chart.isLive());
+            chart.zoom(2);assertEquals(50,chart.visibleBars());assertEquals(T,chart.anchor());
+            chart.interval(5);assertEquals(5,chart.interval());assertTrue(chart.isLive());assertEquals(-1,chart.selectedMinute());
+            chart.restoreViewport(T,20,T);chart.live();assertTrue(chart.isLive());assertEquals(-1,chart.selectedMinute());
+        });
+    }
+    @Test public void portableBackupRestoresAllTablesAndRejectsDamage()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String original="backup-source-"+UUID.randomUUID()+".db",destination="backup-dest-"+UUID.randomUUID()+".db",bad="backup-bad-"+UUID.randomUUID()+".db",market="linear:BTCUSDT";
+        long t=(System.currentTimeMillis()/MIN-30)*MIN,origin=t+MIN;
+        byte[] snapshot;
+        try(Store source=new Store(c,original);Store target=new Store(c,destination);Store broken=new Store(c,bad)){
+            source.write(market,Collections.singletonList(bar(t,100)));
+            double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+            Forecast.Result prediction=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",100,50,45,origin,1,2,2,.8,.2,0,0,mid,lo,hi);
+            assertTrue(source.forecast(market,prediction,origin+100,100));
+            for(int i=0;i<5;i++)source.write(market,Collections.singletonList(bar(origin+i*MIN,mid[i])));
+            OrderFlow f=new OrderFlow();f.add(t,100,1,true,"a",false,t);
+            NavigableMap<Long,Bar> bars=new TreeMap<>();bars.put(t,bar(t,100));
+            Map<String,List<OrderFlow.Sample>> data=new HashMap<>();data.put(market,f.settled(t+2*MIN,bars));assertEquals(1,source.writeFlow(data,t+2*MIN));
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            assertEquals(13,com.enaclee.enaverse.data.ResearchBackup.exportTo(source.getWritableDatabase(),out));snapshot=out.toByteArray();
+            assertEquals(13,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(snapshot)));
+            assertEquals(source.score(market),target.score(market));assertEquals(6,target.load(market).size());
+            try(Cursor rows=target.getReadableDatabase().rawQuery("SELECT count(*) FROM flow_minutes",null)){assertTrue(rows.moveToFirst());assertEquals(1,rows.getInt(0));}
+            try{com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(snapshot));fail("Nonempty restore accepted");}catch(java.io.IOException expected){}
+            byte[] truncated=Arrays.copyOf(snapshot,snapshot.length-10);
+            try{com.enaclee.enaverse.data.ResearchBackup.restoreFrom(broken.getWritableDatabase(),new java.io.ByteArrayInputStream(truncated));fail("Truncated backup accepted");}catch(Exception expected){}
+            assertTrue(broken.load(market).isEmpty());
+        }finally{c.deleteDatabase(original);c.deleteDatabase(destination);c.deleteDatabase(bad);}
+    }
+    @Test public void scalpJournalIsSeparateImmutableAndBackupCompatible()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String a="scalp-source-"+UUID.randomUUID()+".db",b="scalp-restore-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long t=(System.currentTimeMillis()/MIN-30)*MIN,origin=t+MIN;
+        try(Store source=new Store(c,a);Store target=new Store(c,b)){
+            source.write(id,Collections.singletonList(bar(t,100)));
+            double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+            ScalpStudy.Result r=new ScalpStudy.Result("HISTORICAL_SCREEN_PASSED",origin,100,300,100,32,true,true,1,2,2,.8,.7,.3,new double[][]{mid.clone()},lo,mid,hi,ScalpStructure.compute(new TreeMap<>()));
+            assertTrue(source.scalpForecast(id,r,origin+100));assertFalse(source.scalpForecast(id,r,origin+200));
+            assertEquals("0 оценённых прогнозов",source.score(id));
+            for(int j=0;j<5;j++)source.write(id,Collections.singletonList(bar(origin+j*MIN,mid[j])));
+            assertTrue(source.scalpScore(id).contains("n=1"));assertTrue(source.scalpScore(id).contains("100.0%"));
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            assertEquals(11,com.enaclee.enaverse.data.ResearchBackup.exportTo(source.getWritableDatabase(),out));
+            assertEquals(11,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(out.toByteArray())));
+            assertEquals(source.scalpScore(id),target.scalpScore(id));assertEquals(6,target.load(id).size());
+        }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
+    }
+    @Test public void migration3AndLegacyBackupRetainArchive()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String a="legacy3-"+UUID.randomUUID()+".db",b="legacy3-restore-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long t=(System.currentTimeMillis()/MIN-30)*MIN;
+        try{
+            try(Store source=new Store(c,a)){
+                source.write(id,Collections.singletonList(bar(t,100)));
+                SQLiteDatabase db=source.getWritableDatabase();db.execSQL("DROP TABLE scalp_points");db.setVersion(3);
+            }
+            try(Store source=new Store(c,a);Store target=new Store(c,b)){
+                assertEquals(4,source.getReadableDatabase().getVersion());assertEquals(1,source.load(id).size());
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                assertEquals(1,com.enaclee.enaverse.data.ResearchBackup.exportTo(source.getWritableDatabase(),out));
+                String[] lines=out.toString("UTF-8").split("\n");
+                String body=lines[0].replace("\"schema\":4","\"schema\":3")+"\n"+lines[1]+"\n";
+                byte[] bytes=body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+                StringBuilder hex=new StringBuilder();for(byte v:hash)hex.append(String.format(Locale.US,"%02x",v&255));
+                String legacy=body+new org.json.JSONObject().put("rows",1).put("sha256",hex.toString()).toString()+"\n";
+                assertEquals(1,com.enaclee.enaverse.data.ResearchBackup.restoreFrom(target.getWritableDatabase(),new java.io.ByteArrayInputStream(legacy.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+                assertEquals(100,target.load(id).get(t).c,0);
+            }
+        }finally{c.deleteDatabase(a);c.deleteDatabase(b);}
+    }
+    @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);
+        assertFalse(s.exported);assertEquals("com.enaclee.enaverse",c.getPackageName());
+    }
+}

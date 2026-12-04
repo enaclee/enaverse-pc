@@ -1,0 +1,112 @@
+package com.enaclee.enaverse.data;
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import java.util.*;
+import org.json.JSONArray;
+import com.enaclee.enaverse.core.Market;
+import com.enaclee.enaverse.core.Forecast;
+import com.enaclee.enaverse.core.OrderFlow;
+import com.enaclee.enaverse.core.ScalpStudy;
+public final class Store extends SQLiteOpenHelper {
+    public Store(Context c){this(c,"enacore7.db");}
+    public Store(Context c,String name){super(c,name,null,4);setWriteAheadLoggingEnabled(true);}
+    @Override public void onCreate(SQLiteDatabase d){
+        d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
+        d.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
+        createPoints(d);createFlow(d);createScalp(d);
+    }
+    private void createPoints(SQLiteDatabase d){
+        d.execSQL("CREATE TABLE IF NOT EXISTS forecast_points(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL,anchor REAL NOT NULL,median REAL NOT NULL,lo REAL NOT NULL,hi REAL NOT NULL,actual REAL,PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
+        d.execSQL("CREATE INDEX IF NOT EXISTS forecast_points_due ON forecast_points(m,h,origin)");
+    }
+    private void createFlow(SQLiteDatabase d){
+        d.execSQL("CREATE TABLE IF NOT EXISTS flow_minutes(m TEXT NOT NULL,t INTEGER NOT NULL,available_at INTEGER NOT NULL,buy REAL NOT NULL,sell REAL NOT NULL,block REAL NOT NULL,base REAL NOT NULL,n INTEGER NOT NULL,method INTEGER NOT NULL,PRIMARY KEY(m,t)) WITHOUT ROWID");
+    }
+    private void createScalp(SQLiteDatabase d){
+        d.execSQL("CREATE TABLE IF NOT EXISTS scalp_points(m TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL,model TEXT NOT NULL,created INTEGER NOT NULL,anchor REAL NOT NULL,median REAL NOT NULL,lo REAL NOT NULL,hi REAL NOT NULL,actual REAL,PRIMARY KEY(m,origin,h)) WITHOUT ROWID");
+        d.execSQL("CREATE INDEX IF NOT EXISTS scalp_points_pending ON scalp_points(m,origin,h) WHERE actual IS NULL");
+        d.execSQL("CREATE INDEX IF NOT EXISTS forecast_points_pending ON forecast_points(m,origin,h) WHERE actual IS NULL");
+        d.execSQL("CREATE INDEX IF NOT EXISTS forecasts_pending ON forecasts(m,origin) WHERE actual IS NULL");
+    }
+    @Override public void onUpgrade(SQLiteDatabase d,int old,int next){
+        if(next==4&&old>=1&&old<=3){if(old==1)createPoints(d);if(old<=2)createFlow(d);createScalp(d);return;}
+        throw new IllegalStateException("Missing non-destructive migration "+old+"->"+next);
+    }
+    public synchronized int writeFlow(Map<String,List<OrderFlow.Sample>> data,long now){
+        SQLiteDatabase d=getWritableDatabase();int inserted=0;d.beginTransaction();
+        try{for(Map.Entry<String,List<OrderFlow.Sample>> e:data.entrySet())for(OrderFlow.Sample s:e.getValue()){
+            if(s.t+2*Market.MIN>now)continue;
+            ContentValues v=new ContentValues();v.put("m",e.getKey());v.put("t",s.t);v.put("available_at",now);v.put("buy",s.buy);v.put("sell",s.sell);v.put("block",s.block);v.put("base",s.base);v.put("n",s.count);v.put("method",1);
+            if(d.insertWithOnConflict("flow_minutes",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1)inserted++;
+        }d.setTransactionSuccessful();return inserted;}finally{d.endTransaction();}
+    }
+    public synchronized NavigableMap<Long,Market.Bar> load(String id){return loadResearch(id,4500);}
+    public synchronized List<com.enaclee.enaverse.core.FlowResearch.Observation> flowResearch(String id){
+        List<com.enaclee.enaverse.core.FlowResearch.Observation> out=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT t,available_at,buy,sell FROM flow_minutes WHERE m=? AND method=1 ORDER BY t DESC LIMIT 5000",new String[]{id})){
+            while(c.moveToNext())out.add(new com.enaclee.enaverse.core.FlowResearch.Observation(c.getLong(0),c.getLong(1),c.getDouble(2),c.getDouble(3)));
+        }return out;
+    }
+    public synchronized long oldest(String id){try(Cursor c=getReadableDatabase().rawQuery("SELECT min(t) FROM bars WHERE m=?",new String[]{id})){return c.moveToFirst()&&!c.isNull(0)?c.getLong(0):0;}}
+    public synchronized NavigableMap<Long,Market.Bar> loadResearch(String id,int cap){
+        cap=Math.max(1,Math.min(20160,cap));
+        TreeMap<Long,Market.Bar> out=new TreeMap<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT t,o,h,l,c,v FROM bars WHERE m=? ORDER BY t DESC LIMIT ?",new String[]{id,Integer.toString(cap)})){
+            while(c.moveToNext()){try{Market.Bar b=new Market.Bar(c.getLong(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4),c.getDouble(5));out.put(b.t,b);}catch(IllegalArgumentException ignored){}}
+        }return out;
+    }
+    public synchronized void write(String id,Collection<Market.Bar> bars){
+        if(bars.isEmpty())return;SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{for(Market.Bar b:bars){ContentValues v=new ContentValues();v.put("m",id);v.put("t",b.t);v.put("o",b.o);v.put("h",b.h);v.put("l",b.l);v.put("c",b.c);v.put("v",b.v);d.insertWithOnConflict("bars",null,v,SQLiteDatabase.CONFLICT_IGNORE);
+            }
+            // Resolve only outstanding prospective observations, once per batch, against immutable closed bars.
+            d.execSQL("UPDATE forecasts SET actual=(SELECT b.c FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000),actual_at=origin+300000 WHERE m=? AND actual IS NULL AND created<origin+300000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecasts.m AND b.t=forecasts.origin+240000)",new Object[]{id});
+            d.execSQL("UPDATE forecast_points SET actual=(SELECT b.c FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000) WHERE m=? AND actual IS NULL AND EXISTS(SELECT 1 FROM bars b WHERE b.m=forecast_points.m AND b.t=forecast_points.origin+(forecast_points.h-1)*60000)",new Object[]{id});
+            d.execSQL("UPDATE scalp_points SET actual=(SELECT b.c FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000) WHERE m=? AND actual IS NULL AND created<origin+h*60000 AND EXISTS(SELECT 1 FROM bars b WHERE b.m=scalp_points.m AND b.t=scalp_points.origin+(scalp_points.h-1)*60000)",new Object[]{id});
+            // Only memory window is capped at 4500; local closed history is retained for later research.
+            d.setTransactionSuccessful();
+        }finally{d.endTransaction();}
+    }
+    private static String array(double[] a){JSONArray j=new JSONArray();for(double x:a)try{j.put(x);}catch(Exception e){throw new IllegalArgumentException(e);}return j.toString();}
+    public synchronized boolean forecast(String id,Forecast.Result f,long now,double anchor){
+        if(!f.available()||now<f.origin||now-f.origin>30000||!Market.positive(anchor))return false;
+        ContentValues v=new ContentValues();v.put("m",id);v.put("origin",f.origin);v.put("created",now);v.put("path",array(f.median));v.put("lo",array(f.low));v.put("hi",array(f.high));v.put("expected",f.median[Forecast.H-1]);
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            if(d.insertWithOnConflict("forecasts",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1)return false;
+            for(int i=0;i<Forecast.H;i++){
+                ContentValues point=new ContentValues();point.put("m",id);point.put("origin",f.origin);point.put("h",i+1);point.put("anchor",anchor);point.put("median",f.median[i]);point.put("lo",f.low[i]);point.put("hi",f.high[i]);d.insertOrThrow("forecast_points",null,point);
+            }
+            d.setTransactionSuccessful();return true;
+        }finally{d.endTransaction();}
+    }
+    /** Separate immutable, versioned prospective journal. Never rewrites the original Forecast model. */
+    public synchronized boolean scalpForecast(String id,ScalpStudy.Result r,long now){
+        if(r==null||!r.available()||!r.passed||now<r.origin||now-r.origin>30000||!Market.positive(r.anchor)||r.origin%Market.MIN!=0)return false;
+        if(r.median.length!=5||r.low.length!=5||r.high.length!=5)return false;
+        for(int i=0;i<5;i++)if(!Market.positive(r.low[i])||!Market.positive(r.median[i])||!Market.positive(r.high[i])||r.low[i]>r.median[i]||r.median[i]>r.high[i])return false;
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            try(Cursor c=d.rawQuery("SELECT c FROM bars WHERE m=? AND t=?",new String[]{id,Long.toString(r.origin-Market.MIN)})){if(!c.moveToFirst()||Double.compare(c.getDouble(0),r.anchor)!=0)return false;}
+            try(Cursor c=d.rawQuery("SELECT 1 FROM bars WHERE m=? AND t>=? LIMIT 1",new String[]{id,Long.toString(r.origin)})){if(c.moveToFirst())return false;}
+            for(int i=0;i<5;i++){ContentValues v=new ContentValues();v.put("m",id);v.put("origin",r.origin);v.put("h",i+1);v.put("model",r.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own");v.put("created",now);v.put("anchor",r.anchor);v.put("median",r.median[i]);v.put("lo",r.low[i]);v.put("hi",r.high[i]);
+                if(i==0){if(d.insertWithOnConflict("scalp_points",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1)return false;}else d.insertOrThrow("scalp_points",null,v);}
+            d.setTransactionSuccessful();return true;
+        }finally{d.endTransaction();}
+    }
+    public synchronized String scalpScore(String id){
+        StringBuilder s=new StringBuilder();try(Cursor c=getReadableDatabase().rawQuery("SELECT model,count(*),avg(abs(actual-median)/anchor*10000),avg(abs(actual-anchor)/anchor*10000),avg(CASE WHEN actual BETWEEN lo AND hi THEN 1.0 ELSE 0.0 END) FROM scalp_points WHERE m=? AND h=5 AND actual IS NOT NULL GROUP BY model ORDER BY model",new String[]{id})){
+            while(c.moveToNext())s.append(String.format(Locale.US,"%s · n=%d · MAE %.2f / базовая %.2f б.п. · покрытие %.1f%%\n",c.getString(0).endsWith("-peer")?"Со связанным рынком":"Только актив",c.getInt(1),c.getDouble(2),c.getDouble(3),100*c.getDouble(4)));
+        }return s.length()==0?"0 оценённых прогнозов CScalp":s.toString().trim()+"\nОкна могут пересекаться; не независимые наблюдения.";
+    }
+    public synchronized String score(String id){
+        StringBuilder s=new StringBuilder("Проверка по каждому горизонту (не калибровка)");int n=0;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT h,count(*),avg(abs(actual-median)/anchor*10000),avg(abs(actual-anchor)/anchor*10000),avg(CASE WHEN actual BETWEEN lo AND hi THEN 1.0 ELSE 0.0 END) FROM forecast_points WHERE m=? AND actual IS NOT NULL GROUP BY h ORDER BY h",new String[]{id})){
+            while(c.moveToNext()){n++;s.append(String.format(Locale.US,"\n+%dм: n=%d · MAE %.2f / baseline %.2f bps · покрытие %.1f%%",c.getInt(0),c.getInt(1),c.getDouble(2),c.getDouble(3),100*c.getDouble(4)));}
+        }
+        return n==0?"0 оценённых прогнозов":s.toString();
+    }
+}

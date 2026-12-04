@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.enaclee.enaverse'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.enaclee.enaverse'
+        minSdk 26
+        targetSdk 35
+        versionCode 70006
+        versionName '7.0.0-alpha06'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    if (System.getenv('ENA_KEYSTORE')) {
+        signingConfigs {
+            ci { storeFile file(System.getenv('ENA_KEYSTORE')); storePassword System.getenv('ENA_STORE_PASSWORD'); keyAlias System.getenv('ENA_KEY_ALIAS'); keyPassword System.getenv('ENA_KEY_PASSWORD') }
+        }
+        buildTypes { release { signingConfig signingConfigs.ci; debuggable false } }
+    }
+}
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'androidx.core:core:1.13.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+}

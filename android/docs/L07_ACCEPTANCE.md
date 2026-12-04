@@ -9,3 +9,5 @@ L07.2 follow-up candidate: preregister finite K x group weight grid (16/32 x 1/.
 L07.2 verified CI 113. L07.3 candidate adds separate raw M1/M15 regime-conditional quantiles using canonical L05 detector, causal complete 525-minute lookback, purged rolling fit, explicit insufficient-group abstention, baseline and common-origin metrics. Per selected 1–5 horizon. Archived protocol/fit hashes, no TEST. Generic artifact adapter, confirmed live state, calibration and real independent evidence remain open. CI pending.
 
 Forecast v2 protocol v2 binds fold identity to market/dataset/horizon/delay/embargo and hashes actual ordered as-of input digests, state, label and availability. Paired persistence MAE explicit in report. CI pending.
+
+L07.4/6 regression family candidate: fixed iteration regularized squared/Huber/pinball and separate softmax direction, matched volatility feature ablation, same common issued rows and two baselines, no TEST. Crossing refused; uncalibrated probability not reported. Approximate bounded optimizer, no convergence or skill claim. CI pending.

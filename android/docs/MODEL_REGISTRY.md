@@ -26,3 +26,5 @@ CScalp v2 protocol v2: K/feature group weight selected only on inner tune; paire
 Forecast v2 candidates forecast-v2-m1 and forecast-v2-m15, RegimeForecastStudy through WalkForwardArchive.runForecastV2. Raw observed regime conditional empirical quantiles, matched strict eligibility, 6h fit boundaries, minimum 30 regime rows, no fallback, uncalibrated, RESEARCH_ONLY / NOT_VALIDATED. CI pending.
 
 Forecast v2 protocol v2 strengthens training identity and explicit paired persistence baseline. No live change.
+
+Regression family: ridge-fixed, huber-fixed, quantile-fixed, ridge-plus-volatility; separate uncalibrated softmax direction; RegressionFamilyStudy via WalkForwardArchive.runRegressions. Fixed bounded optimizer, no calibrated status or promotion.

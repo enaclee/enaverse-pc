@@ -130,3 +130,5 @@ Required ScalpV2DeviceTest: actual fit and analog predictions on synthetic match
 ScalpV2DeviceTest now requires six inner trials per variant and valid selected weight, fixed baseline shape. CI pending.
 
 Required RegimeForecastDeviceTest: actual M1/M15 forecast on synthetic trend, common scored denominator, fold hash/purge checks, TEST mutation invariance and late input refusal. CI pending.
+
+RegressionFamilyDeviceTest constant-response golden, TEST mutation invariance and common denominator, direction class. CI pending.

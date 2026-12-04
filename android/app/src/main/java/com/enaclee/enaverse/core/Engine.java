@@ -118,10 +118,10 @@ public final class Engine implements AutoCloseable {
     public String historyCoverage(String id,long start,long end){
         synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.historyCoverage(id,start,end);}
     }
-    private void addAttempt(List<ModelAttemptJournal.Event> out,String family,String id,String status,String model,long now,long origin,long at,int train,int test,double anchor,double[] low,double[] mid,double[] high){
+    private void addAttempt(List<ModelAttemptJournal.Event> out,String family,String id,String status,String model,long now,long origin,long at,int train,int test,double anchor,double[] low,double[] mid,double[] high,TrainingMembership membership){
         try{
             if(at<now)return;
-            ModelAttemptJournal.Event e=new ModelAttemptJournal.Event(family,id,status,model,now,origin,at,train,test,"PUBLISHED".equals(status)?ModelInputIdentity.output(anchor,low,mid,high):null);
+            ModelAttemptJournal.Event e=new ModelAttemptJournal.Event(family,id,status,model,now,origin,at,train,test,"PUBLISHED".equals(status)?ModelInputIdentity.output(anchor,low,mid,high):null,membership);
             String key=family+":"+id;
             if(!Objects.equals(attemptMinutes.get(key),e.slot())){
                 if(attemptMinutes.size()>=128&&!attemptMinutes.containsKey(key)){attemptMinutes.clear();attemptStates.clear();}
@@ -160,7 +160,7 @@ public final class Engine implements AutoCloseable {
             else if(freshQuote(f,at)==null)reason="QUOTE_UNAVAILABLE";
             else if(store.scalpForecast(id,result,at)){scalpPublished=result.origin;reason="PUBLISHED";}
             else reason="JOURNAL_REJECTED";
-            addAttempt(observed,"CSCALP",id,reason,result==null?"cscalp-unknown":result.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own",now,result==null?end+MIN:result.origin,at,result==null?0:result.train,result==null?0:result.test,result==null?0:result.anchor,result==null?null:result.low,result==null?null:result.median,result==null?null:result.high);
+            addAttempt(observed,"CSCALP",id,reason,result==null?"cscalp-unknown":result.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own",now,result==null?end+MIN:result.origin,at,result==null?0:result.train,result==null?0:result.test,result==null?0:result.anchor,result==null?null:result.low,result==null?null:result.median,result==null?null:result.high,result==null?null:result.membership());
             scalpResult=result;microResult=micro;scalpScore=score;if(experience!=null)experienceReport=ResearchExperience.report(experience);hypothesisReport=LeadLagStudy.report(lag,peer);graphReport=graph==null?"Граф: ошибка расчёта":graph.report();researchGraph=graph;}
         Map<String,NavigableMap<Long,Bar>> attemptInputs=new LinkedHashMap<>();attemptInputs.put(id,own);attemptInputs.put(peer,related);
         persistAttempts(observed,Collections.emptyMap(),attemptInputs,now);
@@ -343,7 +343,7 @@ public final class Engine implements AutoCloseable {
                     }else reason="JOURNAL_REJECTED";
                     if(!"PUBLISHED".equals(reason)){forecasts.put(id,r.withheld("WAITING_FOR_PROSPECTIVE_JOURNAL"));if(at>=r.origin&&at-r.origin<25000)computed=-1;}
                 }else forecasts.put(id,r);
-                addAttempt(observed,"FORECAST",id,reason,"forecast-legacy",now,hist.get(id).lastKey()+MIN,at,r.train,r.test,anchor,r.low,r.median,r.high);
+                addAttempt(observed,"FORECAST",id,reason,"forecast-legacy",now,hist.get(id).lastKey()+MIN,at,r.train,r.test,anchor,r.low,r.median,r.high,r.membership());
                 scores.put(id,store.score(id));
             }
         }

@@ -16,9 +16,14 @@ public final class ScalpStudy {
         Result(String s,long origin,double anchor,int train,int test,int neighbors,boolean peer,boolean passed,double mae,double zero,double base,double coverage,double up,double down,double[][] paths,double[] low,double[] mid,double[] high,ScalpStructure.Result structure){
             state=s;this.origin=origin;this.anchor=anchor;this.train=train;this.test=test;this.neighbors=neighbors;this.peer=peer;this.passed=passed;this.mae=mae;zeroMae=zero;baseMae=base;this.coverage=coverage;this.up=up;this.down=down;this.paths=paths;this.low=low;median=mid;this.high=high;this.structure=structure;
         }
+        private TrainingMembership membership;
+        public TrainingMembership membership(){return membership;}
+        private Result withMembership(TrainingMembership m){membership=m;return this;}
         public boolean available(){return paths!=null;}
     }
     private static Result none(String s,long t,int tr,int te,boolean peer,ScalpStructure.Result structure){return new Result(s,t,Double.NaN,tr,te,0,peer,false,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,null,null,null,null,structure);}
+    private static List<Long> origins(List<Sample> samples){List<Long> out=new ArrayList<>(samples.size());for(Sample x:samples)out.add(x.t);return out;}
+    private static TrainingMembership membership(List<Sample> train,List<Sample> test,List<Sample> fit,List<Sample> scored,List<Sample> neighbors){return TrainingMembership.create(origins(train),origins(test),origins(fit),origins(scored),origins(neighbors));}
     private static double clip(double x){return Math.max(-6,Math.min(6,x));}
     private static Sample sample(NavigableMap<Long,Bar> a,NavigableMap<Long,Bar> b,long t,boolean peer,boolean label){
         Bar last=a.get(t),prev=a.get(t-20*MIN);if(last==null||prev==null)return null;
@@ -51,7 +56,7 @@ public final class ScalpStudy {
         long cut=all.get((int)(all.size()*.7)).t;
         List<Sample> train=new ArrayList<>(),test=new ArrayList<>();
         for(Sample s:all){if(s.t+H*MIN<cut)train.add(s);else if(s.t>=cut+H*MIN)test.add(s);}
-        if(train.size()<100||test.size()<40)return none("INSUFFICIENT_HOLDOUT",origin,train.size(),test.size(),usePeer,structure);
+        if(train.size()<100||test.size()<40)return none("INSUFFICIENT_HOLDOUT",origin,train.size(),test.size(),usePeer,structure).withMembership(membership(train,test,Collections.emptyList(),Collections.emptyList(),Collections.emptyList()));
         // Bound mobile validation cost; last 180 chronological, nonoverlapping holdout examples.
         test=new ArrayList<>(test.subList(Math.max(0,test.size()-180),test.size()));
         double baseline=quantile(column(train,H-1),.5),err=0,zero=0,base=0;int hit=0;
@@ -61,9 +66,9 @@ public final class ScalpStudy {
             err+=Math.abs(actual-m)*q.scale;zero+=Math.abs(actual)*q.scale;base+=Math.abs(actual-baseline)*q.scale;if(actual>=l&&actual<=h)hit++;}
         int count=test.size();err/=count;zero/=count;base/=count;double cover=hit/(double)count;
         boolean passed=count>=60&&zero>0&&base>0&&err<.95*Math.min(zero,base)&&cover>=.65&&cover<=.95;
-        List<Sample> n=matched(train,matches,test.size());double anchor=own.get(end).c;double[][] paths=new double[n.size()][H];double[] low=new double[H],mid=new double[H],high=new double[H];int up=0,down=0;
-        for(int i=0;i<n.size();i++){Sample s=n.get(i);for(int j=0;j<H;j++){paths[i][j]=anchor*Math.exp(s.path[j]*query.scale/10000);if(!positive(paths[i][j]))return none("NUMERIC_RANGE",origin,train.size(),count,usePeer,structure);}if(paths[i][H-1]>anchor)up++;else if(paths[i][H-1]<anchor)down++;}
+        List<Sample> n=matched(train,matches,test.size());TrainingMembership membership=membership(train,test,train,test,n);double anchor=own.get(end).c;double[][] paths=new double[n.size()][H];double[] low=new double[H],mid=new double[H],high=new double[H];int up=0,down=0;
+        for(int i=0;i<n.size();i++){Sample s=n.get(i);for(int j=0;j<H;j++){paths[i][j]=anchor*Math.exp(s.path[j]*query.scale/10000);if(!positive(paths[i][j]))return none("NUMERIC_RANGE",origin,train.size(),count,usePeer,structure).withMembership(membership);}if(paths[i][H-1]>anchor)up++;else if(paths[i][H-1]<anchor)down++;}
         for(int j=0;j<H;j++){double[] col=column(n,j);low[j]=anchor*Math.exp(quantile(col,.1)*query.scale/10000);mid[j]=anchor*Math.exp(quantile(col,.5)*query.scale/10000);high[j]=anchor*Math.exp(quantile(col,.9)*query.scale/10000);}
-        return new Result(passed?"HISTORICAL_SCREEN_PASSED":"HISTORICAL_REFERENCE_ONLY",origin,anchor,train.size(),count,n.size(),usePeer,passed,err,zero,base,cover,up/(double)n.size(),down/(double)n.size(),paths,low,mid,high,structure);
+        return new Result(passed?"HISTORICAL_SCREEN_PASSED":"HISTORICAL_REFERENCE_ONLY",origin,anchor,train.size(),count,n.size(),usePeer,passed,err,zero,base,cover,up/(double)n.size(),down/(double)n.size(),paths,low,mid,high,structure).withMembership(membership);
     }
 }

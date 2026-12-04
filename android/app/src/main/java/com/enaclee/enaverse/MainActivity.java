@@ -515,7 +515,7 @@ public final class MainActivity extends Activity {
         final String id=selected;final Context app=getApplicationContext();
         new AlertDialog.Builder(this).setTitle("Поток исполнений · "+id+" · горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(d,i)->{
             final int h=i+1;final long end=System.currentTimeMillis()/MIN*MIN,start=end-4320*MIN;final File datasets=datasetDirectory(),reports=new File(getFilesDir(),"walk-forward");final String[] report={null};
-            boolean ok=AnalysisService.maintain(service,()->{try(Store store=new Store(app)){report[0]=store.freezeFlowStudy(id,start,end,h,datasets,reports);}},
+            boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(app);try(Store store=new Store(app)){report[0]=store.freezeFlowStudy(id,start,end,h,datasets,reports);}},
                 error->{if(!isDestroyed()){AlertDialog.Builder a=new AlertDialog.Builder(this).setTitle(error==null?"L07 · Trade imbalance":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                     if(error==null)a.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Flow ablation",report[0])));a.show();}});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
@@ -525,7 +525,7 @@ public final class MainActivity extends Activity {
         final String id=selected;final Context app=getApplicationContext();
         new AlertDialog.Builder(this).setTitle((mode==2?"Калибровка CScalp · ":mode==1?"CScalp v2 · ":"Многорыночный replay · ")+id).setMessage("Последние 72 часа фиксированного каталога. До 32 внешних окон, без TEST, без публикации прогнозов. Только локальные фактические данные; отсутствующие источники не заполняются. Останови анализ перед запуском.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать и проверить",(x,y)->{
             final long end=System.currentTimeMillis()/MIN*MIN,start=end-4320*MIN;final File dir=new File(getFilesDir(),"multi-market-research");final String[] report={null};
-            boolean ok=AnalysisService.maintain(service,()->{try(Store store=new Store(app)){com.enaclee.enaverse.core.MultiMarketStudy.Dataset ds=store.freezeMultiMarket(id,start,end);report[0]=mode==2?com.enaclee.enaverse.data.MultiMarketArchive.runScalpCalibration(dir,ds):mode==1?com.enaclee.enaverse.data.MultiMarketArchive.runScalpV2(dir,ds):com.enaclee.enaverse.data.MultiMarketArchive.run(dir,ds);}},
+            boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(app);try(Store store=new Store(app)){com.enaclee.enaverse.core.MultiMarketStudy.Dataset ds=store.freezeMultiMarket(id,start,end);report[0]=mode==2?com.enaclee.enaverse.data.MultiMarketArchive.runScalpCalibration(dir,ds):mode==1?com.enaclee.enaverse.data.MultiMarketArchive.runScalpV2(dir,ds):com.enaclee.enaverse.data.MultiMarketArchive.run(dir,ds);}},
                 error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?"Многорыночный replay":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                     if(error==null)d.setPositiveButton("Копировать",(a,b)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Multi-market replay",report[0])));d.show();}});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
@@ -683,10 +683,10 @@ public final class MainActivity extends Activity {
     }
     private void runLifecycle(String name,int mode,int h){
         final Context app=getApplicationContext();final String market=selected;final File datasets=datasetDirectory();final String[] report={null};
-        boolean ok=AnalysisService.maintain(service,()->{try(com.enaclee.enaverse.data.ModelLifecycle life=new com.enaclee.enaverse.data.ModelLifecycle(app)){
+        boolean ok=AnalysisService.maintain(service,()->{
+            if(mode==0||mode==1||mode==2||mode==6||mode==7||mode==8||mode==9||mode==11)DeviceBudget.requireNormalResearch(app);
+            try(com.enaclee.enaverse.data.ModelLifecycle life=new com.enaclee.enaverse.data.ModelLifecycle(app)){
             if(mode==11){
-                com.enaclee.enaverse.core.DeviceBudget budget=new com.enaclee.enaverse.core.DeviceBudget(app);
-                if(budget.sample()!=0)throw new IOException("Проверка отложена: "+budget.report());
                 report[0]=life.verifyLatestTraining(datasets,market,h);return;
             }
             life.recoverInterrupted();
@@ -721,7 +721,7 @@ public final class MainActivity extends Activity {
     }
     private void runHypothesis(String name,int mode,int h){
         final Context app=getApplicationContext();final String market=selected;final File datasets=datasetDirectory(),multi=new File(getFilesDir(),"hypothesis-multi");final String[] report={null};
-        boolean ok=AnalysisService.maintain(service,()->{try(com.enaclee.enaverse.data.HypothesisJournal jobs=new com.enaclee.enaverse.data.HypothesisJournal(app)){
+        boolean ok=AnalysisService.maintain(service,()->{if(mode<4)DeviceBudget.requireNormalResearch(app);try(com.enaclee.enaverse.data.HypothesisJournal jobs=new com.enaclee.enaverse.data.HypothesisJournal(app)){
             jobs.recoverInterrupted();
             if(mode==4){report[0]=jobs.history(market);return;}
             if(mode==5){report[0]=jobs.latest(market);return;}
@@ -742,7 +742,7 @@ public final class MainActivity extends Activity {
     private void holdout(String name,boolean history){
         Runnable run=()->{
             final Context app=getApplicationContext();final File dir=datasetDirectory();final String[] report={null};
-            boolean ok=AnalysisService.maintain(service,()->{try(com.enaclee.enaverse.data.HoldoutRegistry registry=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){report[0]=history?registry.history():registry.run(DatasetArchive.open(dir,name));}},
+            boolean ok=AnalysisService.maintain(service,()->{if(!history)DeviceBudget.requireNormalResearch(app);try(com.enaclee.enaverse.data.HoldoutRegistry registry=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){report[0]=history?registry.history():registry.run(DatasetArchive.open(dir,name));}},
                 error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Исторический TEST").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                     if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Holdout",report[0])));d.show();}});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
@@ -751,14 +751,14 @@ public final class MainActivity extends Activity {
     }
     private void modelLibraryStudy(String name,int mode){
         final File dir=datasetDirectory(),reports=new File(getFilesDir(),"walk-forward");final String[] report={null};
-        boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=mode==6?com.enaclee.enaverse.data.WalkForwardArchive.runRegressionCalibration(reports,v):mode==5?com.enaclee.enaverse.data.WalkForwardArchive.runRegimeCalibration(reports,v):mode==4?com.enaclee.enaverse.data.WalkForwardArchive.runCalibration(reports,v):mode==3?com.enaclee.enaverse.data.WalkForwardArchive.runVolatilityRange(reports,v):mode==2?com.enaclee.enaverse.data.WalkForwardArchive.runRegressions(reports,v):mode==1?com.enaclee.enaverse.data.WalkForwardArchive.runForecastV2(reports,v):com.enaclee.enaverse.data.WalkForwardArchive.runModels(reports,v);},
+        boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(getApplicationContext());DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=mode==6?com.enaclee.enaverse.data.WalkForwardArchive.runRegressionCalibration(reports,v):mode==5?com.enaclee.enaverse.data.WalkForwardArchive.runRegimeCalibration(reports,v):mode==4?com.enaclee.enaverse.data.WalkForwardArchive.runCalibration(reports,v):mode==3?com.enaclee.enaverse.data.WalkForwardArchive.runVolatilityRange(reports,v):mode==2?com.enaclee.enaverse.data.WalkForwardArchive.runRegressions(reports,v):mode==1?com.enaclee.enaverse.data.WalkForwardArchive.runForecastV2(reports,v):com.enaclee.enaverse.data.WalkForwardArchive.runModels(reports,v);},
             error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?(mode>=4?"L08 · Калибровка":mode==3?"L07 · Волатильность / диапазон":mode==2?"L07 · Регрессии":mode==1?"L07 · Forecast v2":"L07 · Ridge"):"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                 if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("L07 Ridge",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void walkForward(String name){
         final File dir=datasetDirectory(),reports=new File(getFilesDir(),"walk-forward");final String[] report={null};
-        boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=com.enaclee.enaverse.data.WalkForwardArchive.run(reports,v);},
+        boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(getApplicationContext());DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=com.enaclee.enaverse.data.WalkForwardArchive.run(reports,v);},
             error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?"Walk-forward":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                 if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Walk-forward",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
@@ -766,6 +766,7 @@ public final class MainActivity extends Activity {
     private void validateDataset(String name){
         final File dir=datasetDirectory();final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{
+            DeviceBudget.requireNormalResearch(getApplicationContext());
             DatasetArchive.Verified v=DatasetArchive.open(dir,name);
             report[0]=IndependentValidation.report(v.dataset,v.sha256);
         },error->{if(!isDestroyed())new AlertDialog.Builder(this)
@@ -775,7 +776,7 @@ public final class MainActivity extends Activity {
     }
     private void studyRegimes(String name){
         final File dir=datasetDirectory();final String[] report={null};
-        boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=RegimeStudy.report(v.dataset,v.sha256);},error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Режимы · исследование":"Исследование недоступно").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+        boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(getApplicationContext());DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=RegimeStudy.report(v.dataset,v.sha256);},error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Режимы · исследование":"Исследование недоступно").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void chooseDatasetFrame(String name){

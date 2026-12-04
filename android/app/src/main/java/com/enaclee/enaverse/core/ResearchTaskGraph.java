@@ -18,9 +18,10 @@ public final class ResearchTaskGraph{
     private synchronized void record(Node n,State s,String r,long elapsed){last.put(n,s);reason.put(n,r);count.put(n,count.get(n)+1);if(elapsed>=0)latency.get(n).add(elapsed);}
     public void run(IntSupplier budget,Work validator,Work market,Work shadow,Work research,Work memory){
         Work[] tasks={validator,market,shadow,research,memory};EnumMap<Node,State> states=new EnumMap<>(Node.class);synchronized(this){cycles++;}
+        boolean cancelled=false;
         for(Node n:Node.values()){
             State state;String why="";long elapsed=-1;
-            if(Thread.currentThread().isInterrupted()){state=State.CANCELLED;why="interrupted";}
+            if(cancelled||Thread.currentThread().isInterrupted()){state=State.CANCELLED;why=cancelled?"previous node cancelled":"interrupted";}
             else{
                 int resource=-1;
                 try{resource=mode(budget);}catch(RuntimeException e){why="resource policy unavailable: "+e.getClass().getSimpleName();}
@@ -36,6 +37,7 @@ public final class ResearchTaskGraph{
                     finally{elapsed=System.nanoTime()-start;}
                 }
             }
+            if(state==State.CANCELLED)cancelled=true;
             states.put(n,state);record(n,state,why,elapsed);
         }
     }

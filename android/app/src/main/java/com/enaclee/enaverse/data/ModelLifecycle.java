@@ -83,8 +83,15 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
                 ContentValues a=new ContentValues();a.put("state",report.getString("state"));a.put("report_sha",save(d,id,"TRAIN",report));if(!report.isNull("artifact"))a.put("artifact",report.getJSONObject("artifact").toString());
                 if(d.update("candidates",a,"id=? AND state='TRAINING'",new String[]{id})!=1)throw new IOException("Candidate state changed");if(request!=null){ContentValues q=new ContentValues();q.put("state","COMPLETED");d.update("retrain_requests",q,"id=? AND state='RUNNING'",new String[]{request});}event(d,id,"TRAIN_RESULT",report.getString("state"),System.currentTimeMillis());d.setTransactionSuccessful();
             }finally{d.endTransaction();}
-            return "L10 · "+id+"\n"+report.getString("state")+"\nMAE "+report.get("mae")+" / persistence "+report.get("zero_mae")+" / median "+report.get("median_mae")+"\nОценено "+report.getInt("scored")+"/"+report.getInt("scheduled")+"\nИсторический экран, не независимый OOS.";
+            return "L10 · "+id+"\n"+report.getString("state")+"\nMAE "+report.get("mae")+" / persistence "+report.get("zero_mae")+" / median "+report.get("median_mae")+"\nОценено "+report.getInt("scored")+"/"+report.getInt("scheduled")+calibrationSummary(report)+"\nИсторический экран, не независимый OOS.";
         }catch(Exception e){ContentValues a=new ContentValues();a.put("state","FAILED");a.put("error",e.getClass().getSimpleName());d.beginTransaction();try{d.update("candidates",a,"id=? AND state='TRAINING'",new String[]{id});if(request!=null){ContentValues q=new ContentValues();q.put("state","FAILED");d.update("retrain_requests",q,"id=? AND state='RUNNING'",new String[]{request});}d.setTransactionSuccessful();}finally{d.endTransaction();}throw e;}
+    }
+    private static String calibrationSummary(JSONObject report)throws JSONException{
+        if(report.isNull("calibration"))return "\nКалибровка: модель не обучена.";
+        JSONObject c=report.getJSONObject("calibration");
+        String text="\nКалибровка интервала: "+("FROZEN_DEVELOPMENT_CALIBRATOR".equals(c.getString("state"))?"зафиксирована для исследования":"недостаточно доказательств")+" · n="+c.getInt("n");
+        if(!c.isNull("fit"))text+=" · расширение "+String.format(java.util.Locale.US,"%.3f",c.getJSONObject("fit").getDouble("expansion_bps"))+" б.п.";
+        return text+"\nЦель покрытия отдельного горизонта 80%; фактическое будущее покрытие пока не подтверждено.";
     }
     public synchronized void recoverInterrupted(){ContentValues a=new ContentValues();a.put("state","FAILED");a.put("error","INTERRUPTED_BEFORE_COMMIT");SQLiteDatabase d=getWritableDatabase();d.beginTransaction();try{d.update("candidates",a,"state='TRAINING' OR state='OOS_RUNNING'",null);d.update("qualifications",a,"state='RUNNING'",null);ContentValues r=new ContentValues();r.put("state","FAILED");d.update("retrain_requests",r,"state='RUNNING'",null);d.setTransactionSuccessful();}finally{d.endTransaction();}}
     private RidgeReturnModel.Fitted artifact(SQLiteDatabase d,String id)throws Exception{

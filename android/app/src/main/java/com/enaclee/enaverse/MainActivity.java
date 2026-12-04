@@ -164,6 +164,7 @@ public final class MainActivity extends Activity {
         Button journalAudit=btn("Проверить Forecast / CScalp · 7 суток");journalAudit.setOnClickListener(v->journalAudit());datasets.addView(journalAudit);
         Button multi=btn("Многорыночная проверка · 3 суток");multi.setOnClickListener(v->multiMarketDialog(false));datasets.addView(multi);
         Button scalpV2=btn("L07 · CScalp v2 / Own и Peer");scalpV2.setOnClickListener(v->multiMarketDialog(true));datasets.addView(scalpV2);
+        Button flowStudy=btn("L07 · Поток исполнений / ablation");flowStudy.setOnClickListener(v->flowAblationDialog());datasets.addView(flowStudy);
         Button attempts=btn("Происхождение прогнозов · 7 суток");attempts.setOnClickListener(v->attemptReport());datasets.addView(attempts);
         Button integrity=btn("Целостность исследований / лимиты");integrity.setOnClickListener(v->researchIntegrity());datasets.addView(integrity);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
@@ -234,6 +235,16 @@ public final class MainActivity extends Activity {
             error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Происхождение прогнозов").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                 if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENAVERSE input audit",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+    }
+    private void flowAblationDialog(){
+        final String id=selected;final Context app=getApplicationContext();
+        new AlertDialog.Builder(this).setTitle("Поток исполнений · "+id+" · горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(d,i)->{
+            final int h=i+1;final long end=System.currentTimeMillis()/MIN*MIN,start=end-4320*MIN;final File datasets=datasetDirectory(),reports=new File(getFilesDir(),"walk-forward");final String[] report={null};
+            boolean ok=AnalysisService.maintain(service,()->{try(Store store=new Store(app)){report[0]=store.freezeFlowStudy(id,start,end,h,datasets,reports);}},
+                error->{if(!isDestroyed()){AlertDialog.Builder a=new AlertDialog.Builder(this).setTitle(error==null?"L07 · Trade imbalance":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+                    if(error==null)a.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Flow ablation",report[0])));a.show();}});
+            if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+        }).setNegativeButton("Отмена",null).show();
     }
     private void multiMarketDialog(boolean scalpV2){
         final String id=selected;final Context app=getApplicationContext();

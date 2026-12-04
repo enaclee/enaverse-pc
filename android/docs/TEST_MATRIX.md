@@ -132,3 +132,5 @@ ScalpV2DeviceTest now requires six inner trials per variant and valid selected w
 Required RegimeForecastDeviceTest: actual M1/M15 forecast on synthetic trend, common scored denominator, fold hash/purge checks, TEST mutation invariance and late input refusal. CI pending.
 
 RegressionFamilyDeviceTest constant-response golden, TEST mutation invariance and common denominator, direction class. CI pending.
+
+Required FlowAblationDeviceTest tests actual matched ridge fit, lag, TEST mutation invariance and missing flow abstention. CI pending.

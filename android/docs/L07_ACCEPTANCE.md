@@ -11,3 +11,5 @@ L07.2 verified CI 113. L07.3 candidate adds separate raw M1/M15 regime-condition
 Forecast v2 protocol v2 binds fold identity to market/dataset/horizon/delay/embargo and hashes actual ordered as-of input digests, state, label and availability. Paired persistence MAE explicit in report. CI pending.
 
 L07.4/6 regression family candidate: fixed iteration regularized squared/Huber/pinball and separate softmax direction, matched volatility feature ablation, same common issued rows and two baselines, no TEST. Crossing refused; uncalibrated probability not reported. Approximate bounded optimizer, no convergence or skill claim. CI pending.
+
+L07.5/6 candidate: archived executed buy/sell imbalance, no book OFI substitution; extra minute conservative lag after legacy recorded availability, actual durable timestamp not proven. Shared price-only and price+flow ridge, matched rows, 6h rolling fits, 1–5 selected horizon, full denominator, two baselines, incremental skill, immutable registered input evidence. Other flow groups pending historical source coverage. CI pending.

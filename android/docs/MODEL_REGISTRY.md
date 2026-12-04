@@ -28,3 +28,5 @@ Forecast v2 candidates forecast-v2-m1 and forecast-v2-m15, RegimeForecastStudy t
 Forecast v2 protocol v2 strengthens training identity and explicit paired persistence baseline. No live change.
 
 Regression family: ridge-fixed, huber-fixed, quantile-fixed, ridge-plus-volatility; separate uncalibrated softmax direction; RegressionFamilyStudy via WalkForwardArchive.runRegressions. Fixed bounded optimizer, no calibrated status or promotion.
+
+flow-imbalance-ablation-v1: price-only and price-plus-flow ridge, separate research-only caller via Store.freezeFlowStudy and WalkForwardArchive.runFlow. NOT_VALIDATED.

@@ -138,3 +138,5 @@ Required FlowAblationDeviceTest tests actual matched ridge fit, lag, TEST mutati
 VolatilityRangeDeviceTest flat-volatility and no-hit golden, TEST mutation and denominator; missing class undefined balanced accuracy. CI pending.
 
 Required ResearchRegistryDeviceTest verifies unique entries, advanced-model gate, shared archive protocol binding and immutable result reuse; RegressionMathTest nonconstant analytic ridge/Huber slope and constant pinball approximation. Combined CI pending.
+
+ModelArtifactScopeDeviceTest required: maturity, scope, checksum, shape/quantile rejection. Existing regression/flow/volatility fixtures now exercise restored artifacts. CI pending.

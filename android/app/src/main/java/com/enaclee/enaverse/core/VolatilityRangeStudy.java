@@ -6,7 +6,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
 /** Separate volatility and range-hit tasks, not return-direction models.
  * Fixed engineering threshold and causal complete M1 inputs; no probability calibration claim. */
 public final class VolatilityRangeStudy{
-    public static final String VERSION="volatility-range-development-v1";
+    public static final String VERSION="volatility-range-development-v2";
     public static final int LOOKBACK=31,MIN_TRAIN=100,MAX_TRAIN=2048,MAX_OUTER=256;
     private static final double HIT=10,LAMBDA=.1;
     private VolatilityRangeStudy(){}
@@ -35,10 +35,12 @@ public final class VolatilityRangeStudy{
     }
     private static double median(double[] a){Arrays.sort(a);return a[(a.length-1)/2]/2+a[a.length/2]/2;}
     private static double sigmoid(double z){return z>=0?1/(1+Math.exp(-z)):Math.exp(z)/(1+Math.exp(z));}
-    private static final class Fit{
+    private static final class Fit implements ModelAdapter.Portable<X,double[]>{
         final double mean,scale,rangeMean,rangeScale,intercept,beta,median;
-        final double[] direction=new double[3];final int majority;final JSONObject artifact;final String digest;
-        Fit(List<E> train,ResearchDataset d,String hash,long cutoff)throws JSONException{
+        final double[] direction=new double[3];final int majority;final JSONObject artifact;final String digest;final ModelAdapter.Scope scope;
+        Fit(ModelAdapter.Scope scope,List<E> train)throws JSONException{
+            this.scope=scope;if(train.size()<MIN_TRAIN||train.size()>MAX_TRAIN)throw new IllegalArgumentException("Training count");long previous=0;
+            for(E e:train){scope.requireMature(e.x.o,e.y.available);ModelArtifactCodec.order(previous,e.x.o);previous=e.x.o;}
             int n=train.size(),hits=0;double m=0,r=0,y=0;double[] ys=new double[n];JSONArray identity=new JSONArray();
             for(int i=0;i<n;i++){E e=train.get(i);m+=Math.log1p(e.x.vol)/n;r+=Math.log1p(e.x.range)/n;y+=Math.log1p(e.y.vol)/n;ys[i]=e.y.vol;hits+=e.y.hit;
                 identity.put(new JSONArray().put(e.x.o).put(e.x.vol).put(e.x.range).put(e.y.vol).put(e.y.hit).put(e.y.available));}
@@ -48,18 +50,29 @@ public final class VolatilityRangeStudy{
             double norm=1;for(E e:train){double[] z=features(e.x);norm+=(z[1]*z[1]+z[2]*z[2]+1)/n;}
             double step=Math.min(.1,1/(norm+LAMBDA));
             for(int it=0;it<160;it++){cancel();double[] g=new double[3];for(E e:train){double[] z=features(e.x);double delta=sigmoid(direction[0]+direction[1]*z[1]+direction[2]*z[2])-e.y.hit;for(int j=0;j<3;j++)g[j]+=delta*z[j]/n;}for(int j=0;j<3;j++)direction[j]-=step*(g[j]+(j==0?0:LAMBDA*direction[j]));}
-            JSONObject payload=new JSONObject().put("version",VERSION).put("dataset_sha",hash).put("market",d.market).put("horizon",d.horizon).put("cutoff",cutoff).put("n",n)
-                .put("training_sha",RidgeReturnModel.sha(identity.toString())).put("vol_mean",mean).put("vol_scale",scale).put("range_mean",rangeMean).put("range_scale",rangeScale)
+            JSONObject payload=ModelArtifactCodec.payload(VERSION,scope,n,RidgeReturnModel.sha(identity.toString())).put("vol_mean",mean).put("vol_scale",scale).put("range_mean",rangeMean).put("range_scale",rangeScale)
                 .put("vol_intercept",intercept).put("vol_beta",beta).put("vol_median",median).put("hit_coefficients",arr(direction)).put("hit_majority",majority);
             digest=RidgeReturnModel.sha(payload.toString());artifact=new JSONObject().put("payload",payload).put("sha256",digest);
         }
+        Fit(ModelAdapter.Scope scope,JSONObject envelope)throws JSONException{
+            this.scope=scope;JSONObject p=ModelArtifactCodec.checked(envelope,VERSION,scope,MIN_TRAIN,MAX_TRAIN);
+            mean=ModelArtifactCodec.number(p,"vol_mean");scale=ModelArtifactCodec.number(p,"vol_scale");rangeMean=ModelArtifactCodec.number(p,"range_mean");rangeScale=ModelArtifactCodec.number(p,"range_scale");
+            intercept=ModelArtifactCodec.number(p,"vol_intercept");beta=ModelArtifactCodec.number(p,"vol_beta");median=ModelArtifactCodec.number(p,"vol_median");majority=p.getInt("hit_majority");
+            if(scale<.1||rangeScale<.1||mean<0||rangeMean<0||intercept<0||median<0||majority<0||majority>1)throw new IllegalArgumentException("Volatility artifact range");
+            double[] b=ModelArtifactCodec.vector(p,"hit_coefficients",3);System.arraycopy(b,0,direction,0,3);
+            artifact=new JSONObject(envelope.toString());digest=artifact.getString("sha256");
+        }
+        public JSONObject serialize()throws JSONException{return new JSONObject(artifact.toString());}
+        public String sha256(){return digest;}
         double[] features(X x){return new double[]{1,(Math.log1p(x.vol)-mean)/scale,(Math.log1p(x.range)-rangeMean)/rangeScale};}
-        double[] predict(X x){
+        public double[] predict(X x){
+            if(!scope.accepts(x.o))return null;
             double[] z=features(x);if(Math.abs(z[1])>8||Math.abs(z[2])>8)return null;
             double vol=Math.max(0,Math.expm1(intercept+beta*z[1]));int cls=direction[0]+direction[1]*z[1]+direction[2]*z[2]>0?1:0;
             return ModelAdapter.bounded(vol)?new double[]{x.vol,median,vol,majority,cls}:null;
         }
     }
+    private static final ModelAdapter.Family<X,E,double[],Fit> ADAPTER=ModelAdapter.family(VERSION,new String[]{"rms30_bps","last_range_bps"},Fit::new,Fit::new);
     private static Object balanced(int[][] c){
         int n0=c[0][0]+c[0][1],n1=c[1][0]+c[1][1];return n0==0||n1==0?JSONObject.NULL:.5*(c[0][0]/(double)n0+c[1][1]/(double)n1);
     }
@@ -87,7 +100,7 @@ public final class VolatilityRangeStudy{
             long cutoff=Math.max(d.trainEnd,o/(360*MIN)*(360*MIN));if(cutoff!=last){
                 last=cutoff;fit=null;List<E> train=new ArrayList<>();for(E e:pool)if(e.x.o+(d.horizon+(long)d.embargo)*MIN<=cutoff&&e.y.available<=cutoff)train.add(e);
                 if(train.size()>MAX_TRAIN)train=new ArrayList<>(train.subList(train.size()-MAX_TRAIN,train.size()));
-                if(train.size()>=MIN_TRAIN)fit=new Fit(train,d,hash,cutoff);
+                if(train.size()>=MIN_TRAIN)fit=ModelAdapter.verifiedFit(ADAPTER,ModelAdapter.Scope.dataset(d,hash,cutoff,null),train);
                 folds.put(fit==null?new JSONObject().put("cutoff",cutoff).put("n",train.size()).put("state","INSUFFICIENT_TRAIN"):fit.artifact);
             }
             JSONObject s=new JSONObject().put("origin",o);X x=input(d,rows,o);

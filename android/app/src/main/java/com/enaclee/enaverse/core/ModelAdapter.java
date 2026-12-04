@@ -16,6 +16,49 @@ public interface ModelAdapter {
         JSONObject serialize()throws JSONException;
         String sha256();
     }
+    /** Typed extension for families with other feature shapes or target tasks.
+     * Fit scope and artifact restoration are explicit; the original Ridge API stays compatible. */
+    final class Scope {
+        public final String market,datasetSha,sourceSha;public final int horizon,embargo,delay;public final long cutoff;
+        public Scope(String market,String datasetSha,String sourceSha,int horizon,long cutoff,int embargo,int delay){
+            if(market==null||!market.matches("(spot|linear):[A-Z0-9-]{2,45}")||datasetSha==null||!datasetSha.matches("[0-9a-f]{64}")||sourceSha!=null&&!sourceSha.matches("[0-9a-f]{64}")||horizon<1||horizon>5||cutoff<=0||cutoff%Market.MIN!=0||embargo<horizon||embargo>120||delay<0||delay>30000)throw new IllegalArgumentException("Invalid fit scope");
+            this.market=market;this.datasetSha=datasetSha;this.sourceSha=sourceSha;this.horizon=horizon;this.cutoff=cutoff;this.embargo=embargo;this.delay=delay;
+        }
+        public static Scope dataset(ResearchDataset d,String hash,long cutoff,String sourceSha){return new Scope(d.market,hash,sourceSha,d.horizon,cutoff,d.embargo,d.decisionDelayMs);}
+        public void requireMature(long origin,long available){
+            if(origin<=0||origin%Market.MIN!=0||available<origin+horizon*Market.MIN||available>cutoff||origin+(horizon+(long)embargo)*Market.MIN>cutoff)throw new IllegalArgumentException("Unmatured fit label");
+        }
+        public boolean accepts(long origin){return origin>=cutoff&&origin%Market.MIN==0;}
+    }
+    interface Portable<S,P>{
+        P predict(S snapshot);
+        JSONObject serialize()throws JSONException;
+        String sha256();
+    }
+    interface Family<S,E,P,F extends Portable<S,P>>{
+        String id();
+        String[] requiredFeatures();
+        int[] supportedHorizons();
+        F fit(Scope scope,List<E> train)throws JSONException;
+        F restore(Scope scope,JSONObject artifact)throws JSONException;
+    }
+    interface Fitter<E,F>{F fit(Scope scope,List<E> train)throws JSONException;}
+    interface Restorer<F>{F restore(Scope scope,JSONObject artifact)throws JSONException;}
+    static <S,E,P,F extends Portable<S,P>> Family<S,E,P,F> family(String id,String[] required,Fitter<E,F> fit,Restorer<F> restore){
+        final String[] features=required.clone();
+        return new Family<S,E,P,F>(){
+            public String id(){return id;}
+            public String[] requiredFeatures(){return features.clone();}
+            public int[] supportedHorizons(){return new int[]{1,2,3,4,5};}
+            public F fit(Scope scope,List<E> train)throws JSONException{return fit.fit(scope,train);}
+            public F restore(Scope scope,JSONObject artifact)throws JSONException{return restore.restore(scope,artifact);}
+        };
+    }
+    static <S,E,P,F extends Portable<S,P>> F verifiedFit(Family<S,E,P,F> model,Scope scope,List<E> train)throws JSONException{
+        F fitted=model.fit(scope,train);F restored=model.restore(scope,new JSONObject(fitted.serialize().toString()));
+        if(!fitted.sha256().equals(restored.sha256()))throw new IllegalArgumentException("Artifact roundtrip mismatch");
+        return restored;
+    }
     final class Snapshot {
         public final String market;public final long origin,decision;public final int horizon;
         private final double[] features;

@@ -199,3 +199,5 @@ L07.5/6 FlowAblationStudy candidate captures canonical bars and method=1 archive
 L07 separate task candidate VolatilityRangeStudy: causal 31 M1, log1p volatility ridge vs past RMS and train median; binary OHLC threshold event vs train-majority, balanced accuracy only with both classes. All target candles known by cutoff. No order of touch, executable return, calibration or promotion. Actual archived research caller. CI pending.
 
 L07 integration candidate: CI 116 verified Forecast v2 and fast-forwarded. Includes regressions, flow/volatility ablation, separate volatility/range tasks, shared research archive runner and actual registry UI, explicit advanced-model gate. Existing market schema/legacy live callers unchanged. L07_HANDOFF.md maps residual portable adapter, unavailable flow source, independent OOS, calibration, physical cost gaps. Combined CI pending.
+
+L07 portable-family hardening candidate: typed ModelAdapter.Family / Portable contract; common scope and artifact verification, actual fit->JSON->restore->predict for regressions, flow ablation and volatility/range tasks. Protocol versions bumped; previous files retained. CI pending.

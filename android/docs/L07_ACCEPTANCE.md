@@ -17,3 +17,5 @@ L07.5/6 candidate: archived executed buy/sell imbalance, no book OFI substitutio
 Separate volatility and range-hit tasks candidate: next h M1 close-to-close RMS, and +/-10 log-bps OHLC threshold event (not execution). Train-only fixed ridge on log1p volatility and binary logistic with train-majority baseline, common causal rows, no calibrated probability. Per-horizon dataset, no TEST. CI pending.
 
 Integrated L07.4–8 candidate: common registered research study contract and shared immutable protocol/result runner; per-study runtime/heap sidecar, no peak/thermal/per-candidate claim. Registry enumerates real callers and blocked advanced models. Exact L07 gaps listed in L07_HANDOFF.md; not scientific acceptance. CI pending.
+
+Typed ModelAdapter extension candidate: explicit Scope, matured-label/order validation and shared artifact codec. Regression, flow and volatility/range families now actually predict from restored scope-bound finite parameters after JSON roundtrip, not just hashed reports. Original Ridge API preserved. Regime/CScalp portable adapters still pending in this commit. CI pending.

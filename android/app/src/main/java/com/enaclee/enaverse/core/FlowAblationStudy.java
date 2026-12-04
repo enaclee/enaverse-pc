@@ -7,7 +7,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * before transaction commit, so one extra minute is required; exact durability is unknown.
  * Same matched inputs and outcomes for price-only and price+flow. No synthetic OFI. */
 public final class FlowAblationStudy{
-    public static final String VERSION="flow-imbalance-ablation-v1";
+    public static final String VERSION="flow-imbalance-ablation-v2";
     public static final int MAX_FLOW=5000,MAX_OUTER=512,MIN_TRAIN=100,MAX_TRAIN=2048;
     private static final double LAMBDA=.1;
     private FlowAblationStudy(){}
@@ -58,9 +58,11 @@ public final class FlowAblationStudy{
         X x=new X(o,entry.getValue(),a.bar.c,log(a.bar.c,b.bar.c));return ModelAdapter.bounded(x.price)&&Double.isFinite(x.flow)?x:null;
     }
     private static final class E{final X x;final long available;final double y;E(X x,long a,double y){this.x=x;available=a;this.y=y;}}
-    private static final class Fit{
-        final double pMean,fMean,pScale,fScale,yMean,b1,b2,bf,median;final JSONObject artifact;final String digest;
-        Fit(List<E> train,ResearchDataset d,String hash,String flowHash,long cutoff)throws JSONException{
+    private static final class Fit implements ModelAdapter.Portable<X,double[]>{
+        final double pMean,fMean,pScale,fScale,yMean,b1,b2,bf,median;final JSONObject artifact;final String digest;final ModelAdapter.Scope scope;
+        Fit(ModelAdapter.Scope scope,List<E> train)throws JSONException{
+            this.scope=scope;if(scope.sourceSha==null||train.size()<MIN_TRAIN||train.size()>MAX_TRAIN)throw new IllegalArgumentException("Flow fit scope");long previous=0;
+            for(E e:train){scope.requireMature(e.x.o,e.available);ModelArtifactCodec.order(previous,e.x.o);previous=e.x.o;}
             double p=0,f=0,y=0;int n=train.size();double[] labels=new double[n];
             JSONArray ids=new JSONArray();
             for(int i=0;i<n;i++){E e=train.get(i);p+=e.x.price/n;f+=e.x.flow/n;y+=e.y/n;labels[i]=e.y;ids.put(new JSONArray().put(e.x.o).put(e.x.minute).put(e.x.available).put(e.x.price).put(e.x.flow).put(e.available).put(e.y));}
@@ -71,16 +73,27 @@ public final class FlowAblationStudy{
             for(E e:train){double z=(e.x.price-p)/pScale,w=(e.x.flow-f)/fScale,t=e.y-y;a+=z*z/n;b+=z*w/n;c+=w*w/n;u+=z*t/n;v+=w*t/n;}
             double det=a*c-b*b;if(!(det>0))throw new IllegalArgumentException("Nonpositive ridge determinant");
             b1=u/a;b2=(c*u-b*v)/det;bf=(a*v-b*u)/det;
-            JSONObject payload=new JSONObject().put("version",VERSION).put("dataset_sha",hash).put("flow_sha",flowHash).put("market",d.market).put("horizon",d.horizon).put("cutoff",cutoff).put("n",n)
-                .put("training_sha",RidgeReturnModel.sha(ids.toString())).put("price_mean",pMean).put("flow_mean",fMean).put("price_scale",pScale).put("flow_scale",fScale).put("intercept",yMean)
+            JSONObject payload=ModelArtifactCodec.payload(VERSION,scope,n,RidgeReturnModel.sha(ids.toString())).put("flow_sha",scope.sourceSha).put("price_mean",pMean).put("flow_mean",fMean).put("price_scale",pScale).put("flow_scale",fScale).put("intercept",yMean)
                 .put("price_only_beta",b1).put("price_plus_flow_beta",b2).put("flow_beta",bf).put("median",median);
             digest=RidgeReturnModel.sha(payload.toString());artifact=new JSONObject().put("payload",payload).put("sha256",digest);
         }
-        double[] predict(X x){
+        Fit(ModelAdapter.Scope scope,JSONObject envelope)throws JSONException{
+            this.scope=scope;JSONObject p=ModelArtifactCodec.checked(envelope,VERSION,scope,MIN_TRAIN,MAX_TRAIN);
+            if(scope.sourceSha==null||!scope.sourceSha.equals(p.getString("flow_sha")))throw new IllegalArgumentException("Flow source identity");
+            pMean=ModelArtifactCodec.number(p,"price_mean");fMean=ModelArtifactCodec.number(p,"flow_mean");pScale=ModelArtifactCodec.number(p,"price_scale");fScale=ModelArtifactCodec.number(p,"flow_scale");
+            yMean=ModelArtifactCodec.number(p,"intercept");b1=ModelArtifactCodec.number(p,"price_only_beta");b2=ModelArtifactCodec.number(p,"price_plus_flow_beta");bf=ModelArtifactCodec.number(p,"flow_beta");median=ModelArtifactCodec.number(p,"median");
+            if(pScale<1||fScale<.1||Math.abs(fMean)>1)throw new IllegalArgumentException("Flow scale");
+            artifact=new JSONObject(envelope.toString());digest=artifact.getString("sha256");
+        }
+        public JSONObject serialize()throws JSONException{return new JSONObject(artifact.toString());}
+        public String sha256(){return digest;}
+        public double[] predict(X x){
+            if(!scope.accepts(x.o))return null;
             double p=(x.price-pMean)/pScale,f=(x.flow-fMean)/fScale;if(Math.abs(p)>8||Math.abs(f)>8)return null;
             double[] a={0,median,yMean+b1*p,yMean+b2*p+bf*f};for(double v:a)if(!ModelAdapter.bounded(v))return null;return a;
         }
     }
+    private static final ModelAdapter.Family<X,E,double[],Fit> ADAPTER=ModelAdapter.family(VERSION,new String[]{"return_m1_bps","trade_imbalance"},Fit::new,Fit::new);
     public static JSONObject evaluate(ResearchDataset d,String hash,JSONArray evidence)throws JSONException{
         JSONObject protocol=protocol(d,hash,evidence);TreeMap<Long,FlowResearch.Observation> flow=index(d,evidence);TreeMap<Long,ResearchDataset.Row> rows=new TreeMap<>();
         for(ResearchDataset.Row r:d.rows())if(r.bar.t<d.validationEnd)rows.put(r.bar.t,r);
@@ -96,7 +109,7 @@ public final class FlowAblationStudy{
             long cutoff=Math.max(d.trainEnd,o/(360*MIN)*(360*MIN));if(cutoff!=last){
                 last=cutoff;fit=null;List<E> train=new ArrayList<>();for(E e:pool)if(e.x.o+(d.horizon+(long)d.embargo)*MIN<=cutoff&&e.available<=cutoff)train.add(e);
                 if(train.size()>MAX_TRAIN)train=new ArrayList<>(train.subList(train.size()-MAX_TRAIN,train.size()));
-                if(train.size()>=MIN_TRAIN)fit=new Fit(train,d,hash,protocol.getString("flow_sha"),cutoff);
+                if(train.size()>=MIN_TRAIN)fit=ModelAdapter.verifiedFit(ADAPTER,ModelAdapter.Scope.dataset(d,hash,cutoff,protocol.getString("flow_sha")),train);
                 folds.put(fit==null?new JSONObject().put("cutoff",cutoff).put("n",train.size()).put("state","INSUFFICIENT_TRAIN"):fit.artifact);
             }
             JSONObject s=new JSONObject().put("origin",o);X x=input(d,rows,flow,o);

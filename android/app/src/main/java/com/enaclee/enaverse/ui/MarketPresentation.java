@@ -11,6 +11,15 @@ public final class MarketPresentation{
         if(!quote)return "Нет свежей котировки · последнее закрытие";
         return freshBars?"Свежая котировка и закрытые M1":"Свежая котировка · история неполная или устарела";
     }
+    public static String marketQuality(Engine.View v,long now,long elapsed){
+        String data=freshness(v.quote!=null,!v.bars.isEmpty(),v.barsFresh(now));
+        InstrumentRegistry.View i=v.instrument;
+        String status=i.spec==null||i.fetch!=InstrumentRegistry.Fetch.FOUND||!i.spec.fresh(now,elapsed)?"Статус инструмента не подтверждён":i.spec.trading(now)?"Trading (по бирже)":"Инструмент не торгуется по спецификации";
+        long end=now/Market.MIN*Market.MIN;int n=0,zero=0;
+        for(Market.Bar b:v.bars)if(b.t>=end-60*Market.MIN&&b.t<end){n++;if(b.v==0)zero++;}
+        return data+" · "+status+(n==0?" · M1 за час: нет данных":" · M1 за час: "+n+"/60, без объёма "+zero)+
+            (v.quote==null?"":" · спред "+String.format(Locale.US,"%.2f",(v.quote.ask-v.quote.bid)/v.quote.mid()*10000)+" б.п.");
+    }
     public static String evidence(boolean available,boolean journaled){
         return !available?"Нет доступного сценария":journaled?"Экспериментальный прогноз в журнале · независимая проверка не подтверждена":"Исторические аналоги · не опубликованный прогноз";
     }

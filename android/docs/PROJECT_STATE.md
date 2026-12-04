@@ -291,3 +291,7 @@ Android candidate CI run 12 (8e1735c) built successfully and API26 passed, but A
 
 ## 2026-12-05 — Field audit modernization checkpoint R00 (owner-facing L00)
 Start at [field-audit-2026-12-05/BASELINE.md](field-audit-2026-12-05/BASELINE.md), PLAN.md, FINDINGS.md, ARCHITECTURE.md and inventory.json. This is a new cycle, not a reset of historical L00–L15. Exact export source 691e67b2 has identical Git tree to verified candidate a659d311; baseline CI 47395544427 build/unit/lint/native and both emulator jobs succeeded, release skipped. R00 documentation/inventory ready; no runtime, dependency, DB or test changes. Physical, raw trace and prospective evidence still open. Next R01/L01 F01: inspect full market ingress/flow/storage contracts, instrument-specific unit semantics and add coverage/rejection diagnostics with tests before changing reconciliation. Preserve all prior constraints and historical docs. Use the new field-audit-r00 branch; do not restart from main or merge/publish without authorization.
+
+
+## Field cycle R01 — partial candidate
+See field-audit-2026-12-05/R01_CHECKPOINT.md. Coverage/repair/labels/latest-session export code ready; R01.4 persistent detailed evidence and full R01 acceptance remain open. No model or DB changes. Do not promote or proceed to R02 before verification. New branch android-field-audit-r01.

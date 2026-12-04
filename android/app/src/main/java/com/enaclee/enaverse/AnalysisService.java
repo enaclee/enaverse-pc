@@ -15,6 +15,7 @@ public final class AnalysisService extends Service {
     private static final ExecutorService worker=Executors.newSingleThreadExecutor();
     private static volatile String lastTermination="Не зафиксировано";
     private volatile long startupMs=-1;
+    private static volatile String qualityStatus="Не зафиксировано";
     private static boolean maintenance=false;
     public static boolean maintenance(){return maintenance;}
     public interface Maintenance {void run()throws Exception;}
@@ -33,7 +34,7 @@ public final class AnalysisService extends Service {
     private volatile int generation=0;
     public final class LocalBinder extends Binder { public AnalysisService service(){return AnalysisService.this;} }
     public Engine engine(){return engine;}
-    public String status(){return status+" · startup="+(startupMs<0?"—":startupMs+"ms")+" · last stop="+lastTermination;}
+    public String status(){return status+" · startup="+(startupMs<0?"—":startupMs+"ms")+" · last stop="+lastTermination+" · quality="+qualityStatus;}
     public boolean active(){return active;}
     @Override public IBinder onBind(Intent intent){return binder;}
     private Notification notification(){
@@ -53,7 +54,7 @@ public final class AnalysisService extends Service {
         worker.execute(()->{
             Engine local=null;BybitFeed network=null;
             try{
-                local=new Engine(getApplicationContext());EventRecorder recorder=null;
+                local=new Engine(getApplicationContext());writeQuality(local,"INCOMPLETE_SESSION");EventRecorder recorder=null;
                 if(captureMarket!=null){
                     try{boolean known=false;for(com.enaclee.enaverse.core.Market m:local.markets())if(m.id.equals(captureMarket))known=true;if(!known)throw new IllegalArgumentException("Unknown active market");
                         recorder=EventRecorder.open(new File(getFilesDir(),"event-captures"),captureMarket);capture=recorder;
@@ -69,7 +70,11 @@ public final class AnalysisService extends Service {
     }
     private synchronized void shutdown(){
         active=false;generation++;Engine old=engine;BybitFeed net=feed;engine=null;feed=null;status="Остановлено";
-        if(old!=null||net!=null)worker.execute(()->{if(net!=null)net.close();if(old!=null)old.close();});
+        if(old!=null||net!=null)worker.execute(()->{try{if(net!=null)net.close();}finally{if(old!=null){try{writeQuality(old,"STOPPED_SNAPSHOT");}finally{old.close();}}}});
+    }
+    private void writeQuality(Engine e,String state){
+        try{com.enaclee.enaverse.data.MarketQualityFile.write(getApplicationContext(),e.marketQuality(System.currentTimeMillis(),state));qualityStatus=state;}
+        catch(Exception ex){qualityStatus="WRITE_FAILED "+ex.getClass().getSimpleName();}
     }
     private void halt(){shutdown();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
     @Override public void onTimeout(int startId,int fgsType){lastTermination="OS_FGS_TIMEOUT · coverage gap";halt();}

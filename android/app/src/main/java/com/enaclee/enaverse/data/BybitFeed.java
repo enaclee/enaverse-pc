@@ -185,6 +185,7 @@ public final class BybitFeed implements AutoCloseable {
             Thread.sleep(250);
         }
     }
+    private int gapCursor;
     private void backfill(){
         if(closed)return;
         try{discover();}catch(HttpError e){core.discovery("Срочные gold: "+e.getMessage()+"; WS остаётся активным");if(e.code==403||e.code==429){for(Market m:core.markets())core.rest(m.id,e.getMessage()+" · пауза REST 15 мин");return;}}
@@ -203,7 +204,29 @@ public final class BybitFeed implements AutoCloseable {
             catch(InterruptedException e){Thread.currentThread().interrupt();return;}
             catch(Exception e){core.rest(m.id,e.getClass().getSimpleName()+": "+e.getMessage());}
         }
-        try{extendResearch();extendArchive();}catch(HttpError ex){core.discovery("История CScalp: "+ex.getMessage());if(archiveMarket!=null)archiveStatus="История: "+ex.getMessage()+" · курсор сохранён, повтор через REST цикл";}catch(InterruptedException ex){Thread.currentThread().interrupt();}catch(Exception ex){core.discovery("История CScalp: "+ex.getClass().getSimpleName());if(archiveMarket!=null)archiveStatus="История остановлена до следующего REST цикла: "+ex.getClass().getSimpleName();}
+        try{repairInteriorGaps();extendResearch();extendArchive();}catch(HttpError ex){core.discovery("История CScalp: "+ex.getMessage());if(archiveMarket!=null)archiveStatus="История: "+ex.getMessage()+" · курсор сохранён, повтор через REST цикл";}catch(InterruptedException ex){Thread.currentThread().interrupt();}catch(Exception ex){core.discovery("История CScalp: "+ex.getClass().getSimpleName());if(archiveMarket!=null)archiveStatus="История остановлена до следующего REST цикла: "+ex.getClass().getSimpleName();}
+    }
+    /** At most two exact observed holes per REST cycle, rotating across active instruments.
+     * Empty responses never manufacture candles or assert that coverage was restored. */
+    private void repairInteriorGaps()throws Exception{
+        List<Market> markets=core.markets();if(markets.isEmpty())return;
+        int attempts=0;
+        for(int visited=0;visited<markets.size()&&attempts<2&&!closed;visited++){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+            gapCursor=Math.floorMod(gapCursor,markets.size());Market m=markets.get(gapCursor);gapCursor=(gapCursor+1)%markets.size();
+            HistoryPlan plan=core.historyGap(m.id,System.currentTimeMillis());if(plan==null)continue;attempts++;
+            Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","1000");p.put("start",Long.toString(plan.pageStart()));p.put("end",Long.toString(plan.pageEndInclusive()));
+            try{
+                JSONObject response=get("/v5/market/kline",p);
+                HistoryPage data=HistoryPage.parse(m.category,m.symbol,plan,response,System.currentTimeMillis());
+                if(closed)return;
+                core.backfill(m.id,data.bars,data.received,data.published);
+                core.rest(m.id,"M1 gap repair: "+data.bars.size()+" / "+plan.totalMinutes()+" received; remaining gap checked next cycle");
+            }catch(HttpError e){if(e.code==403||e.code==429)throw e;core.rest(m.id,"M1 gap repair: "+e.getMessage());}
+            catch(InterruptedException e){throw e;}
+            catch(Exception e){core.rest(m.id,"M1 gap repair: "+e.getClass().getSimpleName());}
+            Thread.sleep(250);
+        }
     }
     /** One additional historical page per selected source per REST cycle, bounded to 14 days. */
     private void extendResearch()throws Exception{

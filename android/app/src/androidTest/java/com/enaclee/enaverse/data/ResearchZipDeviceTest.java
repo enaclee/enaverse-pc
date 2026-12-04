@@ -21,6 +21,8 @@ public class ResearchZipDeviceTest{
             try(OutputStream o=new FileOutputStream(sample)){o.write(expected);}
             try(OutputStream o=new FileOutputStream(new File(dir,"fixture.pending"))){o.write(1);}
             try(OutputStream o=new FileOutputStream(c.getDatabasePath("assistant-auth-v1.db"))){o.write(2);}
+            MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","INCOMPLETE_SESSION"));
+            MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","STOPPED_SNAPSHOT"));
             ResearchZip.build(c,archive,"linear:BTCUSDT","fixture snapshot");
             try(ZipFile f=new ZipFile(archive)){
                 assertNull(f.getEntry("05_datasets/research-datasets/fixture.pending"));assertNotNull(f.getEntry("02_market/enacore7.db"));
@@ -28,6 +30,7 @@ public class ResearchZipDeviceTest{
                 JSONArray entries=m.getJSONArray("entries");assertEquals(f.size()-1,entries.length());
                 for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String path=e.getString("path");assertFalse(path.contains("assistant"));byte[] bytes=read(f,path);assertEquals(bytes.length,e.getLong("bytes"));assertEquals(ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(bytes)),e.getString("sha256"));}
                 assertArrayEquals(expected,read(f,"05_datasets/research-datasets/fixture.end"));
+                JSONObject quality=new JSONObject(new String(read(f,"01_snapshot/market-quality-last.json"),StandardCharsets.UTF_8));assertEquals("STOPPED_SNAPSHOT",quality.getString("status"));
                 try(OutputStream o=new FileOutputStream(extracted)){o.write(read(f,"02_market/enacore7.db"));}
             }
             try(SQLiteDatabase d=SQLiteDatabase.openDatabase(extracted.getPath(),null,SQLiteDatabase.OPEN_READONLY)){assertEquals(42,android.database.DatabaseUtils.longForQuery(d,"SELECT value FROM fixture",null));}

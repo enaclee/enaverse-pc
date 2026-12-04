@@ -9,7 +9,8 @@ public final class OrderFlow {
     private final LinkedHashMap<String,Long> ids=new LinkedHashMap<>();
     private final double[] sample=new double[SAMPLE];
     private int count=0,cursor=0;private double threshold=Double.NaN;
-    private long start=0,partialUntil=0,last=0;
+    private long start=0,partialUntil=0,last=0,coverageStart=0;
+    private long accepted,duplicates,invalid,tooOld,tooFuture,reordered,activeIdEvictions,resets;
     private static final class Cell{double buy,sell;}
     private static final class Minute{
         double buy,sell,block,base;int n;boolean partial,footprintPartial;
@@ -32,15 +33,19 @@ public final class OrderFlow {
         public double delta(){return buy-sell;}
         public double imbalance(){return buy+sell>0?delta()/(buy+sell):Double.NaN;}
     }
-    public void reset(long now){minutes.clear();ids.clear();count=cursor=0;threshold=Double.NaN;start=last=0;partialUntil=now+MIN;}
+    public void reset(long now){resets++;coverageStart=now;minutes.clear();ids.clear();count=cursor=0;threshold=Double.NaN;start=last=0;partialUntil=now+MIN;}
     public boolean add(long t,double price,double size,boolean buy,String id,boolean block,long now){
         double v=price*size;
-        if(t<=0||t>now+2000||now-t>2*MIN||!positive(price)||!positive(size)||!positive(v)||id==null||id.isEmpty()||ids.containsKey(id))return false;
+        if(t<=0||!positive(price)||!positive(size)||!positive(v)||id==null||id.isEmpty()){invalid++;return false;}
+        if(t>now+2000){tooFuture++;return false;}
+        if(now-t>2*MIN){tooOld++;return false;}
+        if(ids.containsKey(id)){duplicates++;return false;}
+        accepted++;if(coverageStart==0)coverageStart=t;
         long bucket=t-t%MIN;
         if(start==0)start=t;
-        if(t<last){Minute old=minutes.get(bucket);if(old!=null)old.partial=true;}
+        if(t<last){reordered++;Minute old=minutes.get(bucket);if(old!=null)old.partial=true;}
         last=Math.max(last,t);ids.put(id,t);
-        while(ids.size()>IDS){Iterator<Map.Entry<String,Long>> it=ids.entrySet().iterator();long removed=it.next().getValue();it.remove();if(now-removed<=2*MIN){partialUntil=Math.max(partialUntil,now+2*MIN);for(Minute affected:minutes.tailMap(now-3*MIN,true).values())affected.partial=true;}}
+        while(ids.size()>IDS){Iterator<Map.Entry<String,Long>> it=ids.entrySet().iterator();long removed=it.next().getValue();it.remove();if(now-removed<=2*MIN){activeIdEvictions++;partialUntil=Math.max(partialUntil,now+2*MIN);for(Minute affected:minutes.tailMap(now-3*MIN,true).values())affected.partial=true;}}
         Minute m=minutes.computeIfAbsent(bucket,k->new Minute());if(t<last||bucket<partialUntil)m.partial=true;
         m.base+=size;if(block)m.block+=v;
         else{
@@ -74,11 +79,44 @@ public final class OrderFlow {
         Sample(long t,Minute m){this.t=t;buy=m.buy;sell=m.sell;block=m.block;base=m.base;count=m.n;}
         double imbalance(){return buy+sell>0?(buy-sell)/(buy+sell):Double.NaN;}
     }
+    /** Exclusive classification for matured UTC buckets. No-trade bars without observations
+     * are not treated as verified zero flow. Counters survive reconnect; coverage is current segment only. */
+    public enum CoverageState { RECONCILED, MISSING_BAR, NO_TRADE_OBSERVATION, ZERO_VOLUME_UNOBSERVED, PARTIAL_SESSION, PARTIAL_FOOTPRINT, VOLUME_MISMATCH }
+    private CoverageState coverageState(long t,Minute m,Bar b){
+        if(b==null)return CoverageState.MISSING_BAR;
+        if(m==null)return b.v==0?CoverageState.ZERO_VOLUME_UNOBSERVED:CoverageState.NO_TRADE_OBSERVATION;
+        if(m.partial||t<start)return CoverageState.PARTIAL_SESSION;
+        if(m.footprintPartial)return CoverageState.PARTIAL_FOOTPRINT;
+        if(Math.abs(m.base-b.v)>Math.max(1e-8,b.v*.01))return CoverageState.VOLUME_MISMATCH;
+        return CoverageState.RECONCILED;
+    }
+    public static final class Coverage{
+        public final long from,to,accepted,duplicates,invalid,tooOld,tooFuture,reordered,activeIdEvictions,resets;
+        private final EnumMap<CoverageState,Integer> counts;
+        Coverage(long from,long to,EnumMap<CoverageState,Integer> counts,OrderFlow f){
+            this.from=from;this.to=to;this.counts=new EnumMap<>(counts);accepted=f.accepted;duplicates=f.duplicates;invalid=f.invalid;tooOld=f.tooOld;tooFuture=f.tooFuture;reordered=f.reordered;activeIdEvictions=f.activeIdEvictions;resets=f.resets;
+        }
+        public int count(CoverageState s){return counts.getOrDefault(s,0);}
+        public int expected(){return (int)((to-from)/MIN);}
+        public String report(){
+            StringBuilder s=new StringBuilder("Flow segment mature=").append(expected()).append(" [").append(from).append(',').append(to).append(") UTC-ms");
+            for(CoverageState state:CoverageState.values())s.append(" ").append(state).append('=').append(count(state));
+            return s.append(" | engine-session accepted=").append(accepted).append(" duplicate=").append(duplicates).append(" invalid=").append(invalid).append(" late=").append(tooOld).append(" future=").append(tooFuture).append(" reordered=").append(reordered).append(" activeIdEvictions=").append(activeIdEvictions).append(" resets=").append(resets).toString();
+        }
+    }
+    public Coverage coverage(long now,NavigableMap<Long,Bar> bars){
+        long end=Math.max(0,now/MIN*MIN-MIN);
+        long floor=Math.max(0,((Math.max(0,now-CANDLES*MIN)+MIN-1)/MIN)*MIN);
+        long from=coverageStart<=0?end:Math.min(end,Math.max(floor,((coverageStart+MIN-1)/MIN)*MIN));
+        EnumMap<CoverageState,Integer> counts=new EnumMap<>(CoverageState.class);
+        for(long t=from;t<end;t+=MIN)counts.merge(coverageState(t,minutes.get(t),bars.get(t)),1,Integer::sum);
+        return new Coverage(from,end,counts,this);
+    }
     public List<Sample> settled(long now,NavigableMap<Long,Bar> bars){
         List<Sample> out=new ArrayList<>();
         for(Map.Entry<Long,Minute> e:minutes.tailMap(now-CANDLES*MIN,true).entrySet()){
             long t=e.getKey();Minute m=e.getValue();Bar b=bars.get(t);
-            if(!m.partial&&!m.footprintPartial&&t>=start&&t+2*MIN<=now&&b!=null&&Math.abs(m.base-b.v)<=Math.max(1e-8,b.v*.01))out.add(new Sample(t,m));
+            if(t+2*MIN<=now&&coverageState(t,m,b)==CoverageState.RECONCILED)out.add(new Sample(t,m));
         }return Collections.unmodifiableList(out);
     }
     public static double settledCorrelation(List<Sample> a,List<Sample> b){

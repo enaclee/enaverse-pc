@@ -14,6 +14,7 @@ import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
 /** Single synchronized writer for market state. Expensive snapshot computation off the socket and UI threads. */
 public final class Engine implements AutoCloseable {
     private static final int CAP=4500;
+    private final long qualitySessionStarted=System.currentTimeMillis();
     private static class Feed{
         final Market market;final ChartSeries chartSeries=new ChartSeries();final OrderFlow flow=new OrderFlow();final Book book=new Book();final TopBook topBook=new TopBook();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
         Quote quote,top;Bar forming;String error="Ожидание данных",rest="Ожидание REST",ack="Ожидание подписки",liqAck="Ожидание liquidation";final DerivativeState derivatives=new DerivativeState();final FeedTelemetry telemetry;final InstrumentRegistry instrument=new InstrumentRegistry();
@@ -273,6 +274,12 @@ public final class Engine implements AutoCloseable {
     public synchronized void liquidationReady(String id,long now){Feed f=feeds.get(id);if(!closed&&f!=null){f.liquidations.ready(now);f.liqAck="Подписка подтверждена";}}
     public synchronized void liquidationStatus(String id,String status){Feed f=feeds.get(id);if(!closed&&f!=null)f.liqAck=status;}
     public synchronized void liquidationError(String id,String error){Feed f=feeds.get(id);if(!closed&&f!=null){f.liquidations.reset();f.liqAck=error;}}
+    public synchronized HistoryPlan historyGap(String id,long now){
+        Feed f=feeds.get(id);if(closed||f==null)return null;
+        InstrumentRegistry.View meta=f.instrument.view();
+        if(meta.spec==null||meta.fetch!=InstrumentRegistry.Fetch.FOUND||!meta.spec.fresh(now,SystemClock.elapsedRealtime())||!meta.spec.trading(now))return null;
+        return HistoryGap.latest(f.bars,now,meta.spec.launch,meta.spec.delivery);
+    }
     public synchronized int contiguousCount(String id){Feed f=feeds.get(id);return f==null?0:Structure.tail(f.bars,CAP).size();}
     public synchronized Outcome ticker(String id,boolean snapshot,long published,long received,long sequence,Double mark,Double index,Double funding,Double oi){
         Feed f=feeds.get(id);if(closed||f==null||!"linear".equals(f.market.category))return Outcome.IGNORED;
@@ -347,10 +354,38 @@ public final class Engine implements AutoCloseable {
         int q=0,b=0;for(Feed f:feeds.values()){if(freshQuote(f,now)!=null)q++;if(!f.bars.isEmpty()&&now-f.bars.lastKey()-MIN<=120000&&now>=f.bars.lastKey()+MIN)b++;}
         return "Свежие котировки "+q+"/"+feeds.size()+" · закрытые свечи "+b+"/"+feeds.size()+"\n"+discovery+"\nЦиклы расчёта "+computeCount+" · последний "+computeMs+" мс"+(computeError.isEmpty()?"":"\nВычисления: "+computeError);
     }
+    /** Diagnostic snapshot only. Session counters are not a complete exchange packet denominator. */
+    public synchronized org.json.JSONObject marketQuality(long now,String status)throws org.json.JSONException{
+        org.json.JSONArray rows=new org.json.JSONArray();
+        for(Feed f:feeds.values()){
+            OrderFlow.Coverage c=f.flow.coverage(now,f.bars);
+            org.json.JSONObject counts=new org.json.JSONObject();
+            for(OrderFlow.CoverageState state:OrderFlow.CoverageState.values())counts.put(state.name(),c.count(state));
+            int bars=0,zero=0;long minute=now/MIN*MIN;
+            for(Bar b:f.bars.tailMap(minute-60*MIN,true).values())if(b.t<minute){bars++;if(b.v==0)zero++;}
+            Quote q=freshQuote(f,now),last=latestQuote(f);
+            org.json.JSONObject row=new org.json.JSONObject().put("market",f.market.id)
+                .put("instrument",f.instrument.view().json(now,SystemClock.elapsedRealtime()))
+                .put("fresh_quote",q!=null).put("last_quote_published_ms",last==null?org.json.JSONObject.NULL:last.publishedAt)
+                .put("spread_bps",q==null?org.json.JSONObject.NULL:(q.ask-q.bid)/q.mid()*10000)
+                .put("last_closed_bar_ms",f.bars.isEmpty()?org.json.JSONObject.NULL:f.bars.lastKey())
+                .put("bars_60m",bars).put("zero_volume_bars_60m",zero)
+                .put("flow_from_ms",c.from).put("flow_to_exclusive_ms",c.to).put("flow_expected_mature_buckets",c.expected())
+                .put("flow_bucket_status",counts).put("accepted_trade_rows",c.accepted).put("duplicate_trade_rows",c.duplicates)
+                .put("invalid_trade_rows",c.invalid).put("too_old_trade_rows",c.tooOld).put("future_trade_rows",c.tooFuture)
+                .put("reordered_trade_rows",c.reordered).put("active_id_evictions",c.activeIdEvictions).put("segment_resets",c.resets)
+                .put("rest_status",f.rest);
+            rows.put(row);
+        }
+        return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
+            .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
+            .put("scope","active markets only; matured current segment max 120 minutes; counters since engine start; not exchange-wide completeness")
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("markets",rows);
+    }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */
     public synchronized String diagnostics(long now,boolean verboseFeed){
-        StringBuilder s=new StringBuilder(BuildIdentity.report()).append("\n").append(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.instrument.view().label(now,SystemClock.elapsedRealtime())).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(latestQuote(f)==null?"—":now-latestQuote(f).event).append(" | bookDepth=").append(freshQuote(f,now)==null?"—":freshQuote(f,now).depth);for(Quote q:new Quote[]{f.top,f.quote})if(q!=null)s.append(" | L").append(q.depth).append(" publish=").append(q.publishedAt).append(" cts=").append(q.matchingAt==0?"—":Long.toString(q.matchingAt)).append(" recv=").append(q.received).append(" seq=").append(q.sequence).append(" u=").append(q.updateId);for(FeedTelemetry.Observation o:f.telemetry.snapshot(SystemClock.elapsedRealtime())){if(verboseFeed)s.append("\n  ").append(o.summary());else s.append(" | ").append(o.compact());}if("linear".equals(f.market.category)){DerivativeState.Snapshot d=f.derivatives.snapshot(now);for(DerivativeState.Field field:DerivativeState.Field.values()){DerivativeState.Observation o=d.get(field);s.append(" | ").append(field.name()).append("=").append(o.quality).append("@").append(o.publishedAt==0?"—":Long.toString(o.publishedAt));}}}
+        StringBuilder s=new StringBuilder(BuildIdentity.report()).append("\n").append(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.instrument.view().label(now,SystemClock.elapsedRealtime())).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(latestQuote(f)==null?"—":now-latestQuote(f).event).append(" | bookDepth=").append(freshQuote(f,now)==null?"—":freshQuote(f,now).depth);if(verboseFeed)s.append("\n  ").append(f.flow.coverage(now,f.bars).report());for(Quote q:new Quote[]{f.top,f.quote})if(q!=null)s.append(" | L").append(q.depth).append(" publish=").append(q.publishedAt).append(" cts=").append(q.matchingAt==0?"—":Long.toString(q.matchingAt)).append(" recv=").append(q.received).append(" seq=").append(q.sequence).append(" u=").append(q.updateId);for(FeedTelemetry.Observation o:f.telemetry.snapshot(SystemClock.elapsedRealtime())){if(verboseFeed)s.append("\n  ").append(o.summary());else s.append(" | ").append(o.compact());}if("linear".equals(f.market.category)){DerivativeState.Snapshot d=f.derivatives.snapshot(now);for(DerivativeState.Field field:DerivativeState.Field.values()){DerivativeState.Observation o=d.get(field);s.append(" | ").append(field.name()).append("=").append(o.quality).append("@").append(o.publishedAt==0?"—":Long.toString(o.publishedAt));}}}
         for(String category:Arrays.asList("spot","linear"))s.append("\nWS ").append(category).append(" · notices=").append(wsNoticeCounts.getOrDefault(category,0L)).append(" · ").append(wsNotices.getOrDefault(category,"—"));
         return s.append("\n").append(agents.report()).append("\n").append(deviceBudget.report()).append("\nSQLite M1 ").append(writeLatency.snapshot().report()).append("\nSnapshot incl. lock wait ").append(snapshotLatency.snapshot().report()).append(" · ingress blocked mask=").append(ingressGaps.get()).append("\n").append(attemptStatus).append("\n").append(cohortStatus).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(ledgerReport).append("\n").append(hypothesisScheduler==null?"L09 · isolated test":hypothesisScheduler.report()).append("\n").append(experienceReport).append("\n").append(lifecycleStatus).append("\n").append(researchTasks.report()).append("\nВычислительные задачи:").append(supervisor.report()).toString();
     }

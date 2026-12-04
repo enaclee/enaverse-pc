@@ -950,7 +950,7 @@ public final class MainActivity extends Activity {
             chart.update(v,dark);if(chart.interacting())return;
             String summary=interval==60?MarketPresentation.scenario(v,now):"CScalp — на графике 1м. Здесь показаны наблюдаемые цены.";
             if(full){set(price,name+"   "+q);set(fullInfo,chart.selectedMinute()<0?summary:candleDetail(v,true));return;}
-            set(status,overview.split("\n",2)[0]);set(price,q);set(quoteNote,name+" · "+MarketPresentation.freshness(v.quote!=null,!v.bars.isEmpty(),v.barsFresh(now)));
+            set(status,overview.split("\n",2)[0]);set(price,q);set(quoteNote,name+" · "+MarketPresentation.marketQuality(v,now,android.os.SystemClock.elapsedRealtime()));
             set(marketFacts,MarketPresentation.movement(v,now));set(marketUnknown,"");
             populateSources(markets,selected);set(scalpInfo,summary);
             if(pulse!=null)pulse.update(v,dark);set(pulseSummary,MarketPresentation.flowSummary(v,now));

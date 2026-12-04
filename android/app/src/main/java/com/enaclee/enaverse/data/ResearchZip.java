@@ -41,6 +41,7 @@ public final class ResearchZip{
             Writer w=new Writer(out);
             w.text("00_README.txt","ENAVERSE — архив для анализа, не установочный пакет.\nВсе доступные рынки в локальных базах; выбранный рынок указан в снимке.\nSQLite базы и их WAL следует извлечь в одну папку; открывать копии, не оригиналы.\nОтсутствующие источники перечислены в manifest.json.\nНикаких ключей, настроек входа, личных заметок или внешней отправки.\nНе подтверждает точность моделей.");
             w.text("01_snapshot/market.txt",snapshot==null?"Снимок отсутствует":snapshot);
+            File quality=MarketQualityFile.path(c);if(quality.isFile())w.file("01_snapshot/market-quality-last.json",quality);else w.missing.put("01_snapshot/market-quality-last.json");
             for(String[] pair:DBS){File f=c.getDatabasePath(pair[1]),wal=new File(f.getPath()+"-wal");String name=pair[0]+"/"+pair[1];if(!f.isFile()){w.missing.put(name);continue;}
                 File rollback=new File(f.getPath()+"-journal");if(rollback.isFile()&&rollback.length()>0)throw new IOException("Незавершённая транзакция: "+pair[1]);
                 long dbSize=f.length(),dbAt=f.lastModified(),walSize=wal.exists()?wal.length():-1,walAt=wal.lastModified();

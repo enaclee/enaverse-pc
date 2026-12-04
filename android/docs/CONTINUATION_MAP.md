@@ -24,8 +24,8 @@ ENACORE — единая адаптивная количественная си�
 | L09 гипотезы | CandidateGenerator -> HypothesisEngine -> HypothesisWorker/HypothesisJournal -> HypothesisScheduler called by Engine.computeHypothesisRetest | ограниченные заранее определённые тесты и повторные проверки, журнал не равен доказательству causality |
 | L10 жизненный цикл | ModelLifecycle/LifecycleStudy/LifecycleQualification -> Engine.computeLifecycleShadow -> DriftMonitor/ChampionChallenger/ResearchMemoryAgent | frozen TRAIN -> reserved OOS -> actual shadow -> owner approved research reference/rollback; production blocked; fresh retraining only maintenance |
 | L11 ресурсы | Engine -> AgentCoordinator (two periodic lanes), ResearchTaskGraph, StageMonitor, DeviceBudget, LatencyWindow; NativeKnn JNI -> app/src/main/cpp/native_knn.cpp | bounded queue, telemetry, optional deferral; no independent agent process per market; no proven ARM speedup |
-| L12 UX | MainActivity -> Engine/View + Store history; ui/Workspace, MarketPresentation, MarketChart, ChartSeries; data/ObservationNotes | Market/CScalp/Research/History/Assistant; notes local not model evidence; chart interval != forecast horizon |
-| L13 assistant | AssistantActivity -> AssistantPrompt/Context + AssistantMemory -> AssistantOpenAI + AssistantLoop -> AssistantRuntime -> Engine or AssistantGitHub (pinned public scope) | local account-scoped turns; review-only SourcePatch, not trading or second market engine. AssistantVault/OAuthProtocol and encrypted backup separate. Shared notes are currently unscoped, not multi-chat. |
+| L12 UX | MainActivity -> Engine/View + Store history; ui/Workspace, MarketPresentation, MarketChart, ChartSeries; data/ObservationNotes | Market/CScalp/Research/History; notes local not model evidence; chart interval != forecast horizon |
+| L13 | CANCELLED by owner 2026-12-04 | no built-in chat/auth/LLM/tools; external development only |
 | L14–L15 | root Python PC demo legacy separate; android/data/AppUpdater and .github/workflows | later portable research/verified extra feeds and signed release; no release on development branch |
 
 ## Важные ограничения и текущий backlog
@@ -34,10 +34,12 @@ ENACORE — единая адаптивная количественная си�
 - Engine.calculate имеет общий snapshot, но публикация и SQLite пишутся под Engine monitor; Store synchronized не равен dedicated writer. L11 full single-writer / live stress / physical ARM / thermal / UI jank открыты.
 - Global nonoverlap OOS/TEST registry across modules и полный live/replay feature parity не доказаны.
 - L12 baseline CI146 + filter improvement CI147 green. Открыты: abstention history, полные workflow и physical accessibility/landscape, verified live comparison; user notes отдельно и ограничены 64.
-- L13: turns(profile) + global notes, нет chats/messages/turn_tools schema. Старый retrieval OFFSET 20 пропускает строки, не вошедшие в char cap. Следующий патч устраняет это, не объявлять весь L13 готовым. Проверять account/privacy scopes и migration/backup прежде, чем добавлять multi-chat; реальный OAuth/tool roundtrip только с разрешением.
+- L13 canceled; no further chat work. Existing local chat DB is inert; auth cleanup is narrow and retryable.
 - Audit tracker содержит устаревшие состояния (M03/M06/M08/I01–I03/U01/U02); не закрывать их без критериев. Актуальные промежуточные evidence в L06–L12 acceptance/PROJECT_STATE.
 
 ## Definition of done
-Для каждого узла source/units/as-of/availability/version/quality, для модели immutable actual evidence and baseline; отсутствие данных = reason. Engineering CI отдельно от live market data и independent OOS/shadow. Никаких обещаний прибыльности. Следующий шаг: CI нового патча, завершение L12 acceptance gaps, затем L13 schema migration/isolated memory and tools. Сохранять прежние данные.
+Для каждого узла source/units/as-of/availability/version/quality, для модели immutable actual evidence and baseline; отсутствие данных = reason. Engineering CI отдельно от live market data и independent OOS/shadow. Никаких обещаний прибыльности. Следующий шаг: CI нового патча, завершение L12 acceptance gaps, затем L14 (L13 отменён). Сохранять прежние данные.
 
 Follow-up: L12 now exposes observed status history via Engine.attemptHistory / ModelAttemptJournal.statusHistory / MainActivity, with market/family/period/build/status filters and JSON export. Details limited to 50, no complete scheduled denominator. CI pending.
+
+Owner scope revision: candidate f17bf65 removes chat and corrects CI149 Java duplicate variable. Preserve neutral archiveRows and its mandatory pagination test. Do not follow historical L13 tasks. New CI pending.

@@ -16,3 +16,6 @@ Alpha04 display layer: ChartSeries aggregates actual regular trades into bounded
 Alpha06: selected M1 research request -> shared scheduled engine -> SQLite bounded own/peer bars + settled flow with actual availability -> ScalpStudy/ScalpStructure/FlowResearch -> immutable snapshot -> async activity render -> MarketChart. Existing forecast journal unchanged; CScalp is historical comparison unless separately journaled prospectively after validation. Quotes: independent L1 snapshot heartbeat and L50 depth; fallback clearly tagged. Per-source repair cooldown, expiry metadata and incremental dated subscriptions. Historical archive persists. 
 
 Schema 4 extends (never replaces) original bars, forecasts, forecast_points and flow_minutes with versioned immutable scalp_points and pending-only indices. Backup schema 4 includes the new table and restores schema 3 snapshots into empty DB. CScalp historical pass may be journaled prospectively within 30 seconds only, with exact anchor and fresh quote; score separated from original model. 
+
+
+2026-12-04: owner removed the embedded chat integration. ENAVERSE consumes core read-only views directly; generic archive queries, diagnostics, research memory and computational agents remain. No LLM/OAuth runtime or code editing from APK.

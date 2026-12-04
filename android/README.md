@@ -14,3 +14,7 @@ Alpha04: interactive chart pan/pinch, zoom controls and landscape fullscreen. 1/
 Alpha05: backup/export and empty-DB restore from the app using .ena logical snapshots. In-app update checks dedicated GitHub Releases. Permanent owner key setup required once; see docs/SIGNING.md. Without secrets only test artifact is built, not published in the signed update channel. 
 
 Alpha06: CScalp M1, separate scenario panel, fractional pinch and price-axis scale, layer controls, selected instrument history extension, individual source watchdog. See docs/RESEARCH_ALPHA06.md. Permanent signing requires owner secrets as before; no official release without them. 
+
+
+## Current scope (2026-12-04)
+Android is a standalone analytical application. No built-in AI chat, login or source-editing tools; L13 canceled. External development is via GitHub. All ENACORE agents, model research, calibration, history, archive exports and diagnostics remain. See docs/MASTER_PLAN.md and docs/PROJECT_STATE.md.

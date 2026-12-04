@@ -178,3 +178,5 @@ ResearchTaskGraphTest adds deterministic mid-cycle hard pause, invalid/throwing 
 L13 groundwork: required AssistantMemoryDeviceTest.actualContextExclusionsRecoverOmittedRecentAndOversizedTurns checks actual SQLite selection, char cap gaps, oversized excerpts, no duplication of included turns, profile separation and preservation; actual prompt and search_memory caller use same selection. New CI pending.
 
 Required ModelAttemptDeviceTest.filteredStatusHistoryIsObservedNotScheduled: real SQLite filtering, duplicate status, same-minute transition, other market/family, time cutoff, invalid filter, unknown missingness. Actual History UI caller wired; physical UI test pending.
+
+Owner retirement: historical assistant test entries above are archival, no longer applicable. Dedicated chat-only tests removed; mandatory ArchiveQueryDeviceTest preserves archive pagination and SQL rejection regression. WorkspaceDeviceTest verifies absent chat navigation/manifest activity and legacy workspace fallback. All other analytical tests retained. New CI pending.

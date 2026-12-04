@@ -44,3 +44,5 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 
 ## 2026-12-04 continuation cross-check (8ca9903, CI147)
 Historical statuses above are retained; they are not current closure claims. M03: L07 matched analog/OOD research implementation exists; independent evidence pending. M06: L09 retests + L10 lifecycle/drift implemented in research scope, actual forward proof pending. M08: L08 calibration experiments implemented, production calibration blocked. I01–I03: L11 queue/telemetry/resource scheduling implemented, full writer/physical stress open. U01: workspace navigation emulator verified #146/#147. U02: evidence UI partially implemented, full accessibility/abstention acceptance open. A03: retrieval groundwork candidate; multi-chat/schema migration not started. See CONTINUATION_MAP.md and per-layer acceptance for current limitations.
+
+Owner scope change 2026-12-04: A01/A02/A03/A05 and assistant-specific A06 work canceled; A04 archive browsing and A06 installed identity remain non-chat requirements. Do not reopen L13. CI149 duplicate UI variable fixed in new candidate; verification pending.

@@ -225,3 +225,5 @@ CI128 compiled and AndroidJUnitRunner passed 58/58; required scanner failed due 
 L09 CI132 passed; L10 candidate fixed Ridge artifact training, development calibrator, 12-day later OOS and actual 14-day shadow, per-artifact/horizon drift, matched frozen research champion comparison, transactional owner-approved selection/revert. Production blocked; CI pending.
 
 L10 memory and retrain queue: sealed shadow drift warnings persist request with fresh-data cutoff; actual stopped-maintenance execution only, excludes old OOS/shadow/TEST, retains failures. L06 per-version/horizon sealed drift and read-only combined memory index. Final CI pending.
+
+L10 precommit hardening: OOS range reserved with candidate, no overlapping L10 evaluation, bounded per-cohort verified artifact cache, observed regime evidence and block gain-change diagnostic. CI pending.

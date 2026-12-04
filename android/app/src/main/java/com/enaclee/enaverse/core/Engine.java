@@ -71,7 +71,8 @@ public final class Engine implements AutoCloseable {
     }
     private void computeLifecycleShadow(){
         if(closed||lifecycle==null||lifecyclePlan==null||Thread.currentThread().isInterrupted())return;
-        try{lifecycle.observe(store,lifecyclePlan);lifecycleStatus="L10 · shadow "+lifecyclePlan.market+" +"+lifecyclePlan.horizon+"м · "+(com.enaclee.enaverse.BuildConfig.SOURCE_SHA.equals(lifecyclePlan.build)?"фиксированная версия":"смена сборки, запись заблокирована");}
+        final RegimeDetector.Snapshot regime;synchronized(this){regime=regimeCurrent;}
+        try{lifecycle.observe(store,lifecyclePlan,regime);lifecycleStatus="L10 · shadow "+lifecyclePlan.market+" +"+lifecyclePlan.horizon+"м · "+(com.enaclee.enaverse.BuildConfig.SOURCE_SHA.equals(lifecyclePlan.build)?"фиксированная версия":"смена сборки, запись заблокирована");}
         catch(Exception e){lifecycleStatus="L10 · "+e.getClass().getSimpleName()+": "+e.getMessage();}
     }
     private void computeHypothesisRetest(){

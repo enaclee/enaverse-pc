@@ -189,7 +189,7 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
                     JSONObject q=family.getJSONArray("points").getJSONObject(h-1);issued=true;lo=q.getDouble("lo");mid=q.getDouble("median");hi=q.getDouble("hi");
                     if("SCORED".equals(q.getString("state"))){known=q.getLong("target_available");y=q.getDouble("actual");}
                 }
-                rows.add(new DriftMonitor.Row(origin,known,null,issued,y,lo,mid,hi));
+                rows.add(new DriftMonitor.Row(origin,known,null,issued,y,lo,mid,hi,false,null));
             }
             JSONObject x=DriftMonitor.evaluate(rows,h,split,cutoff);text.append("\n").append(group).append(" +").append(h).append("м · ").append(x.getString("state")).append(" · ").append(x.getJSONObject("reference").getInt("scored")).append("/").append(x.getJSONObject("recent").getInt("scored")).append(" · ").append(x.getJSONArray("warnings"));
         }

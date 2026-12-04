@@ -169,7 +169,7 @@ public class StoreDeviceTest{
     }
     @Test public void observedOutcomesAreAtomicAndRetainRealTimes()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String a="outcomes-"+UUID.randomUUID()+".db",b="outcome-copy-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
-        long now=System.currentTimeMillis(),origin=(now/MIN-10)*MIN;
+        long now=System.currentTimeMillis(),origin=(now/(30*MIN)-1)*30*MIN;
         double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
         Forecast.Result f=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",100,50,45,origin,1,2,2,.8,.2,0,0,mid,lo,hi);
         ScalpStudy.Result r=new ScalpStudy.Result("HISTORICAL_SCREEN_PASSED",origin,100,300,100,32,true,true,1,2,2,.8,.7,.3,new double[][]{mid.clone()},lo,mid,hi,ScalpStructure.compute(new TreeMap<>()));

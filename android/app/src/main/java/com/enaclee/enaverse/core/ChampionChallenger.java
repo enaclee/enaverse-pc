@@ -12,7 +12,8 @@ public final class ChampionChallenger{
         double cost=forward.optDouble("mean_calc_ms",Double.NaN);if(!Double.isFinite(cost)||cost<0||cost>500)return false;
         double coverage=forward.optDouble("coverage",Double.NaN);if(!Double.isFinite(coverage)||coverage<.70||coverage>.90)return false;
         if(comparator==null)return forward.isNull("comparator");
-        JSONObject paired=forward.getJSONObject("paired_champion");
+        if(!comparator.equals(forward.optString("comparator")))return false;
+        JSONObject paired=forward.optJSONObject("paired_champion");if(paired==null||paired.optJSONObject("diagnostics")==null)return false;
         return comparator.equals(forward.getString("comparator"))&&paired.getInt("n")>=336&&paired.getDouble("candidate_mae")<.95*paired.getDouble("champion_mae")&&"REPLICATION_REQUIRED".equals(paired.getJSONObject("diagnostics").getString("state"));
     }
     public static boolean revisionMatches(long actual,long expected){return actual>=0&&actual==expected;}

@@ -207,3 +207,5 @@ L07 portable-family final candidate: RegimeForecastStudy and ScalpV2Study use ve
 L08.1–2 candidate pure interval and temperature calibration primitives, fail-closed forecast decision policy, exact Ridge median decomposition. No live promotion; integration pending.
 
 L08 integrated candidate: fixed TRAIN/calibration/VALIDATION separation, held-out nonnegative interval expansion, separate softmax temperature calibration, paired coverage/width/score and probability reliability metrics, explicit decision reasons with immutable per-slot evidence, exact Ridge contribution and source hashes. Actual stopped-maintenance menu. Legacy intervals labelled empirical, not calibrated; live decision integration and other-family explanations still open. No model promotion. CI pending.
+
+L08 family interval audit: early-validation calibration, later validation evaluation for actual L07 regime/regression/scalp; paired raw/expanded interval metrics, per-family/horizon abstentions; preserves original base artifacts and analog evidence. Base model refit policy may change; no promotion. CI pending.

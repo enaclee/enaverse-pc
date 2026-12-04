@@ -13,6 +13,7 @@ REQUIRED = {
     "EventCaptureDeviceTest": {"actualPrivateCaptureVerifiesOnlyAfterWriterCloses"},
     "DatasetDeviceTest": {"frozenDatasetDoesNotChangeWhenMarketArchiveChanges"},
     "MultiMarketDeviceTest": {"fixedCatalogRoundtripAndNoFuturePeerOrTestAccess"},
+    "FamilyIntervalAuditDeviceTest": {"earlyOnlyExpansionAndLaterMetrics", "insufficientCalibrationRefusesAllHorizons"},
     "CalibrationDeviceTest": {"intervalRankAndTemperatureHeldOut", "actualCalibrationDagExplanationAndTestIsolation"},
     "ModelArtifactScopeDeviceTest": {"typedScopeAndArtifactMismatchAreRejected"},
     "ResearchRegistryDeviceTest": {"registryUniqueAndAdvancedGateBlocked", "sharedRunnerBindsProtocolAndReusesVerifiedResult"},

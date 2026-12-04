@@ -14,6 +14,8 @@ public final class WalkForwardArchive {
     public static String runRegressions(File dir,DatasetArchive.Verified v)throws Exception{return run(dir,v,ResearchStudyRegistry.Single.REGRESSIONS.study,true);}
     public static String runVolatilityRange(File dir,DatasetArchive.Verified v)throws Exception{return run(dir,v,ResearchStudyRegistry.Single.VOL_RANGE.study,true);}
     public static String runCalibration(File dir,DatasetArchive.Verified v)throws Exception{return run(dir,v,ResearchStudyRegistry.Single.CALIBRATION.study,true);}
+    public static String runRegimeCalibration(File dir,DatasetArchive.Verified v)throws Exception{return run(dir,v,ResearchStudyRegistry.Single.REGIME_CAL.study,true);}
+    public static String runRegressionCalibration(File dir,DatasetArchive.Verified v)throws Exception{return run(dir,v,ResearchStudyRegistry.Single.REGRESSION_CAL.study,true);}
     public static String runFlow(File dir,DatasetArchive.Verified v,List<FlowResearch.Observation> rows)throws Exception{
         return run(dir,v,ResearchStudyRegistry.flow(FlowAblationStudy.evidence(v.dataset,rows)),true);
     }

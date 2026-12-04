@@ -26,11 +26,14 @@ public final class ResearchStudyRegistry{
         REGIME("L07 · Forecast v2",bind(RegimeForecastStudy::protocol,RegimeForecastStudy::evaluate,RegimeForecastStudy::report)),
         REGRESSIONS("L07 · Регрессии / ablation",bind(RegressionFamilyStudy::protocol,RegressionFamilyStudy::evaluate,RegressionFamilyStudy::report)),
         VOL_RANGE("L07 · Волатильность / диапазон",bind(VolatilityRangeStudy::protocol,VolatilityRangeStudy::evaluate,VolatilityRangeStudy::report)),
-        CALIBRATION("L08 · Калибровка и неопределённость",bind(CalibrationStudy::protocol,CalibrationStudy::evaluate,CalibrationStudy::report));
+        CALIBRATION("L08 · Калибровка и неопределённость",bind(CalibrationStudy::protocol,CalibrationStudy::evaluate,CalibrationStudy::report)),
+        REGIME_CAL("L08 · Forecast v2 интервалы",bind((d,h)->FamilyIntervalAudit.protocol(d,h,FamilyIntervalAudit.Family.REGIME),(d,h)->FamilyIntervalAudit.evaluate(d,h,FamilyIntervalAudit.Family.REGIME),FamilyIntervalAudit::report)),
+        REGRESSION_CAL("L08 · Регрессии интервалы",bind((d,h)->FamilyIntervalAudit.protocol(d,h,FamilyIntervalAudit.Family.REGRESSION),(d,h)->FamilyIntervalAudit.evaluate(d,h,FamilyIntervalAudit.Family.REGRESSION),FamilyIntervalAudit::report));
         public final String title;public final Study<ResearchDataset> study;
         Single(String title,Study<ResearchDataset> study){this.title=title;this.study=study;}
     }
     public static final Study<MultiMarketStudy.Dataset> SCALP=bind(ScalpV2Study::protocol,ScalpV2Study::evaluate,ScalpV2Study::report);
+    public static final Study<MultiMarketStudy.Dataset> SCALP_CAL=bind(FamilyIntervalAudit::scalpProtocol,FamilyIntervalAudit::evaluateScalp,FamilyIntervalAudit::report);
     public static Study<ResearchDataset> flow(JSONArray evidence){
         final String frozen=evidence.toString();
         return new Study<ResearchDataset>(){

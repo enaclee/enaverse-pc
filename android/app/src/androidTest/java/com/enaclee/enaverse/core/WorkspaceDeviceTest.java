@@ -44,7 +44,8 @@ public class WorkspaceDeviceTest{
     }
     private static void revealChart(View chart){
         ScrollView scroll=scrollParent(chart);assertNotNull("Chart must be inside the native workspace scroller",scroll);
-        Rect rect=new Rect(0,0,chart.getWidth(),chart.getHeight());scroll.offsetDescendantRectToMyCoords(chart,rect);scroll.scrollTo(0,rect.top);
+        assertTrue("Chart must be measured",chart.getHeight()>0);
+        scroll.fullScroll(View.FOCUS_DOWN);
     }
     private static void screenshot(Instrumentation i,String name)throws Exception{
         i.waitForIdleSync();Bitmap b=i.getUiAutomation().takeScreenshot();assertNotNull(b);File dir=new File(i.getTargetContext().getFilesDir(),"workspace-screens");assertNotNull(dir);if(!dir.exists())assertTrue(dir.mkdirs());
@@ -56,7 +57,7 @@ public class WorkspaceDeviceTest{
         try{
             View root=activity.findViewById(android.R.id.content),chart=root.findViewWithTag("market-chart");
             assertNotNull(chart);
-            inst.runOnMainSync(()->{
+            inst.runOnMainSync(()->{assertNotNull(findText(root,"График рынка"));
                 assertNull(findText(root,"Ассистент"));assertNull(findText(root,"Чат"));
                 assertNull(findText(root,"OpenAI"));assertNull(findText(root,"OAuth"));
             });
@@ -65,7 +66,8 @@ public class WorkspaceDeviceTest{
             inst.runOnMainSync(()->{View market=find(root,"Рынок");assertNotNull(market);market.performClick();assertTrue(chart.isShown());});
             screenshot(inst,"market-offline");
             inst.runOnMainSync(()->revealChart(chart));
-            assertTrue("Native chart must be visible after scrolling",chart.getGlobalVisibleRect(new Rect()));
+            Rect visibleChart=new Rect();assertTrue("Native chart must be visible after scrolling",chart.getGlobalVisibleRect(visibleChart));
+            assertTrue("At least half the chart must be on screen",visibleChart.height()>=chart.getHeight()/2);
             screenshot(inst,"market-chart-offline");
             inst.runOnMainSync(()->{scrollParent(chart).scrollTo(0,0);View research=find(root,"Экспорт");assertNotNull(research);research.performClick();assertFalse(chart.isShown());assertTrue(root.findViewWithTag("panel-EXPORT").isShown());});
             inst.runOnMainSync(()->{assertTrue(find(root,"Сохранить ZIP").isShown());assertNull(find(root,"CScalp"));assertNull(find(root,"Исследования"));assertNull(find(root,"История"));find(root,"Дополнительные исследования").performClick();assertTrue(root.findViewWithTag("panel-RESEARCH").isShown());});
@@ -97,7 +99,8 @@ public class WorkspaceDeviceTest{
                 View one=findTextExact(root,"1м");assertNotNull(one);one.performClick();assertTrue(chart[0].isScalpMode());
                 revealChart(chart[0]);
             });
-            inst.waitForIdleSync();assertTrue(chart[0].getGlobalVisibleRect(new Rect()));
+            inst.waitForIdleSync();Rect visible=new Rect();assertTrue(chart[0].getGlobalVisibleRect(visible));
+            assertTrue("CScalp chart must occupy a visible viewport",visible.height()>=chart[0].getHeight()/2);
             screenshot(inst,"cscalp-offline");
         }finally{if(activity!=null){MainActivity actual=activity;inst.runOnMainSync(actual::finish);inst.waitForIdleSync();}pref.edit().putString("workspace",old).putBoolean("cscalp",oldScalp).putInt("interval",oldInterval).commit();}
         Market a=null,b=null;for(Market m:Market.defaults()){if("linear:BTCUSDT".equals(m.id))a=m;if("spot:BTCUSDT".equals(m.id))b=m;}assertNotNull(a);assertNotNull(b);

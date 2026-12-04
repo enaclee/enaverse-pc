@@ -378,7 +378,7 @@ public final class MainActivity extends Activity {
     }
     private void chooseDatasetStudy(String name){
         new AlertDialog.Builder(this).setTitle("Исследования датасета")
-            .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION","Walk-forward · независимая проверка","Однократный исторический TEST","Реестр использованных TEST","L07 · Ridge / библиотека моделей","L07 · Forecast v2 / режимы","L07 · Регрессии / ablation","L07 · Волатильность / диапазон"},(d,i)->{
+            .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION","Walk-forward · независимая проверка","Однократный исторический TEST","Реестр использованных TEST","L07 · Ridge / библиотека моделей","L07 · Forecast v2 / режимы","L07 · Регрессии / ablation","L07 · Волатильность / диапазон","L08 · Калибровка и неопределённость"},(d,i)->{
                 if(i==0)studyRegimes(name);else if(i==1)validateDataset(name);else if(i==2)walkForward(name);else if(i==3)holdout(name,false);else if(i==4)holdout(name,true);else modelLibraryStudy(name,i-5);
             }).setNegativeButton("Отмена",null).show();
     }
@@ -394,8 +394,8 @@ public final class MainActivity extends Activity {
     }
     private void modelLibraryStudy(String name,int mode){
         final File dir=datasetDirectory(),reports=new File(getFilesDir(),"walk-forward");final String[] report={null};
-        boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=mode==3?com.enaclee.enaverse.data.WalkForwardArchive.runVolatilityRange(reports,v):mode==2?com.enaclee.enaverse.data.WalkForwardArchive.runRegressions(reports,v):mode==1?com.enaclee.enaverse.data.WalkForwardArchive.runForecastV2(reports,v):com.enaclee.enaverse.data.WalkForwardArchive.runModels(reports,v);},
-            error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?(mode==3?"L07 · Волатильность / диапазон":mode==2?"L07 · Регрессии":mode==1?"L07 · Forecast v2":"L07 · Ridge"):"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+        boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=mode==4?com.enaclee.enaverse.data.WalkForwardArchive.runCalibration(reports,v):mode==3?com.enaclee.enaverse.data.WalkForwardArchive.runVolatilityRange(reports,v):mode==2?com.enaclee.enaverse.data.WalkForwardArchive.runRegressions(reports,v):mode==1?com.enaclee.enaverse.data.WalkForwardArchive.runForecastV2(reports,v):com.enaclee.enaverse.data.WalkForwardArchive.runModels(reports,v);},
+            error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?(mode==4?"L08 · Калибровка":mode==3?"L07 · Волатильность / диапазон":mode==2?"L07 · Регрессии":mode==1?"L07 · Forecast v2":"L07 · Ridge"):"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                 if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("L07 Ridge",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
@@ -607,7 +607,7 @@ public final class MainActivity extends Activity {
         if(!r.structure.events.isEmpty()){ScalpStructure.Event ev=r.structure.events.get(r.structure.events.size()-1);s.append("\n").append(ev.label).append(" · ").append(price(ev.price)).append(" · ").append(time(ev.at));}
         if(!r.available())return s.append("\nИстория: ").append(r.train).append(" окон").toString();
         s.append("\n").append(r.neighbors).append(" похожих траекторий · ").append(r.peer?"цена, объём, волатильность и связанный рынок":"цена, объём, волатильность");
-        s.append("\nЗакрытие +5м: ").append(price(r.median[4])).append("\nP10–P90: ").append(price(r.low[4])).append(" – ").append(price(r.high[4]));
+        s.append("\nЗакрытие +5м: ").append(price(r.median[4])).append("\nЭмпирические P10–P90 (не калиброваны): ").append(price(r.low[4])).append(" – ").append(price(r.high[4]));
         s.append("\nРост в аналогах: ").append(pc(r.up)).append(" · снижение: ").append(pc(r.down));
         s.append("\nMAE: ").append(f(r.mae)).append(" / без движения ").append(f(r.zeroMae)).append(" б.п. · n=").append(r.test);
         s.append("\nПокрытие интервала (история): ").append(pc(r.coverage)).append("\n").append(v.scalpJournaled?"Экспериментальная кривая, результат будет проверен.":"Веер — историческое исследование, не прогноз.").append("\n\nЖурнал CScalp +5м:\n").append(v.scalpScore);

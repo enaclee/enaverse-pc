@@ -25,7 +25,8 @@ public final class ResearchStudyRegistry{
         RIDGE("L07 · Ridge",bind(ModelLibraryStudy::protocol,ModelLibraryStudy::evaluate,ModelLibraryStudy::report)),
         REGIME("L07 · Forecast v2",bind(RegimeForecastStudy::protocol,RegimeForecastStudy::evaluate,RegimeForecastStudy::report)),
         REGRESSIONS("L07 · Регрессии / ablation",bind(RegressionFamilyStudy::protocol,RegressionFamilyStudy::evaluate,RegressionFamilyStudy::report)),
-        VOL_RANGE("L07 · Волатильность / диапазон",bind(VolatilityRangeStudy::protocol,VolatilityRangeStudy::evaluate,VolatilityRangeStudy::report));
+        VOL_RANGE("L07 · Волатильность / диапазон",bind(VolatilityRangeStudy::protocol,VolatilityRangeStudy::evaluate,VolatilityRangeStudy::report)),
+        CALIBRATION("L08 · Калибровка и неопределённость",bind(CalibrationStudy::protocol,CalibrationStudy::evaluate,CalibrationStudy::report));
         public final String title;public final Study<ResearchDataset> study;
         Single(String title,Study<ResearchDataset> study){this.title=title;this.study=study;}
     }

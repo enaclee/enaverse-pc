@@ -184,3 +184,5 @@ Owner retirement: historical assistant test entries above are archival, no longe
 Post-removal: StoreDeviceTest migrated to archiveRows without changing its assertions. FeedTelemetryTest and DerivativeStateTest assert native observations instead of removed chat serialization; status history tests now verify build matching and mismatch. CI pending.
 
 L14.1–2: DatasetArchiveTest.exportVerifiedRetainsExactIdentityAndRejectsDamage verifies actual binary roundtrip, checksum mismatch, wrong identity, traversal and source preservation. Standalone research-pc Gradle test exercises exact shared Java source reader/replay/evaluate, corrupted data and TEST replay refusal. CI builds independent worker; physical device parity still pending.
+
+L14 train-only: PC ResearchCliTest asserts actual matured TRAIN fit, exact membership boundary, TEST mutation invariance of training SHA/coefs, dataset SHA changes, insufficient samples produce null artifact, build identity format. No signed import or market evidence. CI pending.

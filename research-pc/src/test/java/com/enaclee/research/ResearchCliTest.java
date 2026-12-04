@@ -32,6 +32,15 @@ public class ResearchCliTest {
             JSONObject r=ResearchCli.run(new String[]{"replay",a.toString(),Long.toString(origin)});
             assertEquals(d.frame(origin).inputSha256,r.getJSONObject("frame").getString("input_sha256"));
             assertEquals("VALIDATION",r.getString("partition"));assertFalse(r.has("target"));
+            assertTrue(v.getString("worker_source_sha").matches("UNKNOWN|[0-9a-f]{40}"));
+            JSONObject train=ResearchCli.run(new String[]{"train",a.toString()}).getJSONObject("result");
+            JSONObject trainChanged=ResearchCli.run(new String[]{"train",b.toString()}).getJSONObject("result");
+            assertEquals("FIT",train.getString("state"));assertEquals("RESEARCH_ONLY_UNSIGNED_NOT_INSTALLABLE",train.getString("scope"));
+            JSONObject p=train.getJSONObject("artifact").getJSONObject("payload"),q=trainChanged.getJSONObject("artifact").getJSONObject("payload");
+            assertEquals(p.getString("training_sha"),q.getString("training_sha"));assertTrue(p.getJSONArray("beta").similar(q.getJSONArray("beta")));
+            assertNotEquals(p.getString("dataset_sha"),q.getString("dataset_sha"));
+            JSONArray origins=train.getJSONArray("training_origins");
+            for(int i=0;i<origins.length();i++)assertTrue(origins.getLong(i)+2*M<=d.trainEnd);
             JSONObject eval=ResearchCli.run(new String[]{"evaluate",a.toString()}).getJSONObject("result");
             JSONObject changed=ResearchCli.run(new String[]{"evaluate",b.toString()}).getJSONObject("result");
             assertTrue(eval.getInt("scored")>0);
@@ -42,5 +51,10 @@ public class ResearchCliTest {
             byte[] data=Files.readAllBytes(a);data[data.length-1]^=1;Files.write(a,data);
             try{ResearchCli.run(new String[]{"validate",a.toString()});fail();}catch(IOException expected){}
         }finally{Files.deleteIfExists(a);Files.deleteIfExists(b);}
+    }
+    @Test public void trainingRefusesInsufficientData()throws Exception{
+        ResearchDataset d=new ResearchDataset("linear:BTCUSDT",T,T+60*M,T+61*M,T+30*M,T+45*M,6,1,1,Collections.emptyList());
+        Path file=Files.createTempFile("empty-",".end");
+        try{write(file,d);JSONObject r=ResearchCli.run(new String[]{"train",file.toString()}).getJSONObject("result");assertEquals("INSUFFICIENT_TRAIN",r.getString("state"));assertTrue(r.isNull("artifact"));}finally{Files.deleteIfExists(file);}
     }
 }

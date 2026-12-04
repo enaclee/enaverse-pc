@@ -24,3 +24,20 @@ sourceSets {
     }
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = 17 }
+
+// Source SHA is captured at build time, not read from the runtime environment.
+def workerSha = providers.environmentVariable('ENA_SOURCE_SHA').orElse('UNKNOWN')
+def identityDir = layout.buildDirectory.dir('generated/workerIdentity')
+tasks.register('generateWorkerIdentity') {
+    inputs.property('sourceSha', workerSha)
+    outputs.dir(identityDir)
+    doLast {
+        def sha = workerSha.get()
+        if (!(sha == 'UNKNOWN' || sha ==~ /[0-9a-f]{40}/)) throw new GradleException('Invalid ENA_SOURCE_SHA')
+        def target = identityDir.get().file('ena-worker-source.txt').asFile
+        target.parentFile.mkdirs()
+        target.setText(sha + '\n', 'UTF-8')
+    }
+}
+sourceSets.main.resources.srcDir(identityDir)
+tasks.named('processResources') { dependsOn tasks.named('generateWorkerIdentity') }

@@ -1,0 +1,42 @@
+package com.enaclee.enaverse.core;
+import java.util.*;
+import org.json.*;
+import org.junit.Test;
+import static org.junit.Assert.*;
+import static com.enaclee.enaverse.core.Market.MIN;
+public class HypothesisEngineDeviceTest{
+    static final long T=1800000000000L;
+    static final String HASH="a".repeat(64),M="linear:BTCUSDT";
+    public static ResearchDataset fixture(long start,boolean nullOuter,boolean mutateTest,boolean late){
+        // Alternating independent signs and volumes: following return magnitude depends on previous signed volume.
+        // Price-only return is deliberately less informative. This is a synthetic fixture, not market evidence.
+        Random rng=new Random(4242);List<ResearchDataset.Row> rows=new ArrayList<>();double price=100,prev=0;
+        for(int i=0;i<7200;i++){
+            long t=start+i*MIN;double open=price;
+            double sign=rng.nextBoolean()?1:-1;double vol=rng.nextBoolean()?10:100;
+            double r=i==0?1:prev;
+            if(nullOuter&&i>=4320&&i<5760)r=(rng.nextDouble()-.5)*8;
+            price*=Math.exp(r/10000);
+            // Signed volume of current bar is known before next origin. Next return depends on it.
+            prev=Math.signum(r)*(vol==100?8:-8);
+            double c=price*(mutateTest&&i>=5760?3:1),o=open*(mutateTest&&i>=5760?3:1);
+            rows.add(new ResearchDataset.Row(new Market.Bar(t,o,Math.max(o,c),Math.min(o,c),c,vol),"WS_CONFIRMED",t+MIN,t+MIN+(late?31000:0),0));
+        }
+        return new ResearchDataset(M,start,start+7200*MIN,start+7202*MIN,start+4320*MIN,start+5760*MIN,31,1,1,30000,rows);
+    }
+    @Test public void plantedVolumeEffectAndNullHoldout()throws Exception{
+        JSONObject a=HypothesisEngine.evaluate(HypothesisEngine.Input.single(fixture(T,false,false,false),HASH));
+        JSONObject v=a.getJSONObject("results").getJSONObject("volume-v1");
+        assertTrue(v.getInt("scored")>=100);assertEquals("NEEDS_RETEST",v.getString("state"));assertTrue(v.getDouble("mae_augmented")<v.getDouble("mae_base"));
+        JSONObject b=HypothesisEngine.evaluate(HypothesisEngine.Input.single(fixture(T,true,false,false),HASH));
+        assertEquals("NOT_REPLICATED",b.getJSONObject("results").getJSONObject("volume-v1").getString("state"));
+        assertEquals(a.getInt("scheduled"),a.getJSONArray("slots").length());assertEquals(13,a.getJSONObject("results").length());
+    }
+    @Test public void missingSourcesAndTestMutation()throws Exception{
+        JSONObject a=HypothesisEngine.evaluate(HypothesisEngine.Input.single(fixture(T,false,false,false),HASH)),b=HypothesisEngine.evaluate(HypothesisEngine.Input.single(fixture(T,false,true,false),HASH));
+        assertEquals(a.toString(),b.toString());assertEquals("SOURCE_BLOCKED",a.getJSONObject("results").getJSONObject("peer-lag1-v1".replace("-lag","_lag")).getString("state"));
+        JSONObject late=HypothesisEngine.evaluate(HypothesisEngine.Input.single(fixture(T,false,false,true),HASH));
+        assertEquals(0,late.getJSONObject("results").getJSONObject("volume-v1").getInt("issued"));
+        try{CandidateGenerator.parseDraft("SELECT * FROM bars");fail();}catch(IllegalArgumentException expected){}
+    }
+}

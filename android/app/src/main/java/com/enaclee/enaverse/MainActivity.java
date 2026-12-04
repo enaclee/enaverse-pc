@@ -167,6 +167,7 @@ public final class MainActivity extends Activity {
         Button scalpCal=btn("L08 · CScalp / проверка интервалов");scalpCal.setOnClickListener(v->multiMarketDialog(2));datasets.addView(scalpCal);
         Button flowStudy=btn("L07 · Поток исполнений / ablation");flowStudy.setOnClickListener(v->flowAblationDialog());datasets.addView(flowStudy);
         Button modelCatalog=btn("L07 · Реестр моделей и ограничения");modelCatalog.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Реестр моделей").setMessage(com.enaclee.enaverse.core.ResearchStudyRegistry.report()).setPositiveButton("Закрыть",null).show());datasets.addView(modelCatalog);
+        Button hypotheses=btn("L09 · Поиск закономерностей");hypotheses.setOnClickListener(v->hypothesisDialog());datasets.addView(hypotheses);
         Button attempts=btn("Происхождение прогнозов · 7 суток");attempts.setOnClickListener(v->attemptReport());datasets.addView(attempts);
         Button integrity=btn("Целостность исследований / лимиты");integrity.setOnClickListener(v->researchIntegrity());datasets.addView(integrity);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
@@ -377,10 +378,29 @@ public final class MainActivity extends Activity {
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         }).setNegativeButton("Закрыть",null).show();
     }
+    private void hypothesisDialog(){
+        new AlertDialog.Builder(this).setTitle("L09 · Исследования · "+selected).setItems(new String[]{"Свечи и объёмы · 72ч","Связанный рынок · 72ч","Архив исполнений · 72ч","Исполнить ожидающую повторную проверку","Журнал заданий","Последний проверенный результат"},(d,i)->{
+            if(i>=3)runHypothesis(null,i,1);else new AlertDialog.Builder(this).setTitle("Горизонт исследования").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->runHypothesis(null,i,h+1)).show();
+        }).setNegativeButton("Отмена",null).show();
+    }
+    private void runHypothesis(String name,int mode,int h){
+        final Context app=getApplicationContext();final String market=selected;final File datasets=datasetDirectory(),multi=new File(getFilesDir(),"hypothesis-multi");final String[] report={null};
+        boolean ok=AnalysisService.maintain(service,()->{try(com.enaclee.enaverse.data.HypothesisJournal jobs=new com.enaclee.enaverse.data.HypothesisJournal(app)){
+            jobs.recoverInterrupted();
+            if(mode==4){report[0]=jobs.history(market);return;}
+            if(mode==5){report[0]=jobs.latest(market);return;}
+            if(name!=null){report[0]=com.enaclee.enaverse.data.HypothesisWorker.saved(app,jobs,DatasetArchive.open(datasets,name),mode==3);return;}
+            long now=System.currentTimeMillis(),end=now/MIN*MIN;String scope=mode==1?"MULTI":mode==2?"FLOW":"SINGLE";int horizon=h;
+            if(mode==3){com.enaclee.enaverse.data.HypothesisJournal.Pending p=jobs.pending(market);if(!com.enaclee.enaverse.data.HypothesisWorker.ready(p,end,now))throw new IllegalStateException("Нет готового повторного задания: проверь новое окно и cooldown");scope=p.scope;horizon=p.horizon;}
+            try(Store store=new Store(app)){report[0]=com.enaclee.enaverse.data.HypothesisWorker.fresh(app,store,jobs,market,scope,horizon,end,datasets,multi,mode==3);}
+        }},error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("L09 · Исследования").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+            if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Hypothesis research",report[0])));d.show();}});
+        if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+    }
     private void chooseDatasetStudy(String name){
         new AlertDialog.Builder(this).setTitle("Исследования датасета")
-            .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION","Walk-forward · независимая проверка","Однократный исторический TEST","Реестр использованных TEST","L07 · Ridge / библиотека моделей","L07 · Forecast v2 / режимы","L07 · Регрессии / ablation","L07 · Волатильность / диапазон","L08 · Калибровка и неопределённость","L08 · Forecast v2 / интервалы","L08 · Регрессии / интервалы"},(d,i)->{
-                if(i==0)studyRegimes(name);else if(i==1)validateDataset(name);else if(i==2)walkForward(name);else if(i==3)holdout(name,false);else if(i==4)holdout(name,true);else modelLibraryStudy(name,i-5);
+            .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION","Walk-forward · независимая проверка","Однократный исторический TEST","Реестр использованных TEST","L07 · Ridge / библиотека моделей","L07 · Forecast v2 / режимы","L07 · Регрессии / ablation","L07 · Волатильность / диапазон","L08 · Калибровка и неопределённость","L08 · Forecast v2 / интервалы","L08 · Регрессии / интервалы","L09 · Поиск закономерностей","L09 · Повторная проверка"},(d,i)->{
+                if(i==0)studyRegimes(name);else if(i==1)validateDataset(name);else if(i==2)walkForward(name);else if(i==3)holdout(name,false);else if(i==4)holdout(name,true);else if(i==12)runHypothesis(name,0,1);else if(i==13)runHypothesis(name,3,1);else modelLibraryStudy(name,i-5);
             }).setNegativeButton("Отмена",null).show();
     }
     private void holdout(String name,boolean history){

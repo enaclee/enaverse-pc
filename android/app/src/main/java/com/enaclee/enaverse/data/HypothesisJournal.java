@@ -76,18 +76,20 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
         }finally{db.endTransaction();}
     }
     /** Called only by stopped maintenance (one worker). Fresh verified archive supplied by caller. */
-    public synchronized String run(HypothesisEngine.Input in,boolean retest)throws Exception{
+    public synchronized String run(HypothesisEngine.Input in,boolean retest)throws Exception{return runAt(in,retest,System.currentTimeMillis());}
+    // Package-private clock injection for deterministic device tests; production uses wall clock.
+    synchronized String runAt(HypothesisEngine.Input in,boolean retest,long now)throws Exception{
         JSONObject protocol=HypothesisEngine.protocol(in).put("build",BuildConfig.SOURCE_SHA);
-        long now=System.currentTimeMillis();Job job=register(in,protocol,now,retest);
+        Job job=register(in,protocol,now,retest);
         try{
             JSONObject output=HypothesisEngine.evaluate(in);
             JSONObject expected=new JSONObject(protocol.toString());expected.remove("build");
             if(!expected.toString().equals(output.getJSONObject("protocol").toString())||output.getInt("scheduled")!=output.getJSONArray("slots").length())throw new IOException("Protocol or denominator mismatch");
             output.put("graph",ResearchGraph.hypothesisRegistry(job.id,job.parent,output,now)).put("job_id",job.id).put("parent_job",job.parent==null?JSONObject.NULL:job.parent).put("build",BuildConfig.SOURCE_SHA);
-            finish(job,in,output,System.currentTimeMillis(),null);
+            finish(job,in,output,Math.max(now,System.currentTimeMillis()),null);
             output=result(job.id);
             return HypothesisEngine.report(output)+"\n\nJob "+job.id+"\nГраф: "+output.getJSONObject("graph").getJSONArray("nodes").length()+" узлов; повторная проверка: "+output.getJSONObject("graph").getJSONArray("needs_retest");
-        }catch(Exception e){try{finish(job,in,null,System.currentTimeMillis(),e);}catch(Exception ignored){e.addSuppressed(ignored);}throw e;}
+        }catch(Exception e){try{finish(job,in,null,Math.max(now,System.currentTimeMillis()),e);}catch(Exception ignored){e.addSuppressed(ignored);}throw e;}
     }
     /** Explicit process-restart recovery: preserve abandoned jobs, never silently rerun. */
     public synchronized void recoverInterrupted(){

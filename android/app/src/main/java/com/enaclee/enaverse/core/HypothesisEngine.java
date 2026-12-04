@@ -2,12 +2,12 @@ package com.enaclee.enaverse.core;
 import java.util.*;
 import org.json.*;
 import static com.enaclee.enaverse.core.Market.MIN;
-import static com.enaclee.enaverse.core.CandidateGenerator.Template;
+import com.enaclee.enaverse.core.CandidateGenerator.Template;
 
 /** Deterministic bounded research worker. The outer window is not a sealed independent TEST.
  * Every registered template receives a result, including missing sources and negative evidence. */
 public final class HypothesisEngine{
-    public static final String VERSION="hypothesis-engine-v1";
+    public static final String VERSION="hypothesis-engine-v2";
     public static final int LOOKBACK=31,MAX_ORIGINS=768,MAX_TRAIN=2048,MIN_OUTER=100;
     private static final double LAMBDA=.1,REDUNDANT=.95;
     private HypothesisEngine(){}
@@ -138,6 +138,7 @@ public final class HypothesisEngine{
             double det=a*d-b*b;baseBeta=u/a;beta=(d*u-b*v)/det;betaZ=(a*v-b*u)/det;
             Corr residual=new Corr();for(Sample s:train)residual.add(s.x(t),s.label(t)-(my+baseBeta*(s.base(t)-mx)/sx));residualCorr=residual.r();
             String st=CandidateGenerator.select(t,n,active,blocks.size(),zz);
+            if(n==0&&t.source!=CandidateGenerator.Source.PRICE)st="SOURCE_BLOCKED";
             if("FIT".equals(st)&&Double.isFinite(corr)&&Math.abs(corr)>=REDUNDANT)st="REDUNDANT_WITH_BASE";
             if("FIT".equals(st)&&t.sign!=0&&betaZ*t.sign<=0)st="TRAIN_SIGN_NOT_SUPPORTED";
             state=st;hash=RidgeReturnModel.sha(members.toString());

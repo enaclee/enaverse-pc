@@ -211,3 +211,5 @@ L08 integrated candidate: fixed TRAIN/calibration/VALIDATION separation, held-ou
 L08 family interval audit: early-validation calibration, later validation evaluation for actual L07 regime/regression/scalp; paired raw/expanded interval metrics, per-family/horizon abstentions; preserves original base artifacts and analog evidence. Base model refit policy may change; no promotion. CI pending.
 
 L08 explanation follow-up: model-specific feature/contribution/analog records, actual gate parameters and classifier logits archived; existing report protocol versions bumped. CI122 compiler failure corrected; no live changes. Final CI pending.
+
+L09 candidate: CandidateGenerator finite 13 templates; HypothesisEngine actual causal matched feature experiments and train novelty, HypothesisJournal persistent bounded job/results/retest graph, HypothesisWorker actual verified snapshot caller, stopped-maintenance UI. Local reserved TEST guard; no arbitrary code or promotion. CI pending. L08 CI126 passed.

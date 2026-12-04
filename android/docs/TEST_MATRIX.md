@@ -146,3 +146,5 @@ Existing ScalpV2DeviceTest now checks artifact digest and exact sample count; Fo
 L08 required CalibrationDeviceTest interval rank/temperature, future-label rejection, empty metrics, actual DAG and contribution reconstruction, TEST isolation and late input refusal; ForecastDecisionGateTest numeric/time/model/market/context rejection. CI pending.
 
 Required FamilyIntervalAuditDeviceTest proves later-outcome mutation cannot change early expansion, later coverage changes, insufficient sample all-horizon refusal. CI pending.
+
+Required HypothesisEngineDeviceTest planted volume effect / null outer, TEST mutation and missing sources; HypothesisJournalDeviceTest durable dedup, reopen, cooldown and actual new-window retest. CI pending.

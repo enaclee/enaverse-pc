@@ -129,10 +129,10 @@ public final class ResearchBackup {
                 v.put("h",horizonValue);v.put("target_close",target);v.put("received_at",receipt);v.put("available_at",ready);v.put("recorded_at",recorded);break;
             }
             case 10:{
-                String family=string(a,3),model=string(a,4),build=string(a,5),input=string(a,8),membership=string(a,9),output=string(a,10);
-                long calculated=integer(a,6),created=integer(a,7),sources=integer(a,11),rows=integer(a,12),train=integer(a,13),test=integer(a,14);
-                if(!("FORECAST".equals(family)&&"forecast-legacy".equals(model)||"CSCALP".equals(family)&&model.matches("cscalp-knn-v1-(own|peer)"))||!build.matches("[0-9a-f]{40}")||!input.matches("[0-9a-f]{64}")||!membership.matches("[0-9a-f]{64}")||!output.matches("[0-9a-f]{64}")||calculated<=0||calculated>created||created<stamp||created>stamp+30000||created>System.currentTimeMillis()||sources<0||sources>32||rows<0||rows>32L*20160||train<0||train>20160||test<0||test>20160)throw new IOException("Invalid prediction provenance");
-                v.put("family",family);v.put("model",model);v.put("build",build);v.put("calculation",calculated);v.put("created",created);v.put("input_sha",input);v.put("training_sha",membership);v.put("output_sha",output);v.put("source_count",sources);v.put("row_count",rows);v.put("train",train);v.put("test",test);break;
+                String family=string(a,3),proofModel=string(a,4),build=string(a,5),input=string(a,8),membership=string(a,9),output=string(a,10);
+                long calculated=integer(a,6),proofCreated=integer(a,7),sources=integer(a,11),rows=integer(a,12),train=integer(a,13),test=integer(a,14);
+                if(!("FORECAST".equals(family)&&"forecast-legacy".equals(proofModel)||"CSCALP".equals(family)&&proofModel.matches("cscalp-knn-v1-(own|peer)"))||!build.matches("[0-9a-f]{40}")||!input.matches("[0-9a-f]{64}")||!membership.matches("[0-9a-f]{64}")||!output.matches("[0-9a-f]{64}")||calculated<=0||calculated>proofCreated||proofCreated<stamp||proofCreated>stamp+30000||proofCreated>System.currentTimeMillis()||sources<0||sources>32||rows<0||rows>32L*20160||train<0||train>20160||test<0||test>20160)throw new IOException("Invalid prediction provenance");
+                v.put("family",family);v.put("model",proofModel);v.put("build",build);v.put("calculation",calculated);v.put("created",proofCreated);v.put("input_sha",input);v.put("training_sha",membership);v.put("output_sha",output);v.put("source_count",sources);v.put("row_count",rows);v.put("train",train);v.put("test",test);break;
             }
             default:throw new JSONException("Invalid table");
         }return v;

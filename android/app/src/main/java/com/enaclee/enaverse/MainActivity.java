@@ -240,10 +240,26 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Датасеты").setItems(names,(d,i)->{
             final String[] report={null};boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,names[i]);report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;},error->{if(!isDestroyed()){
                 AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(error==null?"Датасет проверен":"Ошибка датасета").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null);
-                if(error==null)dialog.setNeutralButton("Replay",(x,w)->chooseDatasetFrame(names[i])).setNegativeButton("Режимы · исследование",(x,w)->studyRegimes(names[i]));dialog.show();
+                if(error==null)dialog.setNeutralButton("Replay",(x,w)->chooseDatasetFrame(names[i])).setNegativeButton("Исследования",(x,w)->chooseDatasetStudy(names[i]));dialog.show();
             }});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         }).setNegativeButton("Закрыть",null).show();
+    }
+    private void chooseDatasetStudy(String name){
+        new AlertDialog.Builder(this).setTitle("Исследования датасета")
+            .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION"},(d,i)->{
+                if(i==0)studyRegimes(name);else validateDataset(name);
+            }).setNegativeButton("Отмена",null).show();
+    }
+    private void validateDataset(String name){
+        final File dir=datasetDirectory();final String[] report={null};
+        boolean ok=AnalysisService.maintain(service,()->{
+            DatasetArchive.Verified v=DatasetArchive.open(dir,name);
+            report[0]=IndependentValidation.report(v.dataset,v.sha256);
+        },error->{if(!isDestroyed())new AlertDialog.Builder(this)
+            .setTitle(error==null?"Независимый валидатор":"Валидация недоступна")
+            .setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+        if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void studyRegimes(String name){
         final File dir=datasetDirectory();final String[] report={null};

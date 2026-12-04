@@ -86,3 +86,5 @@ L04: FeatureStoreTest manual returns, volatility, slope, volume, cache, late con
 L04 final fixtures: exact same-base quote basis and dated premium, reject mismatched base; 16-frame cache capacity and zero range/volume; isolated Engine actual live-feature caller with synthetic L1 and empty history, no network; replay micro feature suffix invariance. Final CI pending.
 
 L05 RegimeDetectorTest: known trends/range/shock, different M1/H1, gap/wide spread/short history, two distinct closes, skipped minute reset, future conflict invariance, fixed experimental filters, zero variance and known synthetic reversal delay. RegimeDeviceTest mandatory actual SQLite immutable journal and known/confirmed timestamps, replay write rejection and market scope. Assistant tool allowlist/stopped engine check. CI pending. No real OOS quality evidence.
+
+L06.1 candidate: IndependentValidationTest covers analytic rising/flat fixtures, missing/conflicted inputs, forbidden TEST/EXCLUDED, invariance to changed TEST rows, bounded schedule and deterministic hourly resampling. Full CI pending; no real-data benchmark run or blind OOS.

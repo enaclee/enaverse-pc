@@ -6,9 +6,9 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 | L01 | Feed reliability | IN_PROGRESS — L01.1–4 offline verified (run 63); physical live trace pending |
 | L02 | Data lineage / storage | DEVICE_VERIFIED — run 69; cross-install memory restore limitation remains |
 | L03 | Capture / replay | DEVICE_VERIFIED — run 75; real live/physical parity pending |
-| L04 | Shared features | IN_PROGRESS — strict M1, microstructure, cross-market and shared replay candidate; final CI/physical evidence pending |
-| L05 | Regime detection | IN_PROGRESS — multiscale observed baseline, causal challengers, immutable journal and bounded dataset study; CI/live validation pending |
-| L06 | Independent validation | NOT_STARTED |
+| L04 | Shared features | DEVICE_VERIFIED — run 78; physical/live parity pending |
+| L05 | Regime detection | DEVICE_VERIFIED — run 78; real-data predictive evidence pending |
+| L06 | Independent validation | IN_PROGRESS — L06.1 paired development benchmark candidate; sealed OOS pending |
 | L07 | Model library | NOT_STARTED |
 | L08 | Calibration | NOT_STARTED |
 | L09 | Hypotheses | NOT_STARTED |

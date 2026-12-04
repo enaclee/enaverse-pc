@@ -15,7 +15,7 @@ public final class StageMonitor {
     }
     private static class Stat {
         long calls,failed,cancelled,empty,nanos,max,last,consecutive;
-        String error="";final Map<Long,Long> active=new HashMap<>();
+        String error="";final Map<Long,Long> active=new HashMap<>();final LatencyWindow latency=new LatencyWindow(256);
     }
     private final Map<String,Stat> stats=new LinkedHashMap<>();
     private long sequence;
@@ -29,7 +29,7 @@ public final class StageMonitor {
         try{T value=task.get();empty=value==null;completed=true;return value;}
         catch(CancellationException e){cancelled=true;return null;}
         catch(RuntimeException e){error=e.getClass().getSimpleName()+": "+e.getMessage();return null;}
-        finally{synchronized(this){long elapsed=Math.max(0,System.nanoTime()-start);stat.active.remove(ticket);stat.calls++;stat.nanos+=elapsed;stat.last=elapsed;stat.max=Math.max(stat.max,elapsed);if(cancelled)stat.cancelled++;else if(error!=null||!completed){stat.failed++;stat.consecutive++;stat.error=error==null?"fatal task exit":error;}else{stat.consecutive=0;if(empty)stat.empty++;}}}
+        finally{synchronized(this){long elapsed=Math.max(0,System.nanoTime()-start);stat.active.remove(ticket);stat.calls++;stat.latency.add(elapsed);stat.nanos+=elapsed;stat.last=elapsed;stat.max=Math.max(stat.max,elapsed);if(cancelled)stat.cancelled++;else if(error!=null||!completed){stat.failed++;stat.consecutive++;stat.error=error==null?"fatal task exit":error;}else{stat.consecutive=0;if(empty)stat.empty++;}}}
     }
     public static final class Health {
         public final long calls,failed,cancelled,empty,consecutive,activeMs,lastMs,maxMs;
@@ -46,5 +46,5 @@ public final class StageMonitor {
         for(Map.Entry<String,Stat> e:stats.entrySet()){boolean known=false;for(Task t:Task.values())if(t.key.equals(e.getKey())){known=true;break;}if(!known)append(b,e.getKey(),e.getValue(),now);}
         return b.toString();
     }
-    private static void append(StringBuilder b,String key,Stat s,long now){Health h=new Health(s,now);b.append("\n  ").append(key).append(" · ").append(s.calls).append(" задач / ").append(s.failed).append(" ошибок · empty=").append(s.empty).append(" · cancel=").append(s.cancelled).append(" · avg ").append(String.format(Locale.US,"%.2f",s.calls==0?0:s.nanos/1e6/s.calls)).append(" ms · max ").append(h.maxMs).append(" ms");if(h.running>0)b.append(" · running ").append(h.activeMs).append(" ms");if(h.activeMs>30000)b.append(" · WATCHDOG");if(h.consecutive>=3)b.append(" · повторный отказ x").append(h.consecutive);if(!s.error.isEmpty())b.append(" · last error ").append(s.error);}
+    private static void append(StringBuilder b,String key,Stat s,long now){Health h=new Health(s,now);b.append("\n  ").append(key).append(" · ").append(s.calls).append(" задач / ").append(s.failed).append(" ошибок · empty=").append(s.empty).append(" · cancel=").append(s.cancelled).append(" · avg ").append(String.format(Locale.US,"%.2f",s.calls==0?0:s.nanos/1e6/s.calls)).append(" ms · max ").append(h.maxMs).append(" ms");b.append(" · ").append(s.latency.snapshot().report());if(h.running>0)b.append(" · running ").append(h.activeMs).append(" ms");if(h.activeMs>30000)b.append(" · WATCHDOG");if(h.consecutive>=3)b.append(" · повторный отказ x").append(h.consecutive);if(!s.error.isEmpty())b.append(" · last error ").append(s.error);}
 }

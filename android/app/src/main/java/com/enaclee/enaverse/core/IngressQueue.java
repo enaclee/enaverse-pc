@@ -1,0 +1,40 @@
+package com.enaclee.enaverse.core;
+import java.util.*;
+/** Two known channels, bounded FIFO; overflow poisons the generation until recovery.
+ * No disk, Engine monitor, network, or blocking capacity wait in offer. */
+public final class IngressQueue implements AutoCloseable{
+    public static final class Frame{
+        public final String channel,raw;public final int generation;public final long utc,elapsed;public final boolean gap;
+        Frame(String c,int g,String r,long u,long e,boolean gap){channel=c;generation=g;raw=r;utc=u;elapsed=e;this.gap=gap;}
+    }
+    private final int limit,charsLimit,frameLimit;
+    private final ArrayDeque<Frame> queue=new ArrayDeque<>();
+    private final LinkedHashMap<String,Frame> gaps=new LinkedHashMap<>();
+    private final Map<String,Integer> poisoned=new HashMap<>();
+    private int chars,peak;private long offered,accepted,lost,processed,stale,failed,gapCount,closedDrops;private boolean closed;
+    public IngressQueue(int limit,int charsLimit,int frameLimit){if(limit<1||limit>4096||frameLimit<1||charsLimit<frameLimit)throw new IllegalArgumentException("Ingress bounds");this.limit=limit;this.charsLimit=charsLimit;this.frameLimit=frameLimit;}
+    private static void channel(String c){if(!"spot".equals(c)&&!"linear".equals(c))throw new IllegalArgumentException("Unknown channel");}
+    public synchronized boolean offer(String c,int g,String raw,long utc,long elapsed){
+        channel(c);offered++;
+        if(closed){closedDrops++;return false;}
+        if(poisoned.getOrDefault(c,-1)>=g){lost++;return false;}
+        if(raw==null||raw.length()>frameLimit||queue.size()>=limit||raw.length()>charsLimit-chars){
+            lost++;gapCount++;poisoned.put(c,g);
+            for(Iterator<Frame> it=queue.iterator();it.hasNext();){Frame f=it.next();if(c.equals(f.channel)){chars-=f.raw.length();it.remove();lost++;}}
+            gaps.put(c,new Frame(c,g,"",utc,elapsed,true));notifyAll();return false;
+        }
+        queue.addLast(new Frame(c,g,raw,utc,elapsed,false));chars+=raw.length();accepted++;peak=Math.max(peak,queue.size());notifyAll();return true;
+    }
+    public synchronized Frame take()throws InterruptedException{
+        while(!closed&&gaps.isEmpty()&&queue.isEmpty())wait();
+        if(closed)return null;
+        if(!gaps.isEmpty()){Iterator<Frame> i=gaps.values().iterator();Frame f=i.next();i.remove();return f;}
+        Frame f=queue.removeFirst();chars-=f.raw.length();return f;
+    }
+    public synchronized boolean poisoned(Frame f){return poisoned.getOrDefault(f.channel,-1)>=f.generation;}
+    public synchronized void done(boolean applied,boolean error){if(error)failed++;else if(applied)processed++;else stale++;}
+    public synchronized long lost(){return lost;}
+    public synchronized int depth(){return queue.size();}
+    public synchronized String report(){return "Ingress · offered="+offered+" · accepted="+accepted+" · processed="+processed+" · stale="+stale+" · failed="+failed+" · loss="+lost+" · shutdown="+closedDrops+" · gaps="+gapCount+" · queue="+queue.size()+"/"+limit+" · peak="+peak+" · chars="+chars+"/"+charsLimit;}
+    @Override public synchronized void close(){if(closed)return;closed=true;closedDrops+=queue.size();queue.clear();gaps.clear();chars=0;notifyAll();}
+}

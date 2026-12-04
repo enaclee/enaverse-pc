@@ -20,8 +20,12 @@ public final class BybitFeed implements AutoCloseable {
     public String archiveReport(){return archiveStatus;}private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(),rest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Channel> channels=new HashMap<>();private volatile boolean closed=false;
+    private final IngressQueue ingress=new IngressQueue(512,4*1024*1024,256*1024);
+    private final LatencyWindow queueLatency=new LatencyWindow(1024),applyLatency=new LatencyWindow(1024);
+    private Thread ingressWorker;
+    public String performanceReport(){return ingress.report()+"\nQueue "+queueLatency.snapshot().report()+"\nApply "+applyLatency.snapshot().report();}
     private final class Channel{
-        final String category;volatile WebSocket ws;volatile long last=0;int generation=0,attempt=0;boolean pending=false,opened=false;long openedAt=0;final FeedRepairPolicy repair=new FeedRepairPolicy();final SubscriptionTracker subscriptions=new SubscriptionTracker();final Set<String> initialRequests=new HashSet<>();
+        final String category;volatile WebSocket ws;volatile long last=0;volatile int generation=0;int attempt=0;boolean pending=false,opened=false;long openedAt=0;final FeedRepairPolicy repair=new FeedRepairPolicy();final SubscriptionTracker subscriptions=new SubscriptionTracker();final Set<String> initialRequests=new HashSet<>();
         Channel(String c){category=c;}
         synchronized boolean current(int g){return !closed&&g==generation;}
         synchronized void connect(){
@@ -32,16 +36,26 @@ public final class BybitFeed implements AutoCloseable {
                         for(Market m:core.markets())if(m.category.equals(category))subscribe(s,m);
                     }
                 }
-                @Override public void onMessage(WebSocket s,String raw){long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();synchronized(Channel.this){if(!current(g))return;last=elapsed;try{JSONObject event=new JSONObject(raw);long frame=recorder!=null&&recorder.matches(category,event.optString("topic"))?recorder.offer(utc,elapsed,g,"FRAME",raw):0;
-                    if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,utc,elapsed);
-                    else{
-                        FeedTelemetry.Batch outcome=message(category,event,utc,elapsed);
-                        if(frame>0&&outcome!=null)recorder.offer(System.currentTimeMillis(),SystemClock.elapsedRealtime(),g,"APPLY_RESULT",frame+" "+outcome.applied+" "+outcome.ignored+" "+outcome.rejected+" "+(outcome.malformed?1:0)+" "+(outcome.processingFailure?1:0));
-                    }}catch(Exception e){captureControl("PARSE_OR_PROCESS_ERROR");core.wsNotice(category,"Ошибка сообщения: "+e.getClass().getSimpleName());}}}
+                @Override public void onMessage(WebSocket s,String raw){
+                    long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+                    if(closed||g!=generation)return;last=elapsed;ingress.offer(category,g,raw,utc,elapsed);
+                }
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
                 @Override public void onClosing(WebSocket s,int code,String reason){s.close(code,reason);}
             });
+        }
+        synchronized boolean apply(IngressQueue.Frame f)throws Exception{
+            if(!current(f.generation))return false;
+            if(f.gap){captureControl("INGRESS_GAP");retry(f.generation,"WS ingress overflow · session invalidated");return true;}
+            if(ingress.poisoned(f))return false;
+            JSONObject event=new JSONObject(f.raw);long frame=recorder!=null&&recorder.matches(category,event.optString("topic"))?recorder.offer(f.utc,f.elapsed,f.generation,"FRAME",f.raw):0;
+            if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,f.utc,f.elapsed);
+            else{
+                FeedTelemetry.Batch outcome=message(category,event,f.utc,f.elapsed);
+                if(frame>0&&outcome!=null)recorder.offer(System.currentTimeMillis(),SystemClock.elapsedRealtime(),f.generation,"APPLY_RESULT",frame+" "+outcome.applied+" "+outcome.ignored+" "+outcome.rejected+" "+(outcome.malformed?1:0)+" "+(outcome.processingFailure?1:0));
+            }
+            return true;
         }
         void captureControl(String kind){if(recorder!=null&&recorder.category(category))recorder.offer(System.currentTimeMillis(),SystemClock.elapsedRealtime(),generation,kind,"");}
         List<Topic> mainTopics(){List<Topic> a=new ArrayList<>(Arrays.asList(Topic.L1,Topic.L50,Topic.TRADES,Topic.M1));if(category.equals("linear"))a.add(Topic.TICKER);return a;}
@@ -107,7 +121,10 @@ public final class BybitFeed implements AutoCloseable {
         if(archiveMarket!=null)archiveStatus="Расширенная история: "+archiveMarket+" · ожидает REST";
         channels.put("spot",new Channel("spot"));channels.put("linear",new Channel("linear"));
     }
-    public void start(){for(Channel c:channels.values())c.connect();timer.scheduleWithFixedDelay(()->{for(Channel c:channels.values())c.pulse();},20,20,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(this::backfill,0,15,TimeUnit.MINUTES);}
+    private void drainIngress(){
+        try{for(IngressQueue.Frame f;(f=ingress.take())!=null;){Channel c=channels.get(f.channel);long began=System.nanoTime();queueLatency.add(Math.max(0,SystemClock.elapsedRealtime()-f.elapsed)*1000000);try{boolean applied=c.apply(f);if(!f.gap)ingress.done(applied,false);}catch(Exception e){if(!f.gap)ingress.done(false,true);c.retry(f.generation,"WS ingress processing failure: "+e.getClass().getSimpleName());}finally{applyLatency.add(System.nanoTime()-began);}}}catch(InterruptedException e){Thread.currentThread().interrupt();}
+    }
+    public synchronized void start(){if(closed||ingressWorker!=null)throw new IllegalStateException("Feed lifecycle");ingressWorker=new Thread(this::drainIngress,"ena-ingress");ingressWorker.setDaemon(true);ingressWorker.start();for(Channel c:channels.values())c.connect();timer.scheduleWithFixedDelay(()->{for(Channel c:channels.values())c.pulse();},20,20,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(this::backfill,0,15,TimeUnit.MINUTES);}
     private static double d(JSONObject o,String key)throws JSONException{return Double.parseDouble(o.getString(key));}
     private static Double optional(JSONObject o,String key){if(!o.has(key))return null;try{double x=d(o,key);return Double.isFinite(x)?x:Double.NaN;}catch(Exception e){return Double.NaN;}}
     private static double[][] levels(JSONArray a)throws JSONException{double[][] out=new double[a.length()][2];for(int i=0;i<a.length();i++){JSONArray r=a.getJSONArray(i);out[i][0]=Double.parseDouble(r.getString(0));out[i][1]=Double.parseDouble(r.getString(1));}return out;}
@@ -233,5 +250,5 @@ public final class BybitFeed implements AutoCloseable {
     private boolean savePlan(String key,HistoryPlan p)throws JSONException{
         return checkpoints.edit().putString(key,new JSONObject().put("floor",p.floor).put("end",p.end).put("cursor",p.cursor).toString()).commit();
     }
-    @Override public void close(){closed=true;for(Channel c:channels.values())c.stop();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();}
+    @Override public void close(){closed=true;ingress.close();Thread w=ingressWorker;if(w!=null)w.interrupt();for(Channel c:channels.values())c.stop();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();}
 }

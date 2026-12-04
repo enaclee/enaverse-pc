@@ -24,7 +24,7 @@ public final class AnalysisService extends Service {
     public static final String CAPTURE_MARKET="capture_market",ARCHIVE_MARKET="archive_market";
     public String archiveReport(){BybitFeed f=feed;return f==null?"Расширенная история не активна; курсор сохраняется локально":f.archiveReport();}
     private volatile EventRecorder capture;private volatile String captureStatus="Запись событий не запрошена";
-    public String captureReport(){EventRecorder r=capture;return r==null?captureStatus:r.report();}
+    public String captureReport(){EventRecorder r=capture;BybitFeed net=feed;return (r==null?captureStatus:r.report())+(net==null?"":"\n"+net.performanceReport());}
     private volatile Engine engine;private volatile BybitFeed feed;
     private volatile boolean active=false, destroyed=false;
     private volatile String status="Остановлено";

@@ -231,3 +231,5 @@ L10 precommit hardening: OOS range reserved with candidate, no overlapping L10 e
 L10 final verification: exact training-example re-fit/digest at lifecycle transitions, actual isolated transaction CAS/rollback tests and synthetic research-policy checks. No independent market validation or production promotion. Final CI pending.
 
 L10 legacy ResearchExperience versioned, fixed 7-day windows and matured lineage, old 30-point heuristic removed; shadow priority and OOD input telemetry verification. CI pending.
+
+L11 candidate: bounded ingress queue and explicit generation recovery, recent latency quantiles for ingestion, M1 writes and stages, device/disk/heap telemetry. L10 CI137 two fixes pending separate CI. Physical ARM baseline not measured; no claimed speedup.

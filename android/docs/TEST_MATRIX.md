@@ -162,3 +162,5 @@ L10 required LifecycleStudyDeviceTest causal maturity/TEST isolation, frozen lat
 Final L10 required fixtures: exact numeric training replay and tampered-label refusal, unknown input telemetry vs observed missingness, nominal block gain-change diagnostic, research comparator gate, actual isolated SQLite CAS/revert/reopen. CI pending.
 
 ExperienceTest retains nonoverlap and now checks unknown lineage, insufficient short sample and controlled versioned 14-day deterioration. CI pending.
+
+L11 IngressQueueTest verifies overflow quarantine, unaffected channel order, next-generation recovery, oversize, shutdown and exact bounded percentile behavior. CI pending.

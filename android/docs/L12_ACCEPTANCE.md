@@ -9,3 +9,5 @@
 Additional instruments: atomic two-market quote observation under Engine monitor with 1.5s publication alignment guard, same-asset USDT relative quote difference only; explicit user notes saved with timestamped quote/last-close snapshot (max 64, local separate preferences, not training or market backup), standalone JSON export. No automatic deletion. CI pending.
 
 CScalp offline screen and explicit observation-note persistence fixture added; synchronized quote comparison tested with matched and missing quotes. Screenshot files read from actual debug APK sandbox using run-as, four required PNGs. Fullscreen exit aligns restored workspace with current CScalp state. CI pending.
+
+CI #146 passed for the preceding workspace implementation. History filter follow-up: scrollable form, exact SHA field shown only when needed, invalid SHA leaves the form open with inline error, archive market captured when the dialog opens, busy query does not silently dismiss the form. New CI pending; manual large-font and keyboard verification still required.

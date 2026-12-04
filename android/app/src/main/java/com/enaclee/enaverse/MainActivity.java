@@ -272,17 +272,28 @@ public final class MainActivity extends Activity {
     private void historyQuality(){final String id=archiveSelection();final Context app=getApplicationContext();boolean ok=AnalysisService.maintain(service,()->{long end=System.currentTimeMillis()/MIN*MIN;try(Store store=new Store(app)){String r=store.historyCoverage(id,end-7*1440*MIN,end);ui.post(()->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle("Качество M1 · "+id).setMessage(r).setPositiveButton("Закрыть",null).show();});}},error->{if(error!=null&&!isDestroyed())Toast.makeText(this,error,Toast.LENGTH_LONG).show();});if(!ok)Toast.makeText(this,"Останови анализ для проверки архива.",Toast.LENGTH_LONG).show();}
     private ArrayAdapter<String> historyAdapter(String[] labels){return new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels){@Override public View getView(int p,View old,android.view.ViewGroup parent){TextView v=text(getItem(p),15,false);v.setPadding(dp(6),dp(10),dp(6),dp(10));return v;}@Override public View getDropDownView(int p,View old,android.view.ViewGroup parent){TextView v=text(getItem(p),15,false);v.setBackgroundColor(surface());v.setPadding(dp(12),dp(12),dp(12),dp(12));return v;}};}
     private void historyDialog(){
+        final String requestedMarket=archiveSelection();
         LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(10));form.setBackgroundColor(bg());
+        ScrollView filters=new ScrollView(this);filters.setFillViewport(true);filters.addView(form);
         form.addView(text("Модель",14,false));Spinner family=new Spinner(this);family.setAdapter(historyAdapter(new String[]{"Forecast","CScalp Own","CScalp Peer"}));form.addView(family);
         form.addView(text("Горизонт прогноза",14,false));Spinner horizon=new Spinner(this);horizon.setAdapter(historyAdapter(new String[]{"+1м","+2м","+3м","+4м","+5м"}));horizon.setSelection(modelHorizon-1);form.addView(horizon);
         form.addView(text("Период",14,false));Spinner period=new Spinner(this);period.setAdapter(historyAdapter(new String[]{"1 сутки","3 суток","7 суток"}));period.setSelection(2);form.addView(period);
         form.addView(text("Версия сборки",14,false));Spinner builds=new Spinner(this);builds.setAdapter(historyAdapter(new String[]{"Все версии","Текущая сборка","Неизвестная версия","Точная SHA"}));form.addView(builds);
         EditText sha=new EditText(this);sha.setSingleLine(true);sha.setTextColor(fg());sha.setHintTextColor(muted());sha.setHint("40 символов SHA");sha.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});form.addView(sha);
-        new AlertDialog.Builder(this).setTitle("История · "+archiveSelection()).setView(form).setNegativeButton("Отмена",null).setPositiveButton("Открыть",(d,w)->{
+        sha.setVisibility(View.GONE);
+        builds.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long itemId){sha.setVisibility(position==3?View.VISIBLE:View.GONE);sha.setError(null);}
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent){sha.setVisibility(View.GONE);}
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("История · "+requestedMarket).setView(filters).setNegativeButton("Отмена",null).setPositiveButton("Открыть",null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String build=builds.getSelectedItemPosition()==0?"":builds.getSelectedItemPosition()==1?BuildConfig.SOURCE_SHA:builds.getSelectedItemPosition()==2?"UNKNOWN":sha.getText().toString().trim().toLowerCase(Locale.ROOT);
-            if(builds.getSelectedItemPosition()==3&&!build.matches("[0-9a-f]{40}")){Toast.makeText(this,"Нужна полная SHA сборки",Toast.LENGTH_LONG).show();return;}
-            loadHistory(archiveSelection(),new String[]{"forecast-legacy","cscalp-knn-v1-own","cscalp-knn-v1-peer"}[family.getSelectedItemPosition()],horizon.getSelectedItemPosition()+1,new int[]{1,3,7}[period.getSelectedItemPosition()],build,0,System.currentTimeMillis());
-        }).show();
+            if(builds.getSelectedItemPosition()==3&&!build.matches("[0-9a-f]{40}")){sha.setError("Нужна полная SHA сборки");sha.requestFocus();return;}
+            if(historyBusy){Toast.makeText(this,"Предыдущий запрос ещё выполняется",Toast.LENGTH_SHORT).show();return;}
+            loadHistory(requestedMarket,new String[]{"forecast-legacy","cscalp-knn-v1-own","cscalp-knn-v1-peer"}[family.getSelectedItemPosition()],horizon.getSelectedItemPosition()+1,new int[]{1,3,7}[period.getSelectedItemPosition()],build,0,System.currentTimeMillis());
+            dialog.dismiss();
+        });
     }
     private void loadHistory(String id,String model,int h,int days,String build,long before,long asOf){
         if(historyBusy||isDestroyed())return;historyBusy=true;Engine e=engine();Context app=getApplicationContext();

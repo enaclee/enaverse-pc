@@ -172,3 +172,5 @@ ResearchTaskGraphTest verifies actual ordered invocation, optional resource defe
 Required WorkspaceDeviceTest actual MainActivity navigation, preserved chart instance, offline state labels, actual filtered SQLite journal and unknown/conflict fixture. UiAutomation screenshots market-offline/research/history required in device-test artifact. CI pending.
 
 WorkspaceDeviceTest scalpWorkspaceOfflineAndLocalNotes: actual offline CScalp workspace screenshot, real quote comparison/refusal, persisted isolated user note and invalid note refusal. Four actual APK screenshots required. CI pending.
+
+ResearchTaskGraphTest adds deterministic mid-cycle hard pause, invalid/throwing budget refusal, recovery and InterruptedException flag restoration. History form usability follow-up needs emulator/manual verification; CI pending.

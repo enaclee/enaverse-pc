@@ -243,3 +243,6 @@ L11: actual fixed research task graph, gap-signal race hardening, conflict revis
 L11 CI141 passed; physical profiling and full single writer split deferred by user priority. L12 workspaces, real market facts, independent CScalp summary horizon, audited publication history page/export and verified searchable research index. Actual UI fixture and screenshot archive pending CI.
 
 L12 auxiliary instruments: actual atomic synchronized quote comparison and local timestamped user observation notes with separate export. CI pending.
+
+## Continuation checkpoint — 2026-12-04
+Authoritative requirements: android/docs/MASTER_PLAN.md, L00–L15. L11 #143 passed on 0473616; L12 candidate #146 passed on 2adebce. Current work on android-l12-workspaces-candidate: mid-cycle resource/cancellation guard plus history filter usability; new CI pending. No changes to market schema, model promotion, auto-trading, signing, or stable branch. Physical ARM measurements deferred to final device testing; L11 full stress/single-writer and L12 remaining workflow/abstention/large-font checks are open. Next resume: verify latest candidate CI, continue L12 gaps, then L13 multi-chat/scoped assistant; do not mark independent market accuracy verified without evidence.

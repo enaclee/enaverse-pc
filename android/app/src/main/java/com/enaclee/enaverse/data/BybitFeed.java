@@ -38,7 +38,7 @@ public final class BybitFeed implements AutoCloseable {
                 }
                 @Override public void onMessage(WebSocket s,String raw){
                     long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
-                    if(closed||g!=generation)return;last=elapsed;if(!ingress.offer(category,g,raw,utc,elapsed)&&g==generation&&!closed)core.markIngressGap(category);
+                    if(closed||g!=generation)return;last=elapsed;ingress.offer(category,g,raw,utc,elapsed,()->core.markIngressGap(category));
                 }
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}

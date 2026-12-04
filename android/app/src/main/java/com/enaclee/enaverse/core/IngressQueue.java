@@ -20,7 +20,8 @@ public final class IngressQueue implements AutoCloseable{
         for(Iterator<Frame> it=queue.iterator();it.hasNext();){Frame f=it.next();if(c.equals(f.channel)&&f.generation<g){chars-=f.raw.length();it.remove();stale++;}}
         Frame gap=gaps.get(c);if(gap!=null&&gap.generation<g)gaps.remove(c);
     }
-    public synchronized boolean offer(String c,int g,String raw,long utc,long elapsed){
+    public synchronized boolean offer(String c,int g,String raw,long utc,long elapsed){return offer(c,g,raw,utc,elapsed,()->{});}
+    public synchronized boolean offer(String c,int g,String raw,long utc,long elapsed,Runnable onGap){
         channel(c);offered++;
         if(closed){closedDrops++;return false;}
         if(g<generations.getOrDefault(c,-1)){stale++;return false;}
@@ -28,7 +29,7 @@ public final class IngressQueue implements AutoCloseable{
         if(raw==null||raw.length()>frameLimit||queue.size()>=limit||raw.length()>charsLimit-chars){
             lost++;gapCount++;poisoned.put(c,g);
             for(Iterator<Frame> it=queue.iterator();it.hasNext();){Frame f=it.next();if(c.equals(f.channel)){chars-=f.raw.length();it.remove();lost++;}}
-            gaps.put(c,new Frame(c,g,"",utc,elapsed,true));notifyAll();return false;
+            gaps.put(c,new Frame(c,g,"",utc,elapsed,true));onGap.run();notifyAll();return false;
         }
         queue.addLast(new Frame(c,g,raw,utc,elapsed,false));chars+=raw.length();accepted++;peak=Math.max(peak,queue.size());notifyAll();return true;
     }

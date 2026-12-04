@@ -237,3 +237,5 @@ L11 candidate: bounded ingress queue and explicit generation recovery, recent la
 L11 ingestion generation/epoch hardening, gap-aware capture replay, immutable snapshot maps, strict revision guards and per-topic rate/latency. CI pending.
 
 L11 adds device benchmark fixture, existing periodic lane latency, economy optional-research deferral, startup/PSS/disk/OS timeout telemetry. No native hot-path migration or unsupported hardware SLO. CI pending.
+
+L11: actual fixed research task graph, gap-signal race hardening, conflict revision guard and benchmark log export. CI pending.

@@ -18,7 +18,7 @@ public class PerformanceFixtureDeviceTest{
         LatencyWindow javaMs=new LatencyWindow(16),batchMs=new LatencyWindow(16);boolean nativeBefore=NativeKnn.available();
         for(int i=0;i<6;i++){long n=System.nanoTime();int[] ref=NativeKnn.reference(m,x,6,16);javaMs.add(System.nanoTime()-n);n=System.nanoTime();int[] result=NativeKnn.batch(m,x,6,16);batchMs.add(System.nanoTime()-n);assertArrayEquals(ref,result);}
         Debug.MemoryInfo memory=new Debug.MemoryInfo();Debug.getMemoryInfo(memory);
-        System.out.println("L11_BENCH model="+Build.MODEL+" abi="+Arrays.toString(Build.SUPPORTED_ABIS)+" pss_kib="+memory.getTotalPss()+" offer "+offer.snapshot().report()+" recovery_ns="+recovery+" java "+javaMs.snapshot().report()+" batch "+batchMs.snapshot().report()+" native_before="+nativeBefore+" native_after="+NativeKnn.available());
+        android.util.Log.i("ENA_BENCH","L11_BENCH model="+Build.MODEL+" abi="+Arrays.toString(Build.SUPPORTED_ABIS)+" pss_kib="+memory.getTotalPss()+" offer "+offer.snapshot().report()+" recovery_ns="+recovery+" java "+javaMs.snapshot().report()+" batch "+batchMs.snapshot().report()+" native_before="+nativeBefore+" native_after="+NativeKnn.available());
     }
     @Test public void concurrentBoundedQueueShutdown()throws Exception{
         IngressQueue q=new IngressQueue(32,4096,128);ExecutorService worker=Executors.newSingleThreadExecutor();CountDownLatch entered=new CountDownLatch(1);

@@ -4,8 +4,9 @@ set -euo pipefail
 apks="${1:?APK directory required}"
 reports="${2:?report directory required}"
 mkdir -p "$reports"
-trap 'adb logcat -d -t 2000 > "$reports/logcat.txt" 2>&1 || true' EXIT
+trap 'adb logcat -d -s ENA_BENCH:I > "$reports/performance-fixture.txt" 2>&1 || true; adb logcat -d -t 2000 > "$reports/logcat.txt" 2>&1 || true' EXIT
 adb wait-for-device
+adb logcat -c
 adb install -t "$apks/app-debug.apk" | tee "$reports/install-app.log"
 grep -Fxq Success "$reports/install-app.log"
 adb install -t "$apks/app-debug-androidTest.apk" | tee "$reports/install-test.log"

@@ -166,3 +166,5 @@ ExperienceTest retains nonoverlap and now checks unknown lineage, insufficient s
 L11 IngressQueueTest verifies overflow quarantine, unaffected channel order, next-generation recovery, oversize, shutdown and exact bounded percentile behavior. CI pending.
 
 Required PerformanceFixtureDeviceTest burst/slow-consumer loss accounting, native parity on fixed workload, queue bounded concurrency and shutdown. Timing logged, no hardware-independent pass threshold. Physical ARM and full replay stress outstanding.
+
+ResearchTaskGraphTest verifies actual ordered invocation, optional resource deferral and dependent memory skip after research error. CI device benchmark log retained. CI pending.

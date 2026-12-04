@@ -134,3 +134,5 @@ Required RegimeForecastDeviceTest: actual M1/M15 forecast on synthetic trend, co
 RegressionFamilyDeviceTest constant-response golden, TEST mutation invariance and common denominator, direction class. CI pending.
 
 Required FlowAblationDeviceTest tests actual matched ridge fit, lag, TEST mutation invariance and missing flow abstention. CI pending.
+
+VolatilityRangeDeviceTest flat-volatility and no-hit golden, TEST mutation and denominator; missing class undefined balanced accuracy. CI pending.

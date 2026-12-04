@@ -6,6 +6,7 @@ import com.enaclee.enaverse.core.RegimeForecastStudy;
 import com.enaclee.enaverse.core.RegressionFamilyStudy;
 import com.enaclee.enaverse.core.FlowAblationStudy;
 import com.enaclee.enaverse.core.FlowResearch;
+import com.enaclee.enaverse.core.VolatilityRangeStudy;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
@@ -32,6 +33,7 @@ public final class WalkForwardArchive {
     public static synchronized String runModels(File dir,DatasetArchive.Verified v)throws Exception{return runInternal(dir,v,1);}
     public static synchronized String runForecastV2(File dir,DatasetArchive.Verified v)throws Exception{return runInternal(dir,v,2);}
     public static synchronized String runRegressions(File dir,DatasetArchive.Verified v)throws Exception{return runInternal(dir,v,3);}
+    public static synchronized String runVolatilityRange(File dir,DatasetArchive.Verified v)throws Exception{return runInternal(dir,v,4);}
     public static synchronized String runFlow(File dir,DatasetArchive.Verified v,java.util.List<FlowResearch.Observation> rows)throws Exception{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Report directory");
         JSONArray evidence=FlowAblationStudy.evidence(v.dataset,rows);JSONObject p=FlowAblationStudy.protocol(v.dataset,v.sha256,evidence).put("build",BuildConfig.SOURCE_SHA);
@@ -49,7 +51,7 @@ public final class WalkForwardArchive {
     }
     private static String runInternal(File dir,DatasetArchive.Verified v,int mode)throws Exception{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Report directory");
-        JSONObject p=(mode==3?RegressionFamilyStudy.protocol(v.dataset,v.sha256):mode==2?RegimeForecastStudy.protocol(v.dataset,v.sha256):mode==1?ModelLibraryStudy.protocol(v.dataset,v.sha256):WalkForward.protocol(v.dataset,v.sha256)).put("build",BuildConfig.SOURCE_SHA);
+        JSONObject p=(mode==4?VolatilityRangeStudy.protocol(v.dataset,v.sha256):mode==3?RegressionFamilyStudy.protocol(v.dataset,v.sha256):mode==2?RegimeForecastStudy.protocol(v.dataset,v.sha256):mode==1?ModelLibraryStudy.protocol(v.dataset,v.sha256):WalkForward.protocol(v.dataset,v.sha256)).put("build",BuildConfig.SOURCE_SHA);
         byte[] manifest=p.toString().getBytes(StandardCharsets.UTF_8);String id=sha(manifest);
         File registered=new File(dir,id+".protocol"),result=new File(dir,id+".result");
         save(dir,registered,manifest);
@@ -58,10 +60,10 @@ public final class WalkForwardArchive {
             if(!sha(payload.getBytes(StandardCharsets.UTF_8)).equals(envelope.getString("sha256"))||!id.equals(envelope.getString("protocol_sha")))throw new IOException("Report damaged");
             return report(new JSONObject(payload),mode)+"\nОтчёт: "+result.getName()+"\nПовторно не рассчитывался.";
         }
-        long began=System.nanoTime();JSONObject output=mode==3?RegressionFamilyStudy.evaluate(v.dataset,v.sha256):mode==2?RegimeForecastStudy.evaluate(v.dataset,v.sha256):mode==1?ModelLibraryStudy.evaluate(v.dataset,v.sha256):WalkForward.evaluate(v.dataset,v.sha256);String payload=output.toString();
+        long began=System.nanoTime();JSONObject output=mode==4?VolatilityRangeStudy.evaluate(v.dataset,v.sha256):mode==3?RegressionFamilyStudy.evaluate(v.dataset,v.sha256):mode==2?RegimeForecastStudy.evaluate(v.dataset,v.sha256):mode==1?ModelLibraryStudy.evaluate(v.dataset,v.sha256):WalkForward.evaluate(v.dataset,v.sha256);String payload=output.toString();
         JSONObject envelope=new JSONObject().put("protocol_sha",id).put("payload",payload).put("sha256",sha(payload.getBytes(StandardCharsets.UTF_8)));
         save(dir,result,envelope.toString().getBytes(StandardCharsets.UTF_8));
         return report(output,mode)+"\nОтчёт: "+result.getName()+"\nВремя расчёта на этом устройстве: "+(System.nanoTime()-began)/1000000+" мс (вне хеша).";
     }
-    private static String report(JSONObject output,int mode)throws JSONException{return mode==3?RegressionFamilyStudy.report(output):mode==2?RegimeForecastStudy.report(output):mode==1?ModelLibraryStudy.report(output):WalkForward.report(output);}
+    private static String report(JSONObject output,int mode)throws JSONException{return mode==4?VolatilityRangeStudy.report(output):mode==3?RegressionFamilyStudy.report(output):mode==2?RegimeForecastStudy.report(output):mode==1?ModelLibraryStudy.report(output):WalkForward.report(output);}
 }

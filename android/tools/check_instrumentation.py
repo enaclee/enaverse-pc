@@ -13,6 +13,7 @@ REQUIRED = {
     "EventCaptureDeviceTest": {"actualPrivateCaptureVerifiesOnlyAfterWriterCloses"},
     "DatasetDeviceTest": {"frozenDatasetDoesNotChangeWhenMarketArchiveChanges"},
     "MultiMarketDeviceTest": {"fixedCatalogRoundtripAndNoFuturePeerOrTestAccess"},
+    "VolatilityRangeDeviceTest": {"zeroVolAndNoHitGoldenAndTestIsolation"},
     "FlowAblationDeviceTest": {"actualFlowAblationCausalMatchedAndTestInvariant"},
     "RegressionFamilyDeviceTest": {"fixedOptimizersAndAblationAreCausal"},
     "RegimeForecastDeviceTest": {"actualRegimeForecastCausalFitAndTestMutation"},

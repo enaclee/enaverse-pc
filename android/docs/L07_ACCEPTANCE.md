@@ -13,3 +13,5 @@ Forecast v2 protocol v2 binds fold identity to market/dataset/horizon/delay/emba
 L07.4/6 regression family candidate: fixed iteration regularized squared/Huber/pinball and separate softmax direction, matched volatility feature ablation, same common issued rows and two baselines, no TEST. Crossing refused; uncalibrated probability not reported. Approximate bounded optimizer, no convergence or skill claim. CI pending.
 
 L07.5/6 candidate: archived executed buy/sell imbalance, no book OFI substitution; extra minute conservative lag after legacy recorded availability, actual durable timestamp not proven. Shared price-only and price+flow ridge, matched rows, 6h rolling fits, 1–5 selected horizon, full denominator, two baselines, incremental skill, immutable registered input evidence. Other flow groups pending historical source coverage. CI pending.
+
+Separate volatility and range-hit tasks candidate: next h M1 close-to-close RMS, and +/-10 log-bps OHLC threshold event (not execution). Train-only fixed ridge on log1p volatility and binary logistic with train-majority baseline, common causal rows, no calibrated probability. Per-horizon dataset, no TEST. CI pending.

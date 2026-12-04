@@ -1,7 +1,13 @@
 from pathlib import Path
 import hashlib,re
 root=Path(__file__).resolve().parents[1]
+repo=root.parent
 src=root/"app/src/main/java/com/enaclee/enaverse"
+# Retired PC product sources must not return to the Android-only repository root.
+assert not list(repo.glob("*.py")), "Root-level Python application/runtime is not allowed"
+assert not (repo/"start.cmd").exists(), "Retired PC launcher returned"
+assert not (repo/"web").exists(), "Retired HTML/CSS/JavaScript UI returned"
+assert not (repo/"tests").exists(), "Retired PC-only test suite returned"
 files=list(src.rglob("*.java"))
 expected={"AnalysisService","MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","LevelStudy","Forecast","Engine","Liquidations","PriceActivity","MarketContext","OrderFlow","StageMonitor","ChartSeries","ScalpStudy","ScalpStructure","FlowResearch","ResearchBackup","AppUpdater","Store","BybitFeed","NativeKnn","FeatureCache","ResearchEvidence","AgentCoordinator","ResearchExperience","LeadLagStudy","ResearchGraph","DataQuality","DeviceBudget","ResearchLedger","BuildIdentity","DerivativeState","TopBook","FeedTelemetry","SubscriptionTracker","FeedRepairPolicy","InstrumentRegistry","PredictionGate","EvidenceBackup","ReplayWindow","EventRecorder","EventCaptureReader","EventReplay","ResearchDataset","DatasetArchive","HistoryPlan","HistoryPage","FeatureFrame","FeatureStore","MicroFeatures","CrossFeatures","RegimeDetector","RegimeCandidates","RegimeJournal","RegimeStudy","IndependentValidation","ProspectivePlan","ProspectiveJournal","ProspectiveEvaluation","JournalValidation","ModelInputIdentity","ModelAttemptJournal","TrainingMembership","PredictionProvenance","ActualModelCohort","WalkForward","WalkForwardArchive","MultiMarketStudy","MultiMarketArchive","HistoricalSampleGate","ValidationStatistics","FrozenHoldout","HoldoutRegistry","ActualCohortPlan","ModelAdapter","RidgeReturnModel","ModelLibraryStudy","ScalpV2Study","RegimeForecastStudy","RegressionFamilyStudy","FlowAblationStudy","VolatilityRangeStudy","ResearchStudyRegistry","ResearchExperimentArchive","ModelArtifactCodec","ForecastDecisionGate","IntervalCalibration","ProbabilityCalibration","CalibrationStudy","FamilyIntervalAudit","CandidateGenerator","HypothesisEngine","HypothesisJournal","HypothesisWorker","HypothesisScheduler","LifecycleStudy","DriftMonitor","ModelLifecycle","LifecycleQualification","ChampionChallenger","ResearchMemoryAgent","IngressQueue","LatencyWindow","ResearchTaskGraph","Workspace","MarketPresentation","ObservationNotes","ScenarioGuard","MarketPulse","ResearchZip"}
 assert expected=={p.stem for p in files}, "inventory mismatch"

@@ -1,5 +1,5 @@
 # Master plan — layer tracker
-Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c56fc44e2788592510cdec88d21. Stable android-v7 and PC branches unchanged. Existing Android/PC implementations are distinct; legacy PC paper execution is not imported.
+Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c56fc44e2788592510cdec88d21. Product scope is native Android only. No PC/desktop client, worker, web UI or PC runtime is maintained; retired legacy PC files are excluded from the active Android branch.
 | Layer | Scope | State |
 |---|---|---|
 | L00 | Baseline / provenance | DEVICE_VERIFIED — run 59, no physical ARM claim |

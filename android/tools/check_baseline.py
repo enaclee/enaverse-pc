@@ -28,6 +28,9 @@ def main():
     # Full CI checkout includes the audited baseline; fail instead of silently accepting a modified inventory.
     assert tree(data["commit"])==base, "Baseline inventory does not match audited commit"
     current=tree("HEAD")
+    retired_pc = {"ai_provider.py","analytics_app.py","app.py","codex_bridge.py","codex_context.py","core_host.py","paper.py","start.cmd"}
+    if retired_pc & set(current) or any(p.startswith("web/") or p.startswith("tests/") for p in current):
+        raise SystemExit("Retired PC application sources/UI/tests reintroduced into Android-only branch.")
     result=compare(base,current)
     print(json.dumps({"baseline":len(base),"current":len(current),**result},indent=2))
     # Owner explicitly retired the Android chat on 2026-12-04; exact paths only.

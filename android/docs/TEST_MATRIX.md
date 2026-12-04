@@ -98,3 +98,5 @@ L06.3a: JournalValidationTest disposition and analytic loss fixtures; required J
 L06.3b1: ModelInputIdentityTest value/order/time/output changes; required ModelAttemptDeviceTest immutable first status and persisted transitions. CI pending. Actual caller/fault injection, training membership and scheduled coverage tests remain.
 
 L06.3b2: TrainingMembershipTest exact digest and forbidden overlap/test neighbor; existing required ModelAttemptDeviceTest extends persisted payload check. Migration and actual engine caller tests still required. CI pending.
+
+Required WalkForwardDeviceTest: TEST mutation invariance and purge check, common denominator, bounded CScalp slots. Synthetic fixture, not real market skill. CI pending.

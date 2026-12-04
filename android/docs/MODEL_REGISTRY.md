@@ -32,3 +32,5 @@ Regression family: ridge-fixed, huber-fixed, quantile-fixed, ridge-plus-volatili
 flow-imbalance-ablation-v1: price-only and price-plus-flow ridge, separate research-only caller via Store.freezeFlowStudy and WalkForwardArchive.runFlow. NOT_VALIDATED.
 
 volatility-range-development-v1: volatility-ridge (future close-return RMS), range-hit-logistic (+/-10 log bps high/low event), separate tasks, caller WalkForwardArchive.runVolatilityRange. NOT_VALIDATED.
+
+Runtime ResearchStudyRegistry enumerates all new implemented research families and existing Forecast/CScalp legacy; study-level adapters, common archive runner, no automatic promotion. Per-model portable ModelAdapter remains Ridge only. Trees/ensemble blocked pending independent evidence.

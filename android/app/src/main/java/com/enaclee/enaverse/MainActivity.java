@@ -165,6 +165,7 @@ public final class MainActivity extends Activity {
         Button multi=btn("Многорыночная проверка · 3 суток");multi.setOnClickListener(v->multiMarketDialog(false));datasets.addView(multi);
         Button scalpV2=btn("L07 · CScalp v2 / Own и Peer");scalpV2.setOnClickListener(v->multiMarketDialog(true));datasets.addView(scalpV2);
         Button flowStudy=btn("L07 · Поток исполнений / ablation");flowStudy.setOnClickListener(v->flowAblationDialog());datasets.addView(flowStudy);
+        Button modelCatalog=btn("L07 · Реестр моделей и ограничения");modelCatalog.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Реестр моделей").setMessage(com.enaclee.enaverse.core.ResearchStudyRegistry.report()).setPositiveButton("Закрыть",null).show());datasets.addView(modelCatalog);
         Button attempts=btn("Происхождение прогнозов · 7 суток");attempts.setOnClickListener(v->attemptReport());datasets.addView(attempts);
         Button integrity=btn("Целостность исследований / лимиты");integrity.setOnClickListener(v->researchIntegrity());datasets.addView(integrity);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);

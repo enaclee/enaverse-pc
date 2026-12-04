@@ -15,3 +15,5 @@ L07.4/6 regression family candidate: fixed iteration regularized squared/Huber/p
 L07.5/6 candidate: archived executed buy/sell imbalance, no book OFI substitution; extra minute conservative lag after legacy recorded availability, actual durable timestamp not proven. Shared price-only and price+flow ridge, matched rows, 6h rolling fits, 1–5 selected horizon, full denominator, two baselines, incremental skill, immutable registered input evidence. Other flow groups pending historical source coverage. CI pending.
 
 Separate volatility and range-hit tasks candidate: next h M1 close-to-close RMS, and +/-10 log-bps OHLC threshold event (not execution). Train-only fixed ridge on log1p volatility and binary logistic with train-majority baseline, common causal rows, no calibrated probability. Per-horizon dataset, no TEST. CI pending.
+
+Integrated L07.4–8 candidate: common registered research study contract and shared immutable protocol/result runner; per-study runtime/heap sidecar, no peak/thermal/per-candidate claim. Registry enumerates real callers and blocked advanced models. Exact L07 gaps listed in L07_HANDOFF.md; not scientific acceptance. CI pending.

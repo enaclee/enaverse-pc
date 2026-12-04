@@ -46,7 +46,7 @@ public final class RegressionFamilyStudy{
     }
     // Squared, Huber(delta=1 normalized label), or pinball subgradient. Regularize slopes only.
     private static double gradient(int kind,double error,double q){return kind==1?Math.max(-1,Math.min(1,error)):kind==2?(error>0?1-q:error<0?-q:0):error;}
-    private static double[] optimize(double[][] x,double[] y,int kind,double q){
+    static double[] optimize(double[][] x,double[] y,int kind,double q){
         double[] b=new double[x[0].length];double lipschitz=1;for(double[] z:x)lipschitz+=dot(z,z)/x.length;
         for(int iter=0;iter<ITER;iter++){cancel();double[] g=new double[b.length];
             for(int i=0;i<x.length;i++){double d=gradient(kind,dot(b,x[i])-y[i],q);for(int j=0;j<b.length;j++)g[j]+=d*x[i][j]/x.length;}
@@ -147,6 +147,7 @@ public final class RegressionFamilyStudy{
         JSONObject metrics=new JSONObject();String[] names={"persistence","train-median",NAMES[0],NAMES[1],NAMES[2],NAMES[3]};for(int i=0;i<names.length;i++)metrics.put(names[i],loss[i].json(scheduled));
         JSONArray cm=new JSONArray(),bm=new JSONArray();for(int i=0;i<3;i++){JSONArray a=new JSONArray(),b=new JSONArray();for(int j=0;j<3;j++){a.put(confusion[i][j]);b.put(majorityMatrix[i][j]);}cm.put(a);bm.put(b);}
         return new JSONObject().put("protocol",protocol).put("scheduled",scheduled).put("issued",issued).put("folds",folds).put("slots",slots).put("metrics",metrics)
+            .put("volatility_incremental_skill",loss[2].abs>0?1-loss[5].abs/loss[2].abs:JSONObject.NULL)
             .put("direction",new JSONObject().put("n",dirN).put("correct",dirCorrect).put("majority_correct",majorityCorrect).put("confusion",cm).put("majority_confusion",bm).put("probabilities","NOT_CALIBRATED; not reported"))
             .put("limits","All models evaluated on common issued rows; crossed quantiles cause common abstention. Fixed optimizer budget, no convergence certificate or independent skill. Volatility feature ablation only; no volatility target model. No TEST, no promotion.");
     }
@@ -154,6 +155,6 @@ public final class RegressionFamilyStudy{
         StringBuilder s=new StringBuilder("L07.4 / L07.6 · Регрессии и вклад волатильности\nОкон ").append(out.getInt("scheduled")).append(" · выдано ").append(out.getInt("issued"));
         JSONObject metrics=out.getJSONObject("metrics");for(String name:new String[]{"persistence","train-median",NAMES[0],NAMES[1],NAMES[2],NAMES[3]}){
             JSONObject m=metrics.getJSONObject(name);s.append("\n").append(name).append(" · MAE ").append(m.get("mae")).append(" · n=").append(m.getJSONObject("evidence").getInt("scored"));
-        }JSONObject d=out.getJSONObject("direction");return s.append("\nLogistic direction: ").append(d.getInt("correct")).append("/").append(d.getInt("n")).append(" · majority ").append(d.getInt("majority_correct")).append("\n\n").append(out.getString("limits")).toString();
+        }s.append("\nIncremental volatility skill: ").append(out.get("volatility_incremental_skill"));JSONObject d=out.getJSONObject("direction");return s.append("\nLogistic direction: ").append(d.getInt("correct")).append("/").append(d.getInt("n")).append(" · majority ").append(d.getInt("majority_correct")).append("\n\n").append(out.getString("limits")).toString();
     }
 }

@@ -136,3 +136,5 @@ RegressionFamilyDeviceTest constant-response golden, TEST mutation invariance an
 Required FlowAblationDeviceTest tests actual matched ridge fit, lag, TEST mutation invariance and missing flow abstention. CI pending.
 
 VolatilityRangeDeviceTest flat-volatility and no-hit golden, TEST mutation and denominator; missing class undefined balanced accuracy. CI pending.
+
+Required ResearchRegistryDeviceTest verifies unique entries, advanced-model gate, shared archive protocol binding and immutable result reuse; RegressionMathTest nonconstant analytic ridge/Huber slope and constant pinball approximation. Combined CI pending.

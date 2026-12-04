@@ -15,7 +15,7 @@ ENACORE — единая адаптивная количественная си�
 | Область | Вход и вызывающие точки | Выход и проверка |
 |---|---|---|
 | L01 сеть | AnalysisService -> data/BybitFeed -> core/IngressQueue -> core/Engine; Market, InstrumentRegistry, SubscriptionTracker, FeedTelemetry, Book, TopBook, DerivativeState | Public spot/linear WS + REST; generation/sequence/freshness; Store, EventRecorder; без private API |
-| L02 хранение | Engine.insert/archive -> data/Store (enacore7.db schema 7), provenance/outcomes | bars/lineage/conflicts; транзакции; неизменяемые origin/horizon; ResearchBackup/EvidenceBackup отдельно от MemoryBackup |
+| L02 хранение | Engine.insert/archive -> data/Store (enacore7.db schema 7), provenance/outcomes | bars/lineage/conflicts; транзакции; неизменяемые origin/horizon; ResearchBackup/EvidenceBackup; no chat memory |
 | L03 исследовательские данные | EventRecorder -> EventCaptureReader/EventReplay; Store.replayWindow -> ReplayWindow -> ResearchDataset/DatasetArchive | As-of, реальные availability; frozen partitions/holdout; HistoryPlan/HistoryPage; отсутствие данных не восстанавливать выдуманным потоком |
 | L04 признаки | Engine.calculate -> FeatureCache/FeatureStore/FeatureFrame, MicroFeatures, CrossFeatures; Structure, LevelStudy, MarketContext, PriceActivity, VolumeProfile, OrderFlow, Liquidations | Описательные факты и кандидаты; общий CrossMarket граф, computeFlow считает каждую пару один раз; не все признаки потребляются текущей моделью |
 | L05 режимы | Engine.computeRegime -> RegimeDetector/RegimeStudy/RegimeJournal | Наблюдаемые режимы; не прогноз и не причинность |
@@ -43,3 +43,5 @@ ENACORE — единая адаптивная количественная си�
 Follow-up: L12 now exposes observed status history via Engine.attemptHistory / ModelAttemptJournal.statusHistory / MainActivity, with market/family/period/build/status filters and JSON export. Details limited to 50, no complete scheduled denominator. CI pending.
 
 Owner scope revision: candidate f17bf65 removes chat and corrects CI149 Java duplicate variable. Preserve neutral archiveRows and its mandatory pagination test. Do not follow historical L13 tasks. New CI pending.
+
+L14 preparation: Android DatasetArchive verified .end export -> local file -> optional research-pc CLI (same Java core sources), no second model formula or PC network server. See L14_ACCEPTANCE.md. Capture/extra feeds, signed model packages, independent proof and device parity open. L13 remains canceled.

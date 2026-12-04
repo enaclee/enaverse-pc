@@ -36,7 +36,7 @@ import static com.enaclee.enaverse.core.Market.*;
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714,EXPORT_CAPTURE=715,EXPORT_PROSPECTIVE=716,EXPORT_ACTUAL_COHORT=717;
-    private String pendingCaptureName;
+    private String pendingCaptureName,pendingDatasetName;private static final int EXPORT_DATASET=719;
     private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus,regimeText;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private long pendingVersion;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -59,7 +59,7 @@ public final class MainActivity extends Activity {
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);selected=getPreferences(MODE_PRIVATE).getString("market","linear:BTCUSDT");interval=getPreferences(MODE_PRIVATE).getInt("interval",60);if(!ChartSeries.valid(interval))interval=60;scalpMode=getPreferences(MODE_PRIVATE).getBoolean("cscalp",false)&&interval==60;
         workspace=Workspace.restore(getPreferences(MODE_PRIVATE).getString("workspace",scalpMode?"SCALP":"MARKET"));
-        if(b!=null){workspace=Workspace.restore(b.getString("workspace",workspace.name()));modelHorizon=Math.max(1,Math.min(5,b.getInt("modelHorizon",5)));historyMarket=b.getString("historyMarket","");pendingHistoryFile=b.getString("pendingHistoryFile");pendingCaptureName=b.getString("pendingCaptureName");selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedSelection=b.getLong("selection",-1);}
+        if(b!=null){workspace=Workspace.restore(b.getString("workspace",workspace.name()));modelHorizon=Math.max(1,Math.min(5,b.getInt("modelHorizon",5)));historyMarket=b.getString("historyMarket","");pendingHistoryFile=b.getString("pendingHistoryFile");pendingCaptureName=b.getString("pendingCaptureName");pendingDatasetName=b.getString("pendingDatasetName");selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedSelection=b.getLong("selection",-1);}
         final Context app=getApplicationContext();snapshots.execute(()->retireLegacyLogin(app));
         if(!ChartSeries.valid(interval))interval=60;if(!full){scalpMode=workspace==Workspace.SCALP;if(scalpMode)interval=60;}build();setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     }
@@ -74,7 +74,7 @@ public final class MainActivity extends Activity {
                 marker.edit().putBoolean("retired_chat_login_v1",true).commit();
         }catch(Exception e){android.util.Log.w("ENAVERSE","Legacy login cleanup will retry on next launch");}
     }
-    @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
+    @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingDatasetName",pendingDatasetName);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
     @Override protected void onStop(){visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override protected void onDestroy(){snapshots.shutdownNow();super.onDestroy();}
@@ -603,10 +603,36 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Датасеты").setItems(names,(d,i)->{
             final String[] report={null};boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,names[i]);report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;},error->{if(!isDestroyed()){
                 AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(error==null?"Датасет проверен":"Ошибка датасета").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null);
-                if(error==null)dialog.setNeutralButton("Replay",(x,w)->chooseDatasetFrame(names[i])).setNegativeButton("Исследования",(x,w)->chooseDatasetStudy(names[i]));dialog.show();
+                if(error==null)dialog.setNeutralButton("Replay",(x,w)->chooseDatasetFrame(names[i])).setNegativeButton("Исследования",(x,w)->chooseDatasetStudy(names[i])).setPositiveButton("Экспорт .end",(x,w)->chooseDatasetExport(names[i]));dialog.show();
             }});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         }).setNegativeButton("Закрыть",null).show();
+    }
+    private void chooseDatasetExport(String name){
+        if(pendingDatasetName!=null)return;
+        new AlertDialog.Builder(this).setTitle("Экспорт на ПК").setMessage("Локальная копия неизменяемого датасета .end с проверкой SHA-256. Содержит публичные рыночные данные, включая зарезервированный TEST. Не публикуй файл: право на распространение не подтверждено. Приложение не подключается к ПК.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->{
+                pendingDatasetName=name;
+                try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name),EXPORT_DATASET);}
+                catch(ActivityNotFoundException e){pendingDatasetName=null;Toast.makeText(this,"Выбор файла недоступен",Toast.LENGTH_LONG).show();}
+            }).show();
+    }
+    private void exportDataset(Uri uri,String name){
+        final Context app=getApplicationContext();final File dir=datasetDirectory();
+        snapshots.execute(()->{
+            String result;
+            try{
+                String expected;
+                try(OutputStream out=app.getContentResolver().openOutputStream(uri,"wt")){
+                    if(out==null)throw new IOException("Файл недоступен");expected=DatasetArchive.exportVerified(dir,name,out);
+                }
+                try(InputStream in=app.getContentResolver().openInputStream(uri)){
+                    if(in==null)throw new IOException("Проверка копии недоступна");DatasetArchive.verifyExport(in,expected);
+                }
+                result="Копия повторно прочитана и проверена.\nSHA-256: "+expected;
+            }catch(Exception ex){result="Экспорт не подтверждён: "+ex.getClass().getSimpleName()+": "+ex.getMessage()+"\nИсходный датасет сохранён. Не используй непроверенную копию.";}
+            final String message=result;ui.post(()->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle("Экспорт датасета").setMessage(message).setPositiveButton("Закрыть",null).show();});
+        });
     }
     private void lifecycleDialog(){
         new AlertDialog.Builder(this).setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production","Проверить отдельное OOS-окно · 12 суток","Назначить исследовательский champion","Вернуть предыдущий исследовательский champion","Исполнить готовое переобучение","Память исследований / L06 drift"},(d,i)->{
@@ -779,7 +805,7 @@ public final class MainActivity extends Activity {
         if(restore)new AlertDialog.Builder(this).setTitle(evidence?"Восстановление архива гипотез":"Восстановление истории").setMessage("Только в пустую соответствующую базу. Существующие записи не перезаписываются. После восстановления можно запустить анализ.").setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->open.run()).show();else open.run();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request==EXPORT_HISTORY){String name=pendingHistoryFile;pendingHistoryFile=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeHistory(data.getData(),name);else if(name!=null&&name.matches("history-page-[0-9]+\\.json"))new File(getCacheDir(),name).delete();return;}if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
+        super.onActivityResult(request,result,data);if(request==EXPORT_DATASET){String name=pendingDatasetName;pendingDatasetName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportDataset(data.getData(),name);return;}if(request==EXPORT_HISTORY){String name=pendingHistoryFile;pendingHistoryFile=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeHistory(data.getData(),name);else if(name!=null&&name.matches("history-page-[0-9]+\\.json"))new File(getCacheDir(),name).delete();return;}if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
         Uri uri=data.getData();boolean restore=request==IMPORT_BACKUP||request==IMPORT_EVIDENCE,evidence=request==EXPORT_EVIDENCE||request==IMPORT_EVIDENCE;
         // The document picker may pause binding. Schedule once after the service connection resumes.
         ui.post(()->performBackup(uri,restore,evidence,0));

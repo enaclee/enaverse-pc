@@ -59,4 +59,21 @@ public class DatasetArchiveTest {
         assertEquals(3,v.dataset.inputs(start+12*m).size());
         byte[] bad=out.toByteArray();bad[bad.length-1]^=1;try{DatasetArchive.read(new ByteArrayInputStream(bad));fail();}catch(IOException expected){}
     }
+    @Test public void exportVerifiedRetainsExactIdentityAndRejectsDamage()throws Exception{
+        long m=Market.MIN,start=1800000000000L,end=start+60*m;
+        List<ResearchDataset.Row> rows=new ArrayList<>();
+        for(int i=0;i<60;i++){long t=start+i*m;rows.add(new ResearchDataset.Row(new Market.Bar(t,100,101,99,100,1),"WS_CONFIRMED",t+m,t+m,0));}
+        ResearchDataset ds=new ResearchDataset("linear:BTCUSDT",start,end,end+m,start+30*m,start+45*m,3,2,2,rows);
+        File dir=java.nio.file.Files.createTempDirectory("ena-export-").toFile();
+        try{
+            ByteArrayOutputStream source=new ByteArrayOutputStream();String hash=DatasetArchive.write(ds,source);
+            File file=new File(dir,"dataset-"+hash+".end");java.nio.file.Files.write(file.toPath(),source.toByteArray());
+            ByteArrayOutputStream copy=new ByteArrayOutputStream();assertEquals(hash,DatasetArchive.exportVerified(dir,file.getName(),copy));
+            assertArrayEquals(source.toByteArray(),copy.toByteArray());DatasetArchive.verifyExport(new ByteArrayInputStream(copy.toByteArray()),hash);
+            byte[] bad=copy.toByteArray();bad[bad.length-1]^=1;try{DatasetArchive.verifyExport(new ByteArrayInputStream(bad),hash);fail();}catch(IOException expected){}
+            try{DatasetArchive.verifyExport(new ByteArrayInputStream(copy.toByteArray()),"0".repeat(64));fail();}catch(IOException expected){}
+            try{DatasetArchive.exportVerified(dir,"../"+file.getName(),new ByteArrayOutputStream());fail();}catch(IOException expected){}
+            assertArrayEquals(source.toByteArray(),java.nio.file.Files.readAllBytes(file.toPath()));
+        }finally{for(File f:Objects.requireNonNull(dir.listFiles()))f.delete();dir.delete();}
+    }
 }

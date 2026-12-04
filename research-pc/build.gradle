@@ -1,0 +1,26 @@
+plugins { id 'application' }
+repositories {
+    if (System.getenv('ENA_CENTRAL_MIRROR') == '1') {
+        maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+    } else { mavenCentral() }
+}
+java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+dependencies {
+    implementation 'org.json:json:20240303'
+    testImplementation 'junit:junit:4.13.2'
+}
+application { mainClass = 'com.enaclee.research.ResearchCli' }
+// Shared source, deliberately no Android SDK, networking, SQLite, updater or legacy execution code.
+sourceSets {
+    main.java {
+        srcDirs = ['src/main/java', '../android/app/src/main/java']
+        include 'com/enaclee/research/ResearchCli.java'
+        ['Market','ReplayWindow','ResearchDataset','FeatureStore','FeatureFrame','Structure',
+         'MarketContext','LevelStudy','ScalpStructure','RegimeDetector','RegimeCandidates',
+         'ModelAdapter','RidgeReturnModel','ModelLibraryStudy','ValidationStatistics'].each {
+            include "com/enaclee/enaverse/core/${it}.java"
+        }
+        include 'com/enaclee/enaverse/data/DatasetArchive.java'
+    }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = 17 }

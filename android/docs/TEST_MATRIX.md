@@ -182,3 +182,5 @@ Required ModelAttemptDeviceTest.filteredStatusHistoryIsObservedNotScheduled: rea
 Owner retirement: historical assistant test entries above are archival, no longer applicable. Dedicated chat-only tests removed; mandatory ArchiveQueryDeviceTest preserves archive pagination and SQL rejection regression. WorkspaceDeviceTest verifies absent chat navigation/manifest activity and legacy workspace fallback. All other analytical tests retained. New CI pending.
 
 Post-removal: StoreDeviceTest migrated to archiveRows without changing its assertions. FeedTelemetryTest and DerivativeStateTest assert native observations instead of removed chat serialization; status history tests now verify build matching and mismatch. CI pending.
+
+L14.1–2: DatasetArchiveTest.exportVerifiedRetainsExactIdentityAndRejectsDamage verifies actual binary roundtrip, checksum mismatch, wrong identity, traversal and source preservation. Standalone research-pc Gradle test exercises exact shared Java source reader/replay/evaluate, corrupted data and TEST replay refusal. CI builds independent worker; physical device parity still pending.

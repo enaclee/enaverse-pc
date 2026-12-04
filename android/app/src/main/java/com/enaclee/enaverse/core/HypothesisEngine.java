@@ -37,6 +37,7 @@ public final class HypothesisEngine{
             }
             sourceHash=RidgeReturnModel.sha(flowEvidence.toString());
         }
+        public boolean hasFlow(){return flowEvidence.length()>0;}
         public static Input single(ResearchDataset d,String hash)throws JSONException{return new Input(d,hash,null,null,false,null);}
         public static Input multi(MultiMarketStudy.Dataset ds,String hash,int horizon)throws JSONException{
             Market a=ds.catalog.get(ds.selected);String id=Engine.researchPeer(a);Market b=ds.catalog.get(id);

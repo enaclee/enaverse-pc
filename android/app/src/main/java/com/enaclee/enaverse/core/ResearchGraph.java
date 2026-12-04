@@ -21,5 +21,33 @@ public final class ResearchGraph {
         }
         return new ResearchGraph(data);
     }
+    /** Persistent typed L09 lineage. Candidate fits are research artifacts, never live models. */
+    public enum Kind{FEATURE,HYPOTHESIS,EXPERIMENT,EVIDENCE,MODEL,FORECAST,OUTCOME}
+    private static void node(org.json.JSONArray a,String id,Kind kind,String state,long at)throws org.json.JSONException{
+        a.put(new org.json.JSONObject().put("id",id).put("kind",kind.name()).put("state",state).put("at",at));
+    }
+    private static void edge(org.json.JSONArray a,String from,String to,String relation)throws org.json.JSONException{
+        a.put(new org.json.JSONObject().put("from",from).put("to",to).put("relation",relation));
+    }
+    public static org.json.JSONObject hypothesisRegistry(String job,String parent,org.json.JSONObject output,long at)throws org.json.JSONException{
+        org.json.JSONArray nodes=new org.json.JSONArray(),edges=new org.json.JSONArray(),retests=new org.json.JSONArray();String experiment="experiment:"+job;
+        node(nodes,experiment,Kind.EXPERIMENT,"COMPLETED",at);if(parent!=null&&!parent.isEmpty())edge(edges,experiment,"experiment:"+parent,"RETEST_OF");
+        Set<String> seen=new HashSet<>();org.json.JSONObject results=output.getJSONObject("results");org.json.JSONArray artifacts=output.getJSONArray("artifacts");
+        CandidateGenerator.Template[] ts=CandidateGenerator.Template.values();
+        for(int i=0;i<ts.length;i++){
+            CandidateGenerator.Template t=ts[i];String feature="feature:"+t.feature,hypothesis="hypothesis:"+t.id(),evidence="evidence:"+job+":"+t.id();
+            org.json.JSONObject r=results.getJSONObject(t.id()),a=artifacts.getJSONObject(i);String state=r.getString("state");
+            if(seen.add(feature))node(nodes,feature,Kind.FEATURE,"REGISTERED",at);
+            node(nodes,hypothesis,Kind.HYPOTHESIS,state,at);node(nodes,evidence,Kind.EVIDENCE,state,at);
+            edge(edges,feature,hypothesis,"REQUIRED_FEATURE");edge(edges,hypothesis,experiment,"EVALUATED_IN");edge(edges,experiment,evidence,"PRODUCED");
+            if("FIT".equals(a.getJSONObject("payload").getString("state"))){
+                String model="model:"+a.getString("sha256");node(nodes,model,Kind.MODEL,"RESEARCH_ARTIFACT_ONLY",at);edge(edges,evidence,model,"EVALUATES");
+            }
+            if("NEEDS_RETEST".equals(state)){retests.put(t.id());edge(edges,evidence,hypothesis,"NEEDS_RETEST");}
+            else if("NOT_REPLICATED".equals(state)||"TRAIN_SIGN_NOT_SUPPORTED".equals(state))edge(edges,evidence,hypothesis,"COUNTEREVIDENCE");
+        }
+        // Actual forecast/outcome nodes are not fabricated for historical candidate fits.
+        return new org.json.JSONObject().put("version","typed-hypothesis-graph-v1").put("nodes",nodes).put("edges",edges).put("needs_retest",retests).put("forecast_outcome_scope","No live forecasts issued by this experiment");
+    }
     public String report(){StringBuilder s=new StringBuilder("Граф доказательств: ").append(nodes).append(" узлов, ").append(links.size()).append(" связей, ").append(retests).append(" повторных проверок");for(Link e:links)if(e.relation==Relation.NEEDS_RETEST)s.append("\nПовторная проверка: ").append(e.from).append(" · ").append(e.state);return s.toString();}
 }

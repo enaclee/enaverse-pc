@@ -4,9 +4,6 @@ import android.app.AlertDialog;
 import android.net.Uri;
 import java.io.*;
 import com.enaclee.enaverse.data.Store;
-import com.enaclee.enaverse.data.ResearchBackup;
-import com.enaclee.enaverse.data.ResearchLedger;
-import com.enaclee.enaverse.data.EvidenceBackup;
 import com.enaclee.enaverse.data.EventCaptureReader;
 import com.enaclee.enaverse.data.EventReplay;
 import com.enaclee.enaverse.data.DatasetArchive;
@@ -40,7 +37,7 @@ import static com.enaclee.enaverse.core.Market.*;
 
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private static final int EXPORT_BACKUP=710,IMPORT_BACKUP=711,EXPORT_EVIDENCE=713,IMPORT_EVIDENCE=714,EXPORT_CAPTURE=715,EXPORT_PROSPECTIVE=716,EXPORT_ACTUAL_COHORT=717;
+    private static final int EXPORT_CAPTURE=715,EXPORT_PROSPECTIVE=716,EXPORT_ACTUAL_COHORT=717;
     private String pendingCaptureName,pendingDatasetName,pendingZipMarket;private static final int EXPORT_ZIP=720;private com.enaclee.enaverse.ui.MarketPulse pulse;private TextView pulseSummary;private String lastMarketSnapshot="";private static final int EXPORT_DATASET=719;
     private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus,regimeText;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private AppUpdater.Release pendingRelease;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
@@ -191,9 +188,9 @@ public final class MainActivity extends Activity {
         root=panel(content,Workspace.EXPORT);
         LinearLayout export=card("Экспорт для проверки");
         export.addView(text("Один ZIP: история, прогнозы, модели, проверки, датасеты и журналы по папкам. Только существующие локальные данные. Для целостности архива анализ должен быть остановлен.",13,true));
-        Button zip=btn("Сохранить ZIP");zip.setOnClickListener(v->chooseZip());export.addView(zip);
-        Button historyTools=btn("История и запись событий");historyTools.setOnClickListener(v->selectWorkspace(Workspace.HISTORY));export.addView(historyTools);
-        Button researchTools=btn("Дополнительные исследования");researchTools.setOnClickListener(v->selectWorkspace(Workspace.RESEARCH));export.addView(researchTools);
+        Button zip=btn("Сохранить ZIP");zip.setContentDescription("Сохранить ZIP");zip.setOnClickListener(v->chooseZip());export.addView(zip);
+        Button historyTools=btn("История и запись событий");historyTools.setContentDescription("История и запись событий");historyTools.setOnClickListener(v->selectWorkspace(Workspace.HISTORY));export.addView(historyTools);
+        Button researchTools=btn("Дополнительные исследования");researchTools.setContentDescription("Дополнительные исследования");researchTools.setOnClickListener(v->selectWorkspace(Workspace.RESEARCH));export.addView(researchTools);
         root=panel(content,Workspace.SETTINGS);
         theme=btn(dark?"Светлая тема":"Тёмная тема");theme.setOnClickListener(v->{saveViewport();dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();build();render();});root.addView(theme);
         LinearLayout updates=card("Обновление приложения");
@@ -842,35 +839,8 @@ public final class MainActivity extends Activity {
         if(!ok)Toast.makeText(this,"Останови анализ и повтори экспорт.",Toast.LENGTH_LONG).show();
         else Toast.makeText(this,"Формирование архива…",Toast.LENGTH_LONG).show();
     }
-    private void chooseBackup(boolean restore){chooseBackup(restore,false);}
-    private void chooseBackup(boolean restore,boolean evidence){
-        if(service==null||service.active()||AnalysisService.maintenance()){set(maintenanceStatus,"Сначала останови анализ.");return;}
-        Runnable open=()->{Intent i=new Intent(restore?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(restore?"*/*":"application/octet-stream");if(!restore)i.putExtra(Intent.EXTRA_TITLE,(evidence?"ENACORE-EVIDENCE-":"ENACORE-")+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+(evidence?".ene":".ena"));startActivityForResult(i,evidence?(restore?IMPORT_EVIDENCE:EXPORT_EVIDENCE):(restore?IMPORT_BACKUP:EXPORT_BACKUP));};
-        if(restore)new AlertDialog.Builder(this).setTitle(evidence?"Восстановление архива гипотез":"Восстановление истории").setMessage("Только в пустую соответствующую базу. Существующие записи не перезаписываются. После восстановления можно запустить анализ.").setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->open.run()).show();else open.run();
-    }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request==EXPORT_ZIP){String market=pendingZipMarket;pendingZipMarket=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&market!=null)writeZip(data.getData(),market,0);return;}if(request==EXPORT_DATASET){String name=pendingDatasetName;pendingDatasetName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportDataset(data.getData(),name);return;}if(request==EXPORT_HISTORY){String name=pendingHistoryFile;pendingHistoryFile=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeHistory(data.getData(),name);else if(name!=null&&name.matches("history-page-[0-9]+\\.json"))new File(getCacheDir(),name).delete();return;}if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
-        Uri uri=data.getData();boolean restore=request==IMPORT_BACKUP||request==IMPORT_EVIDENCE,evidence=request==EXPORT_EVIDENCE||request==IMPORT_EVIDENCE;
-        // The document picker may pause binding. Schedule once after the service connection resumes.
-        ui.post(()->performBackup(uri,restore,evidence,0));
-    }
-    private void performBackup(Uri uri,boolean restore,boolean evidence,int attempt){
-        if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->performBackup(uri,restore,evidence,attempt+1),150);return;}
-        if(isDestroyed())return;
-        final long[] rows={0};final Context app=getApplicationContext();
-        boolean ok=AnalysisService.maintain(service,()->{
-            try(android.database.sqlite.SQLiteOpenHelper store=evidence?new ResearchLedger(app):new Store(app)){
-                if(restore){try(InputStream in=app.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Файл недоступен");rows[0]=evidence?EvidenceBackup.restoreFrom(store.getWritableDatabase(),in):ResearchBackup.restoreFrom(store.getWritableDatabase(),in);}}
-                else{
-                    File tmp=File.createTempFile("research-",".ena",app.getCacheDir());
-                    try{
-                        try(OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){rows[0]=evidence?EvidenceBackup.exportTo(store.getWritableDatabase(),out):ResearchBackup.exportTo(store.getWritableDatabase(),out);}
-                        try(InputStream in=new FileInputStream(tmp);OutputStream out=app.getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Файл недоступен");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);out.flush();}
-                    }finally{tmp.delete();}
-                }
-            }
-        },error->{if(!isDestroyed()){String msg=error==null?(restore?"Восстановлено":"Сохранено")+" записей: "+rows[0]:"Ошибка: "+error;set(maintenanceStatus,msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();render();}});
-        set(maintenanceStatus,ok?"Обработка базы…":"Останови анализ и повтори операцию.");
+        super.onActivityResult(request,result,data);if(request==EXPORT_ZIP){String market=pendingZipMarket;pendingZipMarket=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&market!=null)writeZip(data.getData(),market,0);return;}if(request==EXPORT_DATASET){String name=pendingDatasetName;pendingDatasetName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportDataset(data.getData(),name);return;}if(request==EXPORT_HISTORY){String name=pendingHistoryFile;pendingHistoryFile=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeHistory(data.getData(),name);else if(name!=null&&name.matches("history-page-[0-9]+\\.json"))new File(getCacheDir(),name).delete();return;}if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}
     }
     private void startSession(){startSession(null);}
     private void startSession(String captureMarket){startSession(captureMarket,null);}
@@ -961,7 +931,7 @@ public final class MainActivity extends Activity {
             String name=v.market.symbol+(v.market.category.equals("spot")?" · спот":" · фьючерс");
             String q=v.quote==null?(v.bars.isEmpty()?"—":price(v.bars.get(v.bars.size()-1).c)):price(v.quote.mid());
             chart.update(v,dark);if(chart.interacting())return;
-            String summary=MarketPresentation.scenario(v,now);
+            String summary=interval==60?MarketPresentation.scenario(v,now):"CScalp — на графике 1м. Здесь показаны наблюдаемые цены.";
             if(full){set(price,name+"   "+q);set(fullInfo,chart.selectedMinute()<0?summary:candleDetail(v,true));return;}
             set(status,overview.split("\n",2)[0]);set(price,q);set(quoteNote,name+" · "+MarketPresentation.freshness(v.quote!=null,!v.bars.isEmpty(),v.barsFresh(now)));
             set(marketFacts,MarketPresentation.movement(v,now));set(marketUnknown,"");

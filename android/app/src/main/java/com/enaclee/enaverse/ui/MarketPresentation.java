@@ -20,13 +20,14 @@ public final class MarketPresentation{
         if(v.scenarioState==ScenarioGuard.State.EXPIRED)return "Сценарий устарел. Ожидается новая закрытая минута.";
         if(v.scenarioState!=ScenarioGuard.State.CURRENT||v.scalp==null||now-v.scalp.origin>=Market.MIN)return "CScalp: пока нет актуального сценария. Анализ продолжится.";
         ScalpStudy.Result r=v.scalp;String direction=r.median[0]>r.anchor?"вверх":r.median[0]<r.anchor?"вниз":"без изменения";
-        return (v.scalpJournaled?"Экспериментальный сценарий":"Исторические аналоги (не прогноз)")+" · "+direction+"\nОриентир +1м: "+price(r.median[0])+" · диапазон "+price(r.low[0])+" – "+price(r.high[0])+"\nТочность и покрытие ещё не подтверждены.";
+        return (v.scalpJournaled?"Экспериментальный сценарий":"Исторические аналоги (не прогноз)")+" · "+direction+"\nОриентир +1м: "+price(r.median[0])+" · диапазон "+price(r.low[0])+" – "+price(r.high[0])+"\nИсторическая проверка CScalp относится к +5м; +1м отдельно не подтверждён.";
     }
     public static String movement(Engine.View v,long now){
         if(v.quote==null||!v.barsFresh(now)||v.bars.isEmpty())return "Нет свежей цены и закрытых минут.";
         double close=v.bars.get(v.bars.size()-1).c,mid=v.quote.mid(),pct=(mid/close-1)*100;
         String s="Цена "+(pct>0?"выше":pct<0?"ниже":"на уровне")+" последнего закрытия: "+String.format(Locale.US,"%+.3f%%",pct)+".";
         if(v.structure!=null)s+="\nПоддержка "+price(v.structure.support)+" · сопротивление "+price(v.structure.resistance)+".";
+        if(v.regime!=null&&v.regime.decision<=now&&now-v.regime.decision<2*Market.MIN)for(RegimeDetector.Track t:v.regime.tracks)if(t.reading.minutes==1){s+="\nРежим по закрытым минутам: "+RegimeDetector.label(t.state)+".";break;}
         return s;
     }
     public static String flowSummary(Engine.View v,long now){

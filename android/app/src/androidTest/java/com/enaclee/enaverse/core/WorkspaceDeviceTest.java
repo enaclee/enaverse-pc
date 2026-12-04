@@ -37,9 +37,12 @@ public class WorkspaceDeviceTest{
             inst.runOnMainSync(()->{View market=find(root,"Рынок");assertNotNull(market);market.performClick();assertTrue(chart.isShown());});
             screenshot(inst,"market-offline");
             inst.runOnMainSync(()->{View research=find(root,"Экспорт");assertNotNull(research);research.performClick();assertFalse(chart.isShown());assertTrue(root.findViewWithTag("panel-EXPORT").isShown());});
+            inst.runOnMainSync(()->{assertTrue(find(root,"Сохранить ZIP").isShown());assertNull(find(root,"CScalp"));assertNull(find(root,"Исследования"));assertNull(find(root,"История"));find(root,"Дополнительные исследования").performClick();assertTrue(root.findViewWithTag("panel-RESEARCH").isShown());});
             screenshot(inst,"research");
-            inst.runOnMainSync(()->{find(root,"Экспорт").performClick();assertTrue(root.findViewWithTag("panel-EXPORT").isShown());assertFalse(root.findViewWithTag("panel-RESEARCH").isShown());});
+            inst.runOnMainSync(()->{find(root,"Экспорт").performClick();find(root,"История и запись событий").performClick();assertTrue(root.findViewWithTag("panel-HISTORY").isShown());assertFalse(root.findViewWithTag("panel-RESEARCH").isShown());});
             screenshot(inst,"history");
+            inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
+            inst.runOnMainSync(()->assertTrue(root.findViewWithTag("panel-EXPORT").isShown()));
             // Real Android Back event returns to the market rather than closing the activity.
             inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
             inst.runOnMainSync(()->{assertFalse(activity.isFinishing());assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-EXPORT").isShown());});

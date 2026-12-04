@@ -42,14 +42,15 @@ public final class ResearchZip{
             w.text("00_README.txt","ENAVERSE — архив для анализа, не установочный пакет.\nВсе доступные рынки в локальных базах; выбранный рынок указан в снимке.\nSQLite базы и их WAL следует извлечь в одну папку; открывать копии, не оригиналы.\nОтсутствующие источники перечислены в manifest.json.\nНикаких ключей, настроек входа, личных заметок или внешней отправки.\nНе подтверждает точность моделей.");
             w.text("01_snapshot/market.txt",snapshot==null?"Снимок отсутствует":snapshot);
             for(String[] pair:DBS){File f=c.getDatabasePath(pair[1]),wal=new File(f.getPath()+"-wal");String name=pair[0]+"/"+pair[1];if(!f.isFile()){w.missing.put(name);continue;}
+                File rollback=new File(f.getPath()+"-journal");if(rollback.isFile()&&rollback.length()>0)throw new IOException("Незавершённая транзакция: "+pair[1]);
                 long dbSize=f.length(),dbAt=f.lastModified(),walSize=wal.exists()?wal.length():-1,walAt=wal.lastModified();
                 w.file(name,f);if(walSize>0)w.file(name+"-wal",wal);
-                if(f.length()!=dbSize||f.lastModified()!=dbAt||(wal.exists()?wal.length():-1)!=walSize||wal.lastModified()!=walAt)throw new IOException("База изменилась: "+pair[1]);
+                if(f.length()!=dbSize||f.lastModified()!=dbAt||(wal.exists()?wal.length():-1)!=walSize||wal.lastModified()!=walAt||rollback.isFile()&&rollback.length()>0)throw new IOException("База изменилась: "+pair[1]);
             }
             for(String[] pair:DIRS){File dir=new File(c.getFilesDir(),pair[1]);File[] files=dir.listFiles();if(files==null){if(dir.exists())throw new IOException("Не удалось прочитать "+pair[1]);w.missing.put(pair[1]);continue;}
-                Arrays.sort(files,Comparator.comparing(File::getName));for(File f:files){String n=f.getName();if(!f.isFile()||n.endsWith(".pending")||n.endsWith(".part")||!n.matches("[A-Za-z0-9_.-]{1,180}")||n.contains("..")){w.missing.put(pair[1]+"/"+n+" (не завершён или не поддерживается)");continue;}w.file(pair[0]+"/"+pair[1]+"/"+n,f);}
+                Arrays.sort(files,Comparator.comparing(File::getName));for(File f:files){String n=f.getName();if(!f.isFile()||!n.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,170}\\.(end|enmkt|enc|protocol|result|cost|json)")||n.contains("..")){w.missing.put(pair[1]+"/"+n+" (не завершён или не поддерживается)");continue;}w.file(pair[0]+"/"+pair[1]+"/"+n,f);}
             }
-            JSONObject manifest=new JSONObject().put("schema","enaverse-research-export-v1").put("source_sha",BuildConfig.SOURCE_SHA).put("created_utc_ms",System.currentTimeMillis()).put("market",market).put("scope","ALL_LOCAL_MARKETS_STOPPED_ANALYSIS").put("entries",w.entries).put("missing_or_excluded",w.missing).put("personal_notes_included",false);
+            JSONObject manifest=new JSONObject().put("schema","enaverse-research-export-v1").put("source_sha",BuildConfig.SOURCE_SHA).put("created_utc_ms",System.currentTimeMillis()).put("market",market).put("scope","ALL_LOCAL_MARKETS_STOPPED_ANALYSIS").put("entries",w.entries).put("missing_or_excluded",w.missing).put("personal_notes_included",false).put("limits","Raw archived evidence; individual research validation and capture completeness are not certified by ZIP checksum.");
             out.putNextEntry(new ZipEntry("manifest.json"));out.write(manifest.toString(2).getBytes(StandardCharsets.UTF_8));out.closeEntry();
         }
     }

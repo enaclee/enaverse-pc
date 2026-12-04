@@ -36,3 +36,5 @@ volatility-range-development-v1: volatility-ridge (future close-return RMS), ran
 Runtime ResearchStudyRegistry enumerates all new implemented research families and existing Forecast/CScalp legacy; study-level adapters, common archive runner, no automatic promotion. Per-model portable ModelAdapter remains Ridge only. Trees/ensemble blocked pending independent evidence.
 
 Typed portable protocol updates: regression-family-development-v2, flow-imbalance-ablation-v2, volatility-range-development-v2, forecast-v2-regime-development-v3, cscalp-v2-matched-development-v3. All actual research predictions use checked fit->serialize->restore, scoped to dataset and horizon/cutoff. No external provenance claim or promotion.
+
+L08 calibration candidate: ridge-calibration-development-v1 plus separate direction-softmax-fixed-v1, held-out split and temperature grid. RESEARCH_ONLY / NOT_CALIBRATED; no live replacement.

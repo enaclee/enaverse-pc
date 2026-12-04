@@ -142,3 +142,5 @@ Required ResearchRegistryDeviceTest verifies unique entries, advanced-model gate
 ModelArtifactScopeDeviceTest required: maturity, scope, checksum, shape/quantile rejection. Existing regression/flow/volatility fixtures now exercise restored artifacts. CI pending.
 
 Existing ScalpV2DeviceTest now checks artifact digest and exact sample count; Forecast regime fixtures exercise restored conditional group membership. Combined CI pending.
+
+L08 required CalibrationDeviceTest interval rank/temperature, future-label rejection, empty metrics, actual DAG and contribution reconstruction, TEST isolation and late input refusal; ForecastDecisionGateTest numeric/time/model/market/context rejection. CI pending.

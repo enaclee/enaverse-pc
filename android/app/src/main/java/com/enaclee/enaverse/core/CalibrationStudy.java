@@ -68,7 +68,7 @@ public final class CalibrationStudy{
             .put("delay_ms",d.decisionDelayMs).put("embargo",d.embargo).put("fit","fixed Ridge v1; first 70% of TRAIN only; last 30% independent calibration, purge and embargo at boundaries")
             .put("interval",IntervalCalibration.VERSION).put("temperature",ProbabilityCalibration.VERSION).put("classifier","separate fixed three-class softmax; neutral +/-1 bp")
             .put("min_fit",ModelAdapter.MIN_TRAIN).put("min_calibration",IntervalCalibration.MIN).put("min_hour_blocks",6).put("min_direction_class",ProbabilityCalibration.MIN_CLASS)
-            .put("max_calibration_width_factor",MAX_CAL_WIDTH_FACTOR).put("max_train",MAX_TRAIN).put("max_calibration",MAX_CAL).put("max_outer",MAX_OUTER)
+            .put("max_calibration_width_factor",MAX_CAL_WIDTH_FACTOR).put("min_calibration_coverage",.5).put("max_train",MAX_TRAIN).put("max_calibration",MAX_CAL).put("max_outer",MAX_OUTER)
             .put("selection","no TEST, no refit or tuning on VALIDATION, no live publication; 80% pointwise target not guarantee");
     }
     public static JSONObject evaluate(ResearchDataset d,String hash)throws JSONException{
@@ -114,7 +114,7 @@ public final class CalibrationStudy{
             double[] logits=f==null||cls==null||temp==null?null:cls.predict(f.x),p=logits==null?null:temp.apply(logits);
             ForecastDecisionGate.Input gate=new ForecastDecisionGate.Input();gate.origin=o;gate.decision=o+d.decisionDelayMs;gate.completed=gate.decision;gate.horizon=d.horizon;
             gate.latestAvailability=f==null?0:f.latest;gate.dataQuality=f!=null;gate.requiredFeatures=f!=null;gate.train=train.size();gate.calibration=cal.size();gate.regimeSupported=true;
-            gate.ood=f!=null&&model!=null&&raw==null;gate.calibrationHealthy=widthHealthy;gate.quantiles=expanded;gate.probabilities=p;
+            gate.ood=f!=null&&model!=null&&raw==null;gate.calibrationHealthy=widthHealthy&&calScheduled>0&&cal.size()>=.5*calScheduled;gate.quantiles=expanded;gate.probabilities=p;
             // Do not access target before making a decision. Replay has no historical quote/spread and no actual wall-clock inference measurement.
             JSONObject decision=ForecastDecisionGate.evidence(gate),slot=new JSONObject().put("origin",o).put("gate",decision);
             for(ForecastDecisionGate.Reason reason:ForecastDecisionGate.reasons(gate))reasons.put(reason.name(),reasons.getOrDefault(reason.name(),0)+1);
@@ -138,7 +138,7 @@ public final class CalibrationStudy{
         return new JSONObject().put("protocol",protocol).put("scheduled",scheduled).put("issued",issued).put("scored",calScore.n).put("slots",slots).put("reasons",reasonCounts)
             .put("fit_origins",fitIds).put("fit_artifact",model==null?JSONObject.NULL:model.serialize()).put("classification_artifact",cls==null?JSONObject.NULL:cls.artifact)
             .put("calibration_scheduled",calScheduled).put("calibration_rows",calibrationRows).put("interval_fit",interval==null?JSONObject.NULL:interval.json()).put("temperature_fit",temp==null?JSONObject.NULL:temp.evidence)
-            .put("width_health",widthHealthy).put("raw_interval",rawScore.json()).put("expanded_interval",calScore.json())
+            .put("width_health",widthHealthy).put("calibration_coverage",calScheduled==0?JSONObject.NULL:cal.size()/(double)calScheduled).put("raw_interval",rawScore.json()).put("expanded_interval",calScore.json())
             .put("probability_issued",probIssued).put("probability_raw",probRaw.json()).put("probability_temperature",probCal.json()).put("probability_baseline",probBaseline.json())
             .put("example_explanation",firstExplanation==null?JSONObject.NULL:firstExplanation)
             .put("limits","Chronological held-out calibration and development VALIDATION only; not sealed independent OOS. 80% pointwise target, no simultaneous path or distribution-free guarantee. Nonnegative expansion never narrows intervals. Probability diagnostics conditional on issued return interval; separate classifier, fixed optimizer. No calibrated production status, no live authorization.");

@@ -43,6 +43,9 @@ public final class ScalpStudy {
     private static double quantile(double[] a,double q){Arrays.sort(a);double pos=q*(a.length-1);int i=(int)pos;return a[i]+(a[Math.min(i+1,a.length-1)]-a[i])*(pos-i);}
     private static double[] column(List<Sample> a,int h){double[] v=new double[a.size()];for(int i=0;i<a.size();i++)v[i]=a.get(i).path[h];return v;}
     public static Result compute(NavigableMap<Long,Bar> own,NavigableMap<Long,Bar> peer,long now){
+        return compute(own,peer,now,null);
+    }
+    static Result compute(NavigableMap<Long,Bar> own,NavigableMap<Long,Bar> peer,long now,HistoricalSampleGate gate){
         ScalpStructure.Result structure=ScalpStructure.compute(own.headMap(now-MIN,true));
         if(own.isEmpty())return none("NO_HISTORY",0,0,0,false,structure);
         long end=own.lastKey(),origin=end+MIN;
@@ -51,11 +54,11 @@ public final class ScalpStudy {
         Sample query=sample(own,peer,end,usePeer,false);if(query==null)return none("MISSING_CONTEXT",origin,0,0,usePeer,structure);
         List<Sample> all=new ArrayList<>();long first=Math.max(own.firstKey()+20*MIN,end-MAX_BARS*MIN);
         long grid=H*MIN;
-        for(long t=first+(grid-first%grid)%grid;t+H*MIN<=end;t+=grid){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();Sample s=sample(own,peer,t,usePeer,true);if(s!=null)all.add(s);}
+        for(long t=first+(grid-first%grid)%grid;t+H*MIN<=end;t+=grid){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();if(gate!=null&&(!gate.features(t)||!gate.labels(t)))continue;Sample s=sample(own,peer,t,usePeer,true);if(s!=null)all.add(s);}
         if(all.size()<160)return none("INSUFFICIENT_HISTORY",origin,all.size(),0,usePeer,structure);
         long cut=all.get((int)(all.size()*.7)).t;
         List<Sample> train=new ArrayList<>(),test=new ArrayList<>();
-        for(Sample s:all){if(s.t+H*MIN<cut)train.add(s);else if(s.t>=cut+H*MIN)test.add(s);}
+        for(Sample s:all){if(s.t+H*MIN<cut){if(gate==null||gate.fit(s.t,cut))train.add(s);}else if(s.t>=cut+H*MIN)test.add(s);}
         if(train.size()<100||test.size()<40)return none("INSUFFICIENT_HOLDOUT",origin,train.size(),test.size(),usePeer,structure).withMembership(membership(train,test,Collections.emptyList(),Collections.emptyList(),Collections.emptyList()));
         // Bound mobile validation cost; last 180 chronological, nonoverlapping holdout examples.
         test=new ArrayList<>(test.subList(Math.max(0,test.size()-180),test.size()));

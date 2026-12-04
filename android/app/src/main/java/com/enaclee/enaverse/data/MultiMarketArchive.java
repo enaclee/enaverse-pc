@@ -9,11 +9,11 @@ import org.json.*;
 /** Local immutable fixed-catalog snapshot and report, bounded and checked before evaluation. */
 public final class MultiMarketArchive {
     private MultiMarketArchive(){}
-    private static final int MAGIC=0x454e4d31;private static final long LIMIT=12L*1024*1024,TOTAL=64L*1024*1024;
+    private static final int MAGIC=0x454e4d31;private static final String FORMAT="multi-market-development-v1";private static final long LIMIT=12L*1024*1024,TOTAL=64L*1024*1024;
     private static MessageDigest digest()throws Exception{return MessageDigest.getInstance("SHA-256");}
     public static String write(MultiMarketStudy.Dataset ds,OutputStream out)throws Exception{
         MessageDigest sha=digest();DigestOutputStream hash=new DigestOutputStream(out,sha);DataOutputStream d=new DataOutputStream(hash);
-        d.writeInt(MAGIC);d.writeUTF(MultiMarketStudy.VERSION);d.writeUTF(ds.selected);d.writeLong(ds.start);d.writeLong(ds.end);d.writeLong(ds.frozen);d.writeInt(ds.catalog.size());
+        d.writeInt(MAGIC);d.writeUTF(FORMAT);d.writeUTF(ds.selected);d.writeLong(ds.start);d.writeLong(ds.end);d.writeLong(ds.frozen);d.writeInt(ds.catalog.size());
         for(Market m:ds.catalog.values()){
             d.writeUTF(m.id);d.writeUTF(m.asset);d.writeBoolean(m.target);d.writeLong(m.deliveryAt);d.writeInt(ds.rows(m.id).size());
             for(ResearchDataset.Row r:ds.rows(m.id)){
@@ -28,7 +28,7 @@ public final class MultiMarketArchive {
     }
     public static Verified read(InputStream raw)throws Exception{
         MessageDigest sha=digest();DigestInputStream hash=new DigestInputStream(new BufferedInputStream(raw),sha);DataInputStream d=new DataInputStream(hash);
-        if(d.readInt()!=MAGIC||!MultiMarketStudy.VERSION.equals(d.readUTF()))throw new IOException("Unknown multi-market archive");
+        if(d.readInt()!=MAGIC||!FORMAT.equals(d.readUTF()))throw new IOException("Unknown multi-market archive");
         String id=d.readUTF();long start=d.readLong(),end=d.readLong(),frozen=d.readLong();List<Market> catalog=Market.defaults();
         if(d.readInt()!=catalog.size())throw new IOException("Catalog mismatch");
         Map<String,List<ResearchDataset.Row>> rows=new LinkedHashMap<>();
@@ -68,7 +68,7 @@ public final class MultiMarketArchive {
             v=open(tmp);if(!h.equals(v.sha))throw new IOException("Snapshot readback");
             File dest=new File(dir,h+".enmkt");if(dest.exists()){if(!h.equals(open(dest).sha))throw new IOException("Existing archive damaged");}else if(!tmp.renameTo(dest))throw new IOException("Snapshot commit");
         }finally{if(tmp.exists())tmp.delete();}
-        JSONObject manifest=new JSONObject().put("version",MultiMarketStudy.VERSION).put("dataset_sha",v.sha).put("build",BuildConfig.SOURCE_SHA).put("scope","fixed default catalog; outer VALIDATION; actual legacy Forecast and CScalp own/peer; paired persistence; no promotion");
+        JSONObject manifest=new JSONObject().put("version",MultiMarketStudy.VERSION).put("dataset_sha",v.sha).put("build",BuildConfig.SOURCE_SHA).put("registered_at_utc_ms",v.dataset.frozen).put("hypothesis","strict historical input parity and paired forecast skill").put("feature_gate",HistoricalSampleGate.VERSION).put("horizons",new JSONArray(Arrays.asList(1,2,3,4,5))).put("maximum_origins",MultiMarketStudy.MAX_ORIGINS).put("decision_delay_ms",MultiMarketStudy.DELAY).put("embargo_minutes",MultiMarketStudy.EMBARGO).put("selection","no outer selection").put("multiplicity","descriptive all trials; no inferential promotion").put("acceptance","INSUFFICIENT_EVIDENCE: bounded development only").put("scope","fixed default catalog; outer VALIDATION; actual legacy Forecast and CScalp own/peer; paired persistence; no promotion");
         byte[] manifestBytes=manifest.toString().getBytes(StandardCharsets.UTF_8);String id=ResearchBackup.hex(digest().digest(manifestBytes));saveBytes(dir,new File(dir,id+".protocol"),manifestBytes);
         File result=new File(dir,id+".result");JSONObject out;
         if(result.exists()){

@@ -8,7 +8,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * Fixed candidates and thresholds; all trials retained. Not blind final OOS or promotion. */
 public final class WalkForward {
     private WalkForward(){}
-    public static final String VERSION="walk-forward-development-v2";
+    public static final String VERSION="walk-forward-development-v3";
     public static final int FOLD_MINUTES=360, MAX_ORIGINS=512, MIN_FIT=60, MIN_TUNE=30, MAX_SCALP=32;
     private static final double[] WEIGHTS={-1,0,1};
     private static final String[] NAMES={"persistence","train-median","reversal","momentum","inner-selected","cscalp-own-legacy"};
@@ -134,7 +134,9 @@ public final class WalkForward {
                 for(ResearchDataset.Row r:rows.headMap(o,false).values())if(eligible(r,o+ds.decisionDelayMs))known.put(r.bar.t,r.bar);
                 if(known.size()<800)slot.put("scalp_state","INSUFFICIENT_HISTORY");
                 else{
-                    ScalpStudy.Result r=ScalpStudy.compute(known,new TreeMap<>(),o+ds.decisionDelayMs);
+                    HistoricalSampleGate gate=new HistoricalSampleGate(ds.market,Collections.singletonMap(ds.market,21),Collections.singletonMap(ds.market,rows),Collections.singletonMap(ds.market,known),o+ds.decisionDelayMs,ds.decisionDelayMs);
+                    ScalpStudy.Result r=ScalpStudy.compute(known,new TreeMap<>(),o+ds.decisionDelayMs,gate);
+                    slot.put("scalp_feature_rejections",gate.featureRejected).put("scalp_label_rejections",gate.labelRejected).put("scalp_fit_rejections",gate.fitRejected);
                     slot.put("scalp_state",r.state);
                     if(r.passed&&r.available()&&r.origin==o&&!r.peer){
                         int h=ds.horizon-1;scalp=new Prediction(log(r.low[h],r.anchor),log(r.median[h],r.anchor),log(r.high[h],r.anchor));scalpIssued++;
@@ -155,7 +157,7 @@ public final class WalkForward {
         result.put("scalp-paired-persistence",scalpBase.json());
         return new JSONObject().put("protocol",protocol).put("scheduled",scheduled).put("common_pairs",eligible).put("scalp_scheduled",scalpScheduled).put("scalp_issued",scalpIssued).put("scalp_pairs",scalpPairs)
             .put("stride_minutes",stride/MIN).put("folds",folds).put("slots",slots).put("metrics",result)
-            .put("limitations","Conservative conflict quarantine as of freeze; strict local recorded availability; selected single-market dataset not blind. Six-hour block diagnostic only; cross-block dependence/multiplicity not controlled. CScalp own is bounded replay, not comparable to other candidates except its paired baseline. Forecast and peer need multi-market archive. No promotion.");
+            .put("limitations","Conservative conflict quarantine as of freeze; strict local recorded availability; selected single-market dataset not blind. Six-hour block diagnostic only; cross-block dependence/multiplicity not controlled. CScalp own uses strict historical parity and fit-label gates in bounded replay, not comparable to other candidates except its paired baseline. Forecast and peer need multi-market archive. No promotion.");
     }
     public static String report(JSONObject out)throws JSONException{
         StringBuilder s=new StringBuilder("WALK_FORWARD · ").append(VERSION).append("\nПроверка разработки; TEST не читается.\nЗапланировано ").append(out.getInt("scheduled")).append(" · общих пар ").append(out.getInt("common_pairs")).append("\nCScalp own: запланировано ").append(out.getInt("scalp_scheduled")).append(" · выдано ").append(out.getInt("scalp_issued")).append(" · оценено ").append(out.getInt("scalp_pairs"));

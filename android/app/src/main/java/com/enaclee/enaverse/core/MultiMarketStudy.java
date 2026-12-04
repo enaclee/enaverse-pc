@@ -7,7 +7,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * Not an exact replay of dynamic instrument registry, quote gates, execution or historical publication. */
 public final class MultiMarketStudy {
     private MultiMarketStudy(){}
-    public static final String VERSION="multi-market-development-v1";
+    public static final String VERSION="multi-market-development-v2";
     public static final int MAX_MINUTES=4320,MAX_ORIGINS=32,DELAY=30000,EMBARGO=5;
     public static final class Dataset {
         public final String selected;public final long start,end,frozen,trainEnd,validationEnd;
@@ -75,9 +75,9 @@ public final class MultiMarketStudy {
         Path(String state,double[] lo,double[] mid,double[] hi){this.state=state;this.lo=lo;this.mid=mid;this.hi=hi;}
         boolean valid(long origin,long now,double anchor){return lo!=null&&PredictionGate.valid(origin,now,anchor,lo,mid,hi);}
     }
-    private static Path scalp(NavigableMap<Long,Market.Bar> own,NavigableMap<Long,Market.Bar> peer,long o,boolean requirePeer){
+    private static Path scalp(NavigableMap<Long,Market.Bar> own,NavigableMap<Long,Market.Bar> peer,long o,boolean requirePeer,HistoricalSampleGate gate){
         if(requirePeer&&!Double.isFinite(CrossMarket.ret(peer,o-MIN,3)))return new Path("PEER_UNAVAILABLE",null,null,null);
-        ScalpStudy.Result r=ScalpStudy.compute(own,peer,o+DELAY);
+        ScalpStudy.Result r=ScalpStudy.compute(own,peer,o+DELAY,gate);
         boolean ok=r.available()&&r.passed&&r.origin==o&&r.peer==requirePeer;
         return new Path(r.state,ok?r.low:null,ok?r.median:null,ok?r.high:null);
     }
@@ -102,14 +102,18 @@ public final class MultiMarketStudy {
             String state=regime.readings.get(1).raw.name();slot.put("regime_m15_raw",state);
             Loss[][] group=regimes.computeIfAbsent(state,k->losses());
             Path[] p=new Path[3];
-            if(selected.target){Forecast.Result r=Forecast.compute(ds.catalog,hist,selected,o+DELAY,Structure.analyze(Structure.tail(own,600)));
+            Map<String,Integer> fw=new LinkedHashMap<>();for(String id:ds.catalog.keySet())fw.put(id,4);
+            Map<String,Integer> sw=new LinkedHashMap<>();sw.put(ds.selected,21);
+            Map<String,Integer> pw=new LinkedHashMap<>(sw);if(ds.catalog.containsKey(peer)&&!ds.selected.equals(peer))pw.put(peer,4);
+            HistoricalSampleGate[] gates={new HistoricalSampleGate(ds.selected,fw,ds.rows,hist,o+DELAY,DELAY),new HistoricalSampleGate(ds.selected,sw,ds.rows,hist,o+DELAY,DELAY),new HistoricalSampleGate(ds.selected,pw,ds.rows,hist,o+DELAY,DELAY)};
+            if(selected.target){Forecast.Result r=Forecast.compute(ds.catalog,hist,selected,o+DELAY,Structure.analyze(Structure.tail(own,600)),new FeatureCache(ds.catalog,hist),gates[0]);
                 boolean ok=r.available()&&r.origin==o;p[0]=new Path(r.state,ok?r.low:null,ok?r.median:null,ok?r.high:null);}
             else p[0]=new Path("NOT_FORECAST_TARGET",null,null,null);
-            p[1]=scalp(own,new TreeMap<>(),o,false);
-            p[2]=scalp(own,hist.getOrDefault(peer,Collections.emptyNavigableMap()),o,true);
+            p[1]=scalp(own,new TreeMap<>(),o,false,gates[1]);
+            p[2]=scalp(own,hist.getOrDefault(peer,Collections.emptyNavigableMap()),o,true,gates[2]);
             boolean[] valid=new boolean[3];boolean all=true;JSONArray candidates=new JSONArray();
             for(int i=0;i<3;i++){
-                valid[i]=p[i].valid(o,o+DELAY,anchor);all&=valid[i];JSONObject c=new JSONObject().put("model",NAMES[i]).put("state",p[i].state).put("issued",valid[i]);
+                valid[i]=p[i].valid(o,o+DELAY,anchor);all&=valid[i];JSONObject c=new JSONObject().put("model",NAMES[i]).put("state",p[i].state).put("issued",valid[i]).put("historical_feature_rejections",gates[i].featureRejected).put("historical_label_rejections",gates[i].labelRejected).put("historical_fit_rejections",gates[i].fitRejected);
                 if(valid[i]){for(int h=0;h<5;h++){separate[i][h].issued++;group[i][h].issued++;}c.put("output_sha",ModelInputIdentity.output(anchor,p[i].lo,p[i].mid,p[i].hi));}
                 candidates.put(c);
             }
@@ -131,7 +135,7 @@ public final class MultiMarketStudy {
         JSONObject byRegime=new JSONObject();for(Map.Entry<String,Loss[][]> e:regimes.entrySet())byRegime.put(e.getKey(),json(e.getValue()));
         return new JSONObject().put("version",VERSION).put("dataset_sha",datasetHash).put("selected",ds.selected).put("peer",peer).put("start",ds.start).put("end",ds.end).put("frozen",ds.frozen)
             .put("scheduled",scheduled).put("stride_minutes",step/MIN).put("delay_ms",DELAY).put("slots",slots).put("paired_persistence",json(separate)).put("common_three_models",json(common)).put("by_m15_raw_state",byRegime)
-            .put("limits","Fixed default catalog, strict local available_at at outer decision and retrospective conflict quarantine; not exact dynamic live registry or historical feature availability at inner origins. Bounded development VALIDATION only; no TEST read, no significance, no promotion. No quote gates or execution.");
+            .put("limits","Fixed default catalog, strict local available_at at outer decision and retrospective conflict quarantine; inner historical feature parity gate rejects late outer-visible rows in relevant windows, all 5 labels must be known at fit cutoff; not exact dynamic live registry or full live execution parity. Bounded development VALIDATION only; no TEST read, no significance, no promotion. No quote gates or execution.");
     }
     public static String report(JSONObject result)throws JSONException{
         StringBuilder s=new StringBuilder("MULTI_MARKET_REPLAY · ").append(result.getString("selected")).append("\n").append(result.getString("dataset_sha")).append("\nОкон ").append(result.getInt("scheduled")).append(" · шаг ").append(result.getLong("stride_minutes")).append(" мин");

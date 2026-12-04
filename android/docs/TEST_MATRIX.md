@@ -108,3 +108,5 @@ L06.5 required ActualCohortDeviceTest: future plan cannot be replaced or sealed;
 Integrated gate: CI 89 compile failure fixed; CI 90 failed only BuildIdentityDeviceTest old schema text (34/35 passed), actual Store schema assertion updated to v7. CI 91 independent walk-forward passed. Combined candidate includes future VALIDATION mutation check, exact build identity, all existing tests. Combined CI pending.
 
 Required MultiMarketDeviceTest: fixed catalog roundtrip, late peer and future candle excluded, TEST decision refused, scheduled denominator, corrupt checksum rejected. Synthetic test only; full live parity and actual predictive skill not established.
+
+L06 hardening: HistoricalSampleGateTest rejects late historical peer, late training label and future sample; existing walk-forward/multi-market instrumentation still required. CI pending.

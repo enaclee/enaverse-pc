@@ -25,6 +25,9 @@ public final class Forecast {
         return compute(markets,hist,m,now,levels,new FeatureCache(markets,hist));
     }
     static Result compute(Map<String,Market> markets,Map<String,NavigableMap<Long,Bar>> hist,Market m,long now,Structure.Result levels,FeatureCache cache){
+        return compute(markets,hist,m,now,levels,cache,null);
+    }
+    static Result compute(Map<String,Market> markets,Map<String,NavigableMap<Long,Bar>> hist,Market m,long now,Structure.Result levels,FeatureCache cache,HistoricalSampleGate gate){
         NavigableMap<Long,Bar> h=hist.get(m.id);if(h==null||h.isEmpty())return none("NO_HISTORY",0,0,0,Double.NaN,Double.NaN,Double.NaN);
         long end=h.lastKey();if(now-end-MIN>120000||end+MIN>now)return none("STALE_HISTORY",0,0,0,Double.NaN,Double.NaN,Double.NaN);
         int key=cache.bucket(m,end);if(key<0)return none("MISSING_ALIGNED_CONTEXT",0,0,0,Double.NaN,Double.NaN,Double.NaN);
@@ -32,6 +35,7 @@ public final class Forecast {
         long first=Math.max(h.firstKey()+3*MIN,end-4000*MIN);
         // Fixed UTC grid; forward windows never overlap. No future-derived features.
         for(long t=first+(H*MIN-first%(H*MIN))%(H*MIN);t+H*MIN<=end;t+=H*MIN){
+            if(gate!=null&&(!gate.features(t)||!gate.labels(t)))continue;
             int k=cache.bucket(m,t);if(k<0)continue;
             double[] p=new double[H];boolean ok=true;for(int j=1;j<=H;j++){Bar a=h.get(t),b=h.get(t+j*MIN);if(a==null||b==null){ok=false;break;}p[j-1]=bps(b.c,a.c);}
             if(ok)all.add(new Sample(t,k,p));
@@ -39,7 +43,7 @@ public final class Forecast {
         if(all.size()<120)return none("INSUFFICIENT_HISTORY",all.size(),0,0,Double.NaN,Double.NaN,Double.NaN);
         long cut=all.get((int)(all.size()*.7)).t;
         ArrayList<Sample> train=new ArrayList<>(),test=new ArrayList<>();
-        for(Sample s:all){if(s.t+H*MIN<cut)train.add(s);else if(s.t>=cut+H*MIN)test.add(s);}
+        for(Sample s:all){if(s.t+H*MIN<cut){if(gate==null||gate.fit(s.t,cut))train.add(s);}else if(s.t>=cut+H*MIN)test.add(s);}
         if(train.size()<70||test.size()<30)return none("INSUFFICIENT_HOLDOUT",train.size(),test.size(),0,Double.NaN,Double.NaN,Double.NaN).withMembership(membership(train,test,Collections.emptyList(),Collections.emptyList()));
         Map<Integer,Double> med=new HashMap<>();for(int k=0;k<8;k++){List<Sample> g=group(train,k);if(g.size()>=12)med.put(k,terminal(g));}
         double base=terminal(train),err=0,zero=0,be=0,ke=0,kz=0,kb=0;int n=0,kn=0;

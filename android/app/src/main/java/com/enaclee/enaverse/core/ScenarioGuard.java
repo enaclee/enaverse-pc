@@ -8,10 +8,10 @@ public final class ScenarioGuard{
         if(origin<=0||low==null||mid==null||high==null||low.length!=5||mid.length!=5||high.length!=5||!Market.positive(anchor))return State.WAITING;
         if(now<origin||now-origin>=Market.MIN||quote.publishedAt<origin)return State.EXPIRED;
         for(int i=0;i<5;i++)if(!Market.positive(low[i])||!Market.positive(mid[i])||!Market.positive(high[i])||low[i]>mid[i]||mid[i]>high[i])return State.WAITING;
-        // First-minute envelope is a conservative display guard only, not a statistical intraminute bound.
-        double spread=quote.ask-quote.bid,margin=Math.max(2*spread,Math.max(Math.abs(mid[0]-anchor),.25*(high[0]-low[0])));
+        // First-minute envelope and counter-move threshold are display guards, not statistical intraminute bounds.
+        double spread=quote.ask-quote.bid,margin=Math.max(2*spread,.20*(high[0]-low[0]));
         if(quote.bid>Math.max(anchor,high[0])+spread||quote.ask<Math.min(anchor,low[0])-spread||
-            mid[0]<anchor&&quote.bid>anchor+margin||mid[0]>anchor&&quote.ask<anchor-margin)return State.CONFLICT;
+            mid[0]<anchor&&quote.mid()>anchor+margin||mid[0]>anchor&&quote.mid()<anchor-margin)return State.CONFLICT;
         return State.CURRENT;
     }
 }

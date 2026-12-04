@@ -17,7 +17,10 @@ public class ScenarioGuardTest{
         double[] upLo={99,100,101,102,103},upMid={101,102,103,104,105},upHi={102,103,104,105,106};
         assertEquals(ScenarioGuard.State.CONFLICT,ScenarioGuard.assess(o,now,100,downLo,downMid,downHi,new Market.Quote(now,now,103,103.1,0),true));
         assertEquals(ScenarioGuard.State.CONFLICT,ScenarioGuard.assess(o,now,100,upLo,upMid,upHi,new Market.Quote(now,now,96.9,97,0),true));
-        assertEquals(ScenarioGuard.State.CURRENT,ScenarioGuard.assess(o,now,100,downLo,downMid,downHi,new Market.Quote(now,now,100.2,100.3,0),true));
+        assertEquals(ScenarioGuard.State.CURRENT,ScenarioGuard.assess(o,now,100,downLo,downMid,downHi,new Market.Quote(now,now,100.3,100.5,0),true));
+        // A meaningful counter-move inside the outer band still invalidates the stale direction.
+        assertEquals(ScenarioGuard.State.CONFLICT,ScenarioGuard.assess(o,now,100,downLo,downMid,downHi,new Market.Quote(now,now,100.7,100.9,0),true));
+        assertEquals(ScenarioGuard.State.CONFLICT,ScenarioGuard.assess(o,now,100,upLo,upMid,upHi,new Market.Quote(now,now,99.1,99.3,0),true));
     }
     @Test public void refusesMalformedOrFutureScenarios(){
         long o=1800000000000L,now=o+20000;double[] lo={98,97,96,95,94},mid={99,98,97,96,95},hi={101,101,101,101,101};

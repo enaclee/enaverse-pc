@@ -11,8 +11,8 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 | L06 | Independent validation | ENGINEERING_CHECKPOINT — runs 79–105 verified; report consistency and capacity candidate; scientific acceptance OPEN; L07 research-only allowed, promotion blocked |
 | L07 | Model library | IN_PROGRESS — L07.1 verified CI 110; L07.2 verified CI 113; L07.3 verified CI 116; L07.4–8 integrated research and typed artifact candidate; evidence/source gates open; no live promotion |
 | L08 | Calibration | ENGINEERING_CI_126_PASSED — independent evidence/live integration gates remain open |
-| L09 | Hypotheses | IN_PROGRESS — bounded hypothesis workers, durable graph/retests and archive UI candidate |
-| L10 | Adaptive lifecycle | NOT_STARTED |
+| L09 | Hypotheses | ENGINEERING_CI_132_PASSED — independent empirical evidence pending |
+| L10 | Adaptive lifecycle | IN_PROGRESS — frozen candidate, later-window OOS, actual shadow, drift, research reference candidate |
 | L11 | Agents / performance | NOT_STARTED |
 | L12 | Product workspaces | NOT_STARTED |
 | L13 | Assistant | NOT_STARTED |

@@ -221,3 +221,5 @@ L09 final hardening: one-generation replication, same-template and coefficient-s
 L09 factor control: predeclared BTC/ETH market proxy, TRAIN-only partial residual projections, matched lag comparison and delayed-factor refusal fixture. Retest result binds parent identity. Regime transition requires registered >=530 lookback. Combined CI pending.
 
 CI128 compiled and AndroidJUnitRunner passed 58/58; required scanner failed due data package path. Exact qualified identity fix added. Final CI pending.
+
+L09 CI132 passed; L10 candidate fixed Ridge artifact training, development calibrator, 12-day later OOS and actual 14-day shadow, per-artifact/horizon drift, matched frozen research champion comparison, transactional owner-approved selection/revert. Production blocked; CI pending.

@@ -16,6 +16,8 @@ REQUIRED = {
     "FamilyIntervalAuditDeviceTest": {"earlyOnlyExpansionAndLaterMetrics", "insufficientCalibrationRefusesAllHorizons"},
     "HypothesisEngineDeviceTest": {"plantedVolumeEffectAndNullHoldout", "missingSourcesAndTestMutation", "matchedLeadLagControlsFixedFactor"},
     "com.enaclee.enaverse.data.HypothesisJournalDeviceTest": {"durableDuplicateAndRetestExecution"},
+    "LifecycleStudyDeviceTest": {"fixedFitMaturedLabelsAndTestIsolation", "futureWindowAndInsufficientEvidence", "controlledDriftAndDelayedLabels"},
+    "com.enaclee.enaverse.data.ModelLifecycleDeviceTest": {"restartAndBlockedPromotionRace", "interruptedTrainingPreservesReservation"},
     "CalibrationDeviceTest": {"intervalRankAndTemperatureHeldOut", "actualCalibrationDagExplanationAndTestIsolation"},
     "ModelArtifactScopeDeviceTest": {"typedScopeAndArtifactMismatchAreRejected"},
     "ResearchRegistryDeviceTest": {"registryUniqueAndAdvancedGateBlocked", "sharedRunnerBindsProtocolAndReusesVerifiedResult"},

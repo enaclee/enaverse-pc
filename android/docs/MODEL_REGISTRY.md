@@ -38,3 +38,5 @@ Runtime ResearchStudyRegistry enumerates all new implemented research families a
 Typed portable protocol updates: regression-family-development-v2, flow-imbalance-ablation-v2, volatility-range-development-v2, forecast-v2-regime-development-v3, cscalp-v2-matched-development-v3. All actual research predictions use checked fit->serialize->restore, scoped to dataset and horizon/cutoff. No external provenance claim or promotion.
 
 L08 calibration candidate: ridge-calibration-development-v1 plus separate direction-softmax-fixed-v1, held-out split and temperature grid. RESEARCH_ONLY / NOT_CALIBRATED; no live replacement.
+
+L10 lifecycle-ridge-v1 / lifecycle-fixed-oos-v1 / lifecycle-forward-v1 / drift-block-ewma-v1 / research-champion-v1. Frozen research reference only. No production promotion or independent certification.

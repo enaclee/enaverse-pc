@@ -156,3 +156,5 @@ HypothesisJournalDeviceTest additionally checks actual replication output and no
 HypothesisEngineDeviceTest matchedLeadLagControlsFixedFactor: planted peer lag with common factor, train-only choice, matched outer denominator, late factor refusal. CI pending.
 
 CI128 runner passed all 58, checker package mismatch corrected with qualified class identity and package self-tests. Final CI pending.
+
+L10 required LifecycleStudyDeviceTest causal maturity/TEST isolation, frozen later-window insufficient evidence, controlled feature/skill/coverage drift and delayed labels; ModelLifecycleDeviceTest failed candidate restart, duplicate, stale revision, blocked promotion and interrupted training reservation. ChampionChallengerTest fail-closed revision/production. CI pending.

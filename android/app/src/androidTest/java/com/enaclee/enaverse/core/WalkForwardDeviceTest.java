@@ -14,7 +14,7 @@ public class WalkForwardDeviceTest{
         return new ResearchDataset("linear:BTCUSDT",start,start+2400*MIN,start+2401*MIN,start+1400*MIN,start+2000*MIN,2,5,5,0,rows);
     }
     @Test public void testPartitionMutationCannotChangeWalkForwardAndTrainIsPurged()throws Exception{
-        String hash="a".repeat(64);JSONObject a=WalkForward.evaluate(fixture(2400),hash),b=WalkForward.evaluate(fixture(2000),hash);
+        String hash=TestStrings.repeat('a',64);JSONObject a=WalkForward.evaluate(fixture(2400),hash),b=WalkForward.evaluate(fixture(2000),hash);
         assertEquals(a.toString(),b.toString());assertTrue(a.getInt("common_pairs")>0);
         JSONObject later=WalkForward.evaluate(fixture(1800),hash);JSONArray before=a.getJSONArray("slots"),after=later.getJSONArray("slots");long limit=1800000000000L+1800*MIN;
         for(int i=0;i<before.length();i++){JSONObject v=before.getJSONObject(i);if(v.getLong("origin")+5*MIN<=limit)assertEquals(v.toString(),after.getJSONObject(i).toString());}

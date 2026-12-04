@@ -11,7 +11,7 @@ public class VolatilityRangeDeviceTest{
         return new ResearchDataset("linear:BTCUSDT",t,t+1200*MIN,t+1201*MIN,t+720*MIN,t+960*MIN,31,5,5,0,r);
     }
     @Test public void zeroVolAndNoHitGoldenAndTestIsolation()throws Exception{
-        String hash="a".repeat(64);JSONObject a=VolatilityRangeStudy.evaluate(fixture(0),hash),b=VolatilityRangeStudy.evaluate(fixture(100),hash);
+        String hash=TestStrings.repeat('a',64);JSONObject a=VolatilityRangeStudy.evaluate(fixture(0),hash),b=VolatilityRangeStudy.evaluate(fixture(100),hash);
         assertEquals(a.toString(),b.toString());assertTrue(a.getInt("scored")>0);assertEquals(a.getInt("scheduled"),a.getJSONArray("slots").length());
         assertEquals(0,a.getJSONObject("volatility").getJSONObject("volatility-ridge").getDouble("mae"),1e-10);
         JSONObject h=a.getJSONObject("range_hit");assertEquals(a.getInt("scored"),h.getJSONArray("confusion").getJSONArray(0).getInt(0));assertTrue(h.isNull("balanced_accuracy"));

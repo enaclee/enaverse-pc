@@ -5,7 +5,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class RegimeForecastDeviceTest{
-    private static final long T=1800000000000L;private static final String HASH="a".repeat(64),M="linear:BTCUSDT";
+    private static final long T=1800000000000L;private static final String HASH=TestStrings.repeat('a',64),M="linear:BTCUSDT";
     private ResearchDataset fixture(boolean mutate,boolean late){
         List<ResearchDataset.Row> rows=new ArrayList<>();
         for(int i=0;i<4800;i++){

@@ -7,7 +7,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * raw L05 M1 or M15 state. Same strictly causal features for both, no live publication.
  * A dataset defines one horizon; no TEST scoring or parameter selection on VALIDATION. */
 public final class RegimeForecastStudy {
-    public static final String VERSION="forecast-v2-regime-development-v1";
+    public static final String VERSION="forecast-v2-regime-development-v2";
     public static final int LOOKBACK=525,MAX_POOL=2048,MAX_ORIGINS=256,MIN_TRAIN=100,MIN_GROUP=30,FOLD_MINUTES=360;
     private static final String[] NAMES={"persistence","train-median","forecast-v2-m1","forecast-v2-m15"};
     private static final double[] Q={.1,.5,.9};
@@ -64,22 +64,23 @@ public final class RegimeForecastStudy {
             for(Group g:m1.values())g.seal(MIN_GROUP);for(Group g:m15.values())g.seal(MIN_GROUP);
         }
         Group group(int i,Input x){return (i==2?m1:m15).get(i==2?x.m1:x.m15);}
-        JSONObject json(long cutoff)throws JSONException{
+        JSONObject json(long cutoff,ResearchDataset d,String datasetHash)throws JSONException{
             JSONObject a=new JSONObject(),b=new JSONObject();for(Map.Entry<RegimeDetector.State,Group> e:m1.entrySet())a.put(e.getKey().name(),e.getValue().json());for(Map.Entry<RegimeDetector.State,Group> e:m15.entrySet())b.put(e.getKey().name(),e.getValue().json());
-            JSONObject payload=new JSONObject().put("version",VERSION).put("cutoff",cutoff).put("global",global.json()).put("m1",a).put("m15",b);
+            JSONArray identity=new JSONArray();for(Example e:global.train)identity.put(new JSONArray().put(e.x.origin).put(e.x.hash).put(e.x.m1.name()).put(e.x.m15.name()).put(e.available).put(e.label));
+            JSONObject payload=new JSONObject().put("version",VERSION).put("market",d.market).put("dataset_sha",datasetHash).put("horizon",d.horizon).put("embargo",d.embargo).put("delay_ms",d.decisionDelayMs).put("training_sha",RidgeReturnModel.sha(identity.toString())).put("cutoff",cutoff).put("global",global.json()).put("m1",a).put("m15",b);
             return new JSONObject().put("payload",payload).put("sha256",RidgeReturnModel.sha(payload.toString()));
         }
     }
     private static final class Loss{
-        final ValidationStatistics evidence=new ValidationStatistics();int n,issued,covered;double abs,sq,bias,width,interval,medianBase;double[] pin=new double[3];
+        final ValidationStatistics evidence=new ValidationStatistics();int n,issued,covered;double abs,sq,bias,width,interval,medianBase,zeroBase;double[] pin=new double[3];
         void add(long o,double y,double[] p,double median){
-            evidence.add(o,y,p[1]);n++;double e=p[1]-y;abs+=Math.abs(e);sq+=e*e;bias+=e;medianBase+=Math.abs(y-median);width+=p[2]-p[0];if(y>=p[0]&&y<=p[2])covered++;
+            evidence.add(o,y,p[1]);n++;double e=p[1]-y;abs+=Math.abs(e);sq+=e*e;bias+=e;medianBase+=Math.abs(y-median);zeroBase+=Math.abs(y);width+=p[2]-p[0];if(y>=p[0]&&y<=p[2])covered++;
             interval+=p[2]-p[0]+10*Math.max(0,p[0]-y)+10*Math.max(0,y-p[2]);
             for(int j=0;j<3;j++){double r=y-p[j];pin[j]+=r>=0?Q[j]*r:(Q[j]-1)*r;}
         }
         JSONObject json(int scheduled)throws JSONException{
             return new JSONObject().put("evidence",evidence.json(scheduled,issued,4)).put("mae",avg(abs,n)).put("rmse",n==0?JSONObject.NULL:Math.sqrt(sq/n))
-                .put("bias",avg(bias,n)).put("train_median_mae",avg(medianBase,n)).put("skill_vs_train_median",medianBase>0?1-abs/medianBase:JSONObject.NULL)
+                .put("bias",avg(bias,n)).put("persistence_mae",avg(zeroBase,n)).put("train_median_mae",avg(medianBase,n)).put("skill_vs_train_median",medianBase>0?1-abs/medianBase:JSONObject.NULL)
                 .put("coverage",avg(covered,n)).put("width",avg(width,n)).put("interval_score",avg(interval,n))
                 .put("pinball",new JSONArray().put(avg(pin[0],n)).put(avg(pin[1],n)).put(avg(pin[2],n)));
         }
@@ -114,7 +115,7 @@ public final class RegimeForecastStudy {
             cancel();if(d.partition(o)!=ResearchDataset.Partition.VALIDATION)continue;scheduled++;
             long cutoff=Math.max(d.trainEnd,o/(FOLD_MINUTES*MIN)*(FOLD_MINUTES*MIN));
             if(cutoff!=last){
-                fit=new Fit(pool,cutoff,d.horizon,d.embargo);JSONObject artifact=fit.json(cutoff);fitHash=artifact.getString("sha256");folds.put(artifact);last=cutoff;
+                fit=new Fit(pool,cutoff,d.horizon,d.embargo);JSONObject artifact=fit.json(cutoff,d,hash);fitHash=artifact.getString("sha256");folds.put(artifact);last=cutoff;
             }
             JSONObject slot=new JSONObject().put("origin",o).put("fit_sha",fitHash);
             Input x=input(d,rows,o);if(x==null){slots.put(slot.put("state","MATCHED_INPUT_UNAVAILABLE"));continue;}inputs++;
@@ -140,7 +141,7 @@ public final class RegimeForecastStudy {
     }
     public static String report(JSONObject out)throws JSONException{
         StringBuilder s=new StringBuilder("L07.3 · FORECAST V2\nГоризонт ").append(out.getJSONObject("protocol").getInt("horizon")).append(" мин\nОкон ").append(out.getInt("scheduled")).append(" · доступные входы ").append(out.getInt("eligible_inputs"));
-        JSONObject m=out.getJSONObject("separate");for(String name:NAMES){JSONObject a=m.getJSONObject(name),e=a.getJSONObject("evidence");s.append("\n\n").append(name).append(" · n=").append(e.getInt("scored")).append(" · MAE ").append(a.get("mae")).append(" / TRAIN median ").append(a.get("train_median_mae")).append("\n").append(e.getString("state"));}
+        JSONObject m=out.getJSONObject("separate");for(String name:NAMES){JSONObject a=m.getJSONObject(name),e=a.getJSONObject("evidence");s.append("\n\n").append(name).append(" · n=").append(e.getInt("scored")).append(" · MAE ").append(a.get("mae")).append(" / persistence ").append(a.get("persistence_mae")).append(" / TRAIN median ").append(a.get("train_median_mae")).append("\n").append(e.getString("state"));}
         return s.append("\n\n").append(out.getString("limits")).toString();
     }
 }

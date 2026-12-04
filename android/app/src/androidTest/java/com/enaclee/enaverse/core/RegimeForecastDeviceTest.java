@@ -21,7 +21,7 @@ public class RegimeForecastDeviceTest{
         assertEquals(n,common.getJSONObject("forecast-v2-m15").getJSONObject("evidence").getInt("scored"));
         assertEquals(n,common.getJSONObject("train-median").getJSONObject("evidence").getInt("scored"));
         JSONArray f=a.getJSONArray("folds");for(int i=0;i<f.length();i++){
-            JSONObject art=f.getJSONObject(i),p=art.getJSONObject("payload");assertEquals(RidgeReturnModel.sha(p.toString()),art.getString("sha256"));
+            JSONObject art=f.getJSONObject(i),p=art.getJSONObject("payload");assertEquals(RidgeReturnModel.sha(p.toString()),art.getString("sha256"));assertEquals(M,p.getString("market"));assertEquals(HASH,p.getString("dataset_sha"));assertEquals(5,p.getInt("horizon"));assertTrue(p.getString("training_sha").matches("[0-9a-f]{64}"));
             JSONArray ids=p.getJSONObject("global").getJSONArray("origins");for(int j=0;j<ids.length();j++)assertTrue(ids.getLong(j)+10*MIN<=p.getLong("cutoff"));
         }
         JSONObject late=RegimeForecastStudy.evaluate(fixture(false,true),HASH);assertEquals(0,late.getInt("eligible_inputs"));assertEquals(0,late.getJSONObject("separate").getJSONObject("forecast-v2-m15").getJSONObject("evidence").getInt("scored"));

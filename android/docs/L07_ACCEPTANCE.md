@@ -7,3 +7,5 @@ L07.1 passed CI 110; L07.2 candidate adds matched Own/Peer x equal/weighted anal
 L07.2 follow-up candidate: preregister finite K x group weight grid (16/32 x 1/.5/2, 24 inner trials across four candidates), inner MAE only and deterministic tie order. Add unconditional TRAIN median on identical scored rows and skill versus median. No outer tuning or validation claim; generic adapter and rolling refit still pending.
 
 L07.2 verified CI 113. L07.3 candidate adds separate raw M1/M15 regime-conditional quantiles using canonical L05 detector, causal complete 525-minute lookback, purged rolling fit, explicit insufficient-group abstention, baseline and common-origin metrics. Per selected 1–5 horizon. Archived protocol/fit hashes, no TEST. Generic artifact adapter, confirmed live state, calibration and real independent evidence remain open. CI pending.
+
+Forecast v2 protocol v2 binds fold identity to market/dataset/horizon/delay/embargo and hashes actual ordered as-of input digests, state, label and availability. Paired persistence MAE explicit in report. CI pending.

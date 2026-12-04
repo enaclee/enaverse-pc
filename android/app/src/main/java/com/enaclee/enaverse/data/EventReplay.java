@@ -83,7 +83,7 @@ public final class EventReplay {
         }
     }
     private static final class State implements EventCaptureReader.Observer {
-        final long cutoff;String market,symbol;long previous,utc,elapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames,applicationResults,recordedApplied,recordedIgnored,recordedRejected,applicationErrors;int generation=-1;boolean found;
+        final long cutoff;String market,symbol;long previous,utc,elapsed,lastFrameUtc,lastFrameElapsed,frames,applied,ignored,rejected,gaps,resets,tradeRows,unsupportedFrames,applicationResults,recordedApplied,recordedIgnored,recordedRejected,applicationErrors;int generation=-1;boolean found;
         final TopBook top=new TopBook();final Book book=new Book();final OrderFlow flow=new OrderFlow();final DerivativeState derivatives=new DerivativeState();
         Market.Quote q1,q50;
         final Liquidations liq=new Liquidations();
@@ -110,13 +110,18 @@ public final class EventReplay {
             if(seq>cutoff)return;
             byte[] data=raw.getBytes(StandardCharsets.UTF_8);
             fingerprint.writeLong(seq);fingerprint.writeLong(received);fingerprint.writeLong(monotonic);fingerprint.writeInt(g);fingerprint.writeUTF(kind);fingerprint.writeInt(data.length);fingerprint.write(data);
-            boolean discontinuity=seq!=previous+1||generation!=-1&&generation!=g||previous>0&&(received<utc||monotonic<elapsed);
+            // Receipt order and application/control order are distinct with bounded ingress.
+            boolean isFrame="FRAME".equals(kind),newGeneration=generation!=-1&&generation!=g;
+            if(newGeneration){lastFrameUtc=lastFrameElapsed=0;}
+            boolean discontinuity=seq!=previous+1||newGeneration||isFrame&&lastFrameUtc>0&&(received<lastFrameUtc||monotonic<lastFrameElapsed);
+            if(isFrame){lastFrameUtc=received;lastFrameElapsed=monotonic;}
             if(seq>previous+1)gaps+=seq-previous-1;
             if(discontinuity)reset(received);
             previous=seq;utc=received;elapsed=monotonic;generation=g;found=seq==cutoff;
             if(!"FRAME".equals(kind)){
                 switch(kind){
                     case "CONNECT":case "OPEN":case "DISCONNECT":case "REFRESH":case "STOP_CHANNEL":case "MARKET_REMOVED":case "PARSE_OR_PROCESS_ERROR":reset(received);break;
+                    case "INGRESS_GAP":gaps++;reset(received);break;
                     case "BOOK_RESET":resetBook("1".equals(raw));break;
                     case "APPLY_RESULT":{
                         EventCaptureReader.ApplicationResult a=EventCaptureReader.ApplicationResult.parse(raw,seq-1);

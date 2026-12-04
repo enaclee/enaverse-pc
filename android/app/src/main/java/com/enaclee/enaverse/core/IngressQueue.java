@@ -10,13 +10,20 @@ public final class IngressQueue implements AutoCloseable{
     private final int limit,charsLimit,frameLimit;
     private final ArrayDeque<Frame> queue=new ArrayDeque<>();
     private final LinkedHashMap<String,Frame> gaps=new LinkedHashMap<>();
-    private final Map<String,Integer> poisoned=new HashMap<>();
+    private final Map<String,Integer> poisoned=new HashMap<>(),generations=new HashMap<>();
     private int chars,peak;private long offered,accepted,lost,processed,stale,failed,gapCount,closedDrops;private boolean closed;
     public IngressQueue(int limit,int charsLimit,int frameLimit){if(limit<1||limit>4096||frameLimit<1||charsLimit<frameLimit)throw new IllegalArgumentException("Ingress bounds");this.limit=limit;this.charsLimit=charsLimit;this.frameLimit=frameLimit;}
     private static void channel(String c){if(!"spot".equals(c)&&!"linear".equals(c))throw new IllegalArgumentException("Unknown channel");}
+    /** Connection transition consumes queued old-generation frames, never newer ones. */
+    public synchronized void advance(String c,int g){
+        channel(c);if(g<generations.getOrDefault(c,-1))return;generations.put(c,g);
+        for(Iterator<Frame> it=queue.iterator();it.hasNext();){Frame f=it.next();if(c.equals(f.channel)&&f.generation<g){chars-=f.raw.length();it.remove();stale++;}}
+        Frame gap=gaps.get(c);if(gap!=null&&gap.generation<g)gaps.remove(c);
+    }
     public synchronized boolean offer(String c,int g,String raw,long utc,long elapsed){
         channel(c);offered++;
         if(closed){closedDrops++;return false;}
+        if(g<generations.getOrDefault(c,-1)){stale++;return false;}
         if(poisoned.getOrDefault(c,-1)>=g){lost++;return false;}
         if(raw==null||raw.length()>frameLimit||queue.size()>=limit||raw.length()>charsLimit-chars){
             lost++;gapCount++;poisoned.put(c,g);
@@ -31,7 +38,7 @@ public final class IngressQueue implements AutoCloseable{
         if(!gaps.isEmpty()){Iterator<Frame> i=gaps.values().iterator();Frame f=i.next();i.remove();return f;}
         Frame f=queue.removeFirst();chars-=f.raw.length();return f;
     }
-    public synchronized boolean poisoned(Frame f){return poisoned.getOrDefault(f.channel,-1)>=f.generation;}
+    public synchronized boolean poisoned(Frame f){return poisoned.getOrDefault(f.channel,-1)>=f.generation||generations.getOrDefault(f.channel,-1)>f.generation;}
     public synchronized void done(boolean applied,boolean error){if(error)failed++;else if(applied)processed++;else stale++;}
     public synchronized long lost(){return lost;}
     public synchronized int depth(){return queue.size();}

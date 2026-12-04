@@ -233,3 +233,5 @@ L10 final verification: exact training-example re-fit/digest at lifecycle transi
 L10 legacy ResearchExperience versioned, fixed 7-day windows and matured lineage, old 30-point heuristic removed; shadow priority and OOD input telemetry verification. CI pending.
 
 L11 candidate: bounded ingress queue and explicit generation recovery, recent latency quantiles for ingestion, M1 writes and stages, device/disk/heap telemetry. L10 CI137 two fixes pending separate CI. Physical ARM baseline not measured; no claimed speedup.
+
+L11 ingestion generation/epoch hardening, gap-aware capture replay, immutable snapshot maps, strict revision guards and per-topic rate/latency. CI pending.

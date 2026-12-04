@@ -29,7 +29,7 @@ public final class BybitFeed implements AutoCloseable {
         Channel(String c){category=c;}
         synchronized boolean current(int g){return !closed&&g==generation;}
         synchronized void connect(){
-            if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();initialRequests.clear();int g=++generation;last=SystemClock.elapsedRealtime();captureControl("CONNECT");core.connection(category,"Соединение…");
+            if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();initialRequests.clear();int g=++generation;ingress.advance(category,g);last=SystemClock.elapsedRealtime();captureControl("CONNECT");core.connection(category,"Соединение…");
             ws=client.newWebSocket(new Request.Builder().url("wss://stream.bybit.com/v5/public/"+category).build(),new WebSocketListener(){
                 @Override public void onOpen(WebSocket s,Response r){
                     synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.reset();captureControl("OPEN");
@@ -38,7 +38,7 @@ public final class BybitFeed implements AutoCloseable {
                 }
                 @Override public void onMessage(WebSocket s,String raw){
                     long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
-                    if(closed||g!=generation)return;last=elapsed;ingress.offer(category,g,raw,utc,elapsed);
+                    if(closed||g!=generation)return;last=elapsed;if(!ingress.offer(category,g,raw,utc,elapsed)&&g==generation&&!closed)core.markIngressGap(category);
                 }
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
@@ -107,11 +107,11 @@ public final class BybitFeed implements AutoCloseable {
         }
         synchronized void retry(int g,String why){retry(g,why,0);}
         synchronized void retry(int g,String why,long minimumDelayMs){
-            if(!current(g)||pending)return;captureControl("DISCONNECT");generation++;opened=false;subscriptions.reset();WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,Math.max(delay,minimumDelayMs),TimeUnit.MILLISECONDS);
+            if(!current(g)||pending)return;captureControl("DISCONNECT");generation++;ingress.advance(category,generation);opened=false;subscriptions.reset();WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,Math.max(delay,minimumDelayMs),TimeUnit.MILLISECONDS);
         }
         synchronized void pulse(){if(closed)return;long elapsed=SystemClock.elapsedRealtime();for(SubscriptionTracker.Request expired:subscriptions.expire(elapsed))complete(expired,Ack.TIMEOUT,System.currentTimeMillis(),elapsed,"");if(category.equals("linear"))for(Market m:core.expireDated(System.currentTimeMillis()))remove(m);if(ws!=null){if(SystemClock.elapsedRealtime()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis(),SystemClock.elapsedRealtime());}}
-        synchronized void refresh(){if(closed)return;captureControl("REFRESH");generation++;if(ws!=null)ws.cancel();ws=null;connect();}
-        synchronized void stop(){captureControl("STOP_CHANNEL");generation++;opened=false;subscriptions.reset();if(ws!=null)ws.cancel();ws=null;}
+        synchronized void refresh(){if(closed)return;captureControl("REFRESH");generation++;ingress.advance(category,generation);if(ws!=null)ws.cancel();ws=null;connect();}
+        synchronized void stop(){captureControl("STOP_CHANNEL");generation++;ingress.advance(category,generation);opened=false;subscriptions.reset();if(ws!=null)ws.cancel();ws=null;}
     }
     public BybitFeed(Engine core){this(core,null);}
     public BybitFeed(Engine core,EventRecorder recorder){this(core,recorder,null,null);}
@@ -250,5 +250,5 @@ public final class BybitFeed implements AutoCloseable {
     private boolean savePlan(String key,HistoryPlan p)throws JSONException{
         return checkpoints.edit().putString(key,new JSONObject().put("floor",p.floor).put("end",p.end).put("cursor",p.cursor).toString()).commit();
     }
-    @Override public void close(){closed=true;ingress.close();Thread w=ingressWorker;if(w!=null)w.interrupt();for(Channel c:channels.values())c.stop();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();}
+    @Override public void close(){closed=true;ingress.close();Thread w=ingressWorker;if(w!=null)w.interrupt();for(Channel c:channels.values())c.stop();if(w!=null&&w!=Thread.currentThread())try{w.join(5000);}catch(InterruptedException e){Thread.currentThread().interrupt();}timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();}
 }

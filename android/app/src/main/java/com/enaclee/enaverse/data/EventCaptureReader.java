@@ -9,7 +9,7 @@ import com.enaclee.enaverse.core.FeedTelemetry;
 /** Bounded archive verification only. No replay or live engine mutation. */
 public final class EventCaptureReader {
     private static final int MAX_RAW=4*65536;
-    private static final Set<String> KINDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("CONNECT","OPEN","FRAME","SUB_REQUEST","SUB_RESULT","BOOK_RESET","DISCONNECT","REFRESH","STOP_CHANNEL","MARKET_REMOVED","PARSE_OR_PROCESS_ERROR","APPLY_RESULT")));
+    private static final Set<String> KINDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("CONNECT","OPEN","FRAME","SUB_REQUEST","SUB_RESULT","BOOK_RESET","DISCONNECT","REFRESH","STOP_CHANNEL","MARKET_REMOVED","PARSE_OR_PROCESS_ERROR","INGRESS_GAP","APPLY_RESULT")));
     private EventCaptureReader(){}
     public static final class Summary {
         public final String market,reason,sha256;

@@ -17,7 +17,8 @@ public final class DeviceBudget {
             boolean saver=power!=null&&power.isPowerSaveMode(),charging=battery!=null&&battery.isCharging();
             int charge=battery==null?-1:battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);if(charge<0||charge>100)charge=-1;
             long free=files.getUsableSpace();mode=free<128L*1024*1024?2:classify(info.lowMemory,thermal,saver,charge,charging);
-            reason="ABI="+java.util.Arrays.toString(Build.SUPPORTED_ABIS)+" · device="+Build.MODEL+" · disk free MiB="+free/1048576+" · Java used MiB="+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576+" · native heap MiB="+Debug.getNativeHeapAllocatedSize()/1048576+" · RAM avail MiB="+info.availMem/1048576+" · thermal="+(thermal<0?"—":thermal)+" · low memory="+info.lowMemory+" · saver="+saver+" · battery="+(charge<0?"—":charge+"%");
+            android.os.Debug.MemoryInfo process=new android.os.Debug.MemoryInfo();Debug.getMemoryInfo(process);
+            reason="PSS MiB="+process.getTotalPss()/1024+" · ABI="+java.util.Arrays.toString(Build.SUPPORTED_ABIS)+" · device="+Build.MODEL+" · disk free MiB="+free/1048576+" · Java used MiB="+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576+" · native heap MiB="+Debug.getNativeHeapAllocatedSize()/1048576+" · RAM avail MiB="+info.availMem/1048576+" · thermal="+(thermal<0?"—":thermal)+" · low memory="+info.lowMemory+" · saver="+saver+" · battery="+(charge<0?"—":charge+"%");
         }catch(RuntimeException e){mode=1;reason="ресурсные данные недоступны";}
         return mode;
     }

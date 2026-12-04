@@ -13,7 +13,7 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 | L08 | Calibration | ENGINEERING_CI_126_PASSED — independent evidence/live integration gates remain open |
 | L09 | Hypotheses | ENGINEERING_CI_132_PASSED — independent empirical evidence pending |
 | L10 | Adaptive lifecycle | IN_PROGRESS — frozen candidate, later-window OOS, actual shadow, drift, research reference candidate |
-| L11 | Agents / performance | NOT_STARTED |
+| L11 | Agents / performance | IN_PROGRESS — bounded ingestion, resource policy, measured telemetry and benchmark candidate |
 | L12 | Product workspaces | NOT_STARTED |
 | L13 | Assistant | NOT_STARTED |
 | L14 | PC research / sources | NOT_STARTED |

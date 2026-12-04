@@ -13,6 +13,8 @@ public final class AnalysisService extends Service {
     public static final String STOP="com.enaclee.enaverse.STOP_ANALYSIS";
     // Serialize teardown/start across service instances to avoid duplicate sockets and DB writers.
     private static final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private static volatile String lastTermination="Не зафиксировано";
+    private volatile long startupMs=-1;
     private static boolean maintenance=false;
     public static boolean maintenance(){return maintenance;}
     public interface Maintenance {void run()throws Exception;}
@@ -31,7 +33,7 @@ public final class AnalysisService extends Service {
     private volatile int generation=0;
     public final class LocalBinder extends Binder { public AnalysisService service(){return AnalysisService.this;} }
     public Engine engine(){return engine;}
-    public String status(){return status;}
+    public String status(){return status+" · startup="+(startupMs<0?"—":startupMs+"ms")+" · last stop="+lastTermination;}
     public boolean active(){return active;}
     @Override public IBinder onBind(Intent intent){return binder;}
     private Notification notification(){
@@ -42,11 +44,11 @@ public final class AnalysisService extends Service {
         return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("ENACORE · анализ рынка").setContentText("Публичные данные · без сделок").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Остановить",stop).build()).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
-        if(intent==null||STOP.equals(intent.getAction())){halt();return START_NOT_STICKY;}
+        if(intent==null||STOP.equals(intent.getAction())){lastTermination="USER_STOP";halt();return START_NOT_STICKY;}
         if(active)return START_NOT_STICKY;
         if(maintenance){status="Выполняется резервное копирование";stopSelf();return START_NOT_STICKY;}
         try{startForeground(701,notification());}catch(RuntimeException e){status="Фоновый запуск недоступен: "+e.getClass().getSimpleName();stopSelf();return START_NOT_STICKY;}
-        active=true;status="Загрузка локальной истории…";int g=++generation;
+        active=true;status="Загрузка локальной истории…";int g=++generation;final long startup=SystemClock.elapsedRealtime();startupMs=-1;
         final String captureMarket=intent.getStringExtra(CAPTURE_MARKET),archiveMarket=intent.getStringExtra(ARCHIVE_MARKET);capture=null;captureStatus="Запись событий не запрошена";
         worker.execute(()->{
             Engine local=null;BybitFeed network=null;
@@ -60,7 +62,7 @@ public final class AnalysisService extends Service {
                 network=new BybitFeed(local,recorder,getApplicationContext(),archiveMarket);
                 if(!active||destroyed||g!=generation){network.close();local.close();return;}
                 network.start();
-                synchronized(this){if(!active||destroyed||g!=generation){network.close();local.close();return;}engine=local;feed=network;status="LIVE · Аналитическое ядро запущено";}
+                synchronized(this){if(!active||destroyed||g!=generation){network.close();local.close();return;}engine=local;feed=network;startupMs=Math.max(0,SystemClock.elapsedRealtime()-startup);status="LIVE · Аналитическое ядро запущено";}
             }catch(Exception e){if(network!=null)network.close();if(local!=null)local.close();if(g==generation){String error="Ошибка запуска: "+e.getClass().getSimpleName()+": "+e.getMessage();new Handler(Looper.getMainLooper()).post(()->{if(g==generation){halt();status=error;}});}}
         });
         return START_NOT_STICKY;
@@ -70,6 +72,6 @@ public final class AnalysisService extends Service {
         if(old!=null||net!=null)worker.execute(()->{if(net!=null)net.close();if(old!=null)old.close();});
     }
     private void halt(){shutdown();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
-    @Override public void onTimeout(int startId,int fgsType){halt();}
+    @Override public void onTimeout(int startId,int fgsType){lastTermination="OS_FGS_TIMEOUT · coverage gap";halt();}
     @Override public void onDestroy(){destroyed=true;shutdown();super.onDestroy();}
 }

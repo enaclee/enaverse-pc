@@ -71,9 +71,17 @@ public final class MainActivity extends Activity {
         if(marker.getBoolean("retired_chat_login_v1",false))return;
         try{
             java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
-            if(ks.containsAlias("enaverse-assistant-oauth-v1"))ks.deleteEntry("enaverse-assistant-oauth-v1");
-            if(app.deleteSharedPreferences("assistant-auth-v1")&&app.deleteSharedPreferences("AssistantActivity"))
-                marker.edit().putBoolean("retired_chat_login_v1",true).commit();
+            String alias="enaverse-assistant-oauth-v1";
+            if(ks.containsAlias(alias))ks.deleteEntry(alias);
+            if(ks.containsAlias(alias))throw new IOException("Legacy login key remains");
+            // Attempt both deletions independently: a missing first file must not skip the second.
+            app.deleteSharedPreferences("assistant-auth-v1");
+            app.deleteSharedPreferences("AssistantActivity");
+            File prefs=new File(app.getApplicationInfo().dataDir,"shared_prefs");
+            if(new File(prefs,"assistant-auth-v1.xml").exists()||new File(prefs,"AssistantActivity.xml").exists())
+                throw new IOException("Legacy login preferences remain");
+            if(!marker.edit().putBoolean("retired_chat_login_v1",true).commit())
+                throw new IOException("Could not persist legacy cleanup marker");
         }catch(Exception e){android.util.Log.w("ENAVERSE","Legacy login cleanup will retry on next launch");}
     }
     @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingDatasetName",pendingDatasetName);b.putString("pendingZipMarket",pendingZipMarket);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}

@@ -39,6 +39,7 @@ public final class MarketChart extends View{
     public void interval(int sec){if(interval!=sec){interval=sec;resetViewport();}}
     public int interval(){return interval;}
     public void mode(boolean enabled){if(scalp!=enabled){scalp=enabled;postInvalidateOnAnimation();}}
+    public boolean isScalpMode(){return scalp;}
     public void layers(boolean flow,boolean profile,boolean structure,boolean scenario){flowLayer=flow;profileLayer=profile;structureLayer=structure;scenarioLayer=scenario;postInvalidateOnAnimation();}
     public void resetViewport(){anchor=Long.MAX_VALUE;selectedMinute=-1;visibleBars=getWidth()>getHeight()?100:55;priceScale=1;postInvalidateOnAnimation();}
     public void live(){anchor=Long.MAX_VALUE;selectedMinute=-1;priceScale=1;postInvalidateOnAnimation();selectionChanged.run();}

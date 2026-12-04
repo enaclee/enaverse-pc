@@ -3,8 +3,12 @@ import android.app.Instrumentation;
 import android.content.Intent;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.enaclee.enaverse.MainActivity;
 import com.enaclee.enaverse.ui.MarketPresentation;
@@ -21,6 +25,27 @@ public class WorkspaceDeviceTest{
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View x=find(g.getChildAt(i),label);if(x!=null)return x;}}
         return null;
     }
+    private static View findText(View v,String label){
+        String description=v.getContentDescription()==null?"":v.getContentDescription().toString();
+        String value=v instanceof TextView?((TextView)v).getText().toString():"";
+        if(description.contains(label)||value.contains(label))return v;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View x=findText(g.getChildAt(i),label);if(x!=null)return x;}}
+        return null;
+    }
+    private static View findTextExact(View v,String label){
+        if(v instanceof TextView&&label.contentEquals(((TextView)v).getText().toString()))return v;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View x=findTextExact(g.getChildAt(i),label);if(x!=null)return x;}}
+        return null;
+    }
+    private static ScrollView scrollParent(View child){
+        ViewParent p=child.getParent();
+        while(p instanceof View){if(p instanceof ScrollView)return (ScrollView)p;p=((View)p).getParent();}
+        return null;
+    }
+    private static void revealChart(View chart){
+        ScrollView scroll=scrollParent(chart);assertNotNull("Chart must be inside the native workspace scroller",scroll);
+        Rect rect=new Rect(0,0,chart.getWidth(),chart.getHeight());scroll.offsetDescendantRectToMyCoords(chart,rect);scroll.scrollTo(0,rect.top);
+    }
     private static void screenshot(Instrumentation i,String name)throws Exception{
         i.waitForIdleSync();Bitmap b=i.getUiAutomation().takeScreenshot();assertNotNull(b);File dir=new File(i.getTargetContext().getFilesDir(),"workspace-screens");assertNotNull(dir);if(!dir.exists())assertTrue(dir.mkdirs());
         try(OutputStream o=new FileOutputStream(new File(dir,name+".png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,o));}finally{b.recycle();}
@@ -31,12 +56,18 @@ public class WorkspaceDeviceTest{
         try{
             View root=activity.findViewById(android.R.id.content),chart=root.findViewWithTag("market-chart");
             assertNotNull(chart);
-            inst.runOnMainSync(()->{assertNull(find(root,"Ассистент"));assertNull(find(root,"Чат"));});
+            inst.runOnMainSync(()->{
+                assertNull(findText(root,"Ассистент"));assertNull(findText(root,"Чат"));
+                assertNull(findText(root,"OpenAI"));assertNull(findText(root,"OAuth"));
+            });
             assertEquals(com.enaclee.enaverse.ui.Workspace.MARKET,com.enaclee.enaverse.ui.Workspace.restore("ASSISTANT"));
             try{c.getPackageManager().getActivityInfo(new android.content.ComponentName(c.getPackageName(),c.getPackageName()+".AssistantActivity"),0);fail("Retired activity still registered");}catch(android.content.pm.PackageManager.NameNotFoundException expected){}
             inst.runOnMainSync(()->{View market=find(root,"Рынок");assertNotNull(market);market.performClick();assertTrue(chart.isShown());});
             screenshot(inst,"market-offline");
-            inst.runOnMainSync(()->{View research=find(root,"Экспорт");assertNotNull(research);research.performClick();assertFalse(chart.isShown());assertTrue(root.findViewWithTag("panel-EXPORT").isShown());});
+            inst.runOnMainSync(()->revealChart(chart));
+            assertTrue("Native chart must be visible after scrolling",chart.getGlobalVisibleRect(new Rect()));
+            screenshot(inst,"market-chart-offline");
+            inst.runOnMainSync(()->{scrollParent(chart).scrollTo(0,0);View research=find(root,"Экспорт");assertNotNull(research);research.performClick();assertFalse(chart.isShown());assertTrue(root.findViewWithTag("panel-EXPORT").isShown());});
             inst.runOnMainSync(()->{assertTrue(find(root,"Сохранить ZIP").isShown());assertNull(find(root,"CScalp"));assertNull(find(root,"Исследования"));assertNull(find(root,"История"));find(root,"Дополнительные исследования").performClick();assertTrue(root.findViewWithTag("panel-RESEARCH").isShown());});
             screenshot(inst,"research");
             inst.runOnMainSync(()->{find(root,"Экспорт").performClick();find(root,"История и запись событий").performClick();assertTrue(root.findViewWithTag("panel-HISTORY").isShown());assertFalse(root.findViewWithTag("panel-RESEARCH").isShown());});
@@ -57,7 +88,16 @@ public class WorkspaceDeviceTest{
         MainActivity activity=null;
         try{
             activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));MainActivity actual=activity;
-            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);assertTrue(root.findViewWithTag("panel-CHART").isShown());assertEquals(60,((com.enaclee.enaverse.ui.MarketChart)root.findViewWithTag("market-chart")).interval());});
+            final com.enaclee.enaverse.ui.MarketChart[] chart={null};
+            inst.runOnMainSync(()->{
+                View root=actual.findViewById(android.R.id.content);assertTrue(root.findViewWithTag("panel-CHART").isShown());
+                chart[0]=(com.enaclee.enaverse.ui.MarketChart)root.findViewWithTag("market-chart");
+                assertEquals(60,chart[0].interval());assertTrue("M1 must automatically enable CScalp",chart[0].isScalpMode());
+                View five=findTextExact(root,"5м");assertNotNull(five);five.performClick();assertFalse(chart[0].isScalpMode());
+                View one=findTextExact(root,"1м");assertNotNull(one);one.performClick();assertTrue(chart[0].isScalpMode());
+                revealChart(chart[0]);
+            });
+            inst.waitForIdleSync();assertTrue(chart[0].getGlobalVisibleRect(new Rect()));
             screenshot(inst,"cscalp-offline");
         }finally{if(activity!=null){MainActivity actual=activity;inst.runOnMainSync(actual::finish);inst.waitForIdleSync();}pref.edit().putString("workspace",old).putBoolean("cscalp",oldScalp).putInt("interval",oldInterval).commit();}
         Market a=null,b=null;for(Market m:Market.defaults()){if("linear:BTCUSDT".equals(m.id))a=m;if("spot:BTCUSDT".equals(m.id))b=m;}assertNotNull(a);assertNotNull(b);

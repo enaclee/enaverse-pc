@@ -9,6 +9,9 @@ assert not (repo/"start.cmd").exists(), "Retired PC launcher returned"
 assert not (repo/"web").exists(), "Retired HTML/CSS/JavaScript UI returned"
 assert not (repo/"tests").exists(), "Retired PC-only test suite returned"
 files=list(src.rglob("*.java"))
+assert not any(p.stem.startswith("Assistant") for p in files), "Retired in-app assistant source returned"
+assert not any(re.search(r"\b(?:WebView|WebViewClient|WebChromeClient)\b",p.read_text()) for p in files), "HTML/WebView product UI returned"
+assert not list((root/"app/src/main").rglob("*.html")), "HTML product assets returned"
 expected={"AnalysisService","MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","LevelStudy","Forecast","Engine","Liquidations","PriceActivity","MarketContext","OrderFlow","StageMonitor","ChartSeries","ScalpStudy","ScalpStructure","FlowResearch","ResearchBackup","AppUpdater","Store","BybitFeed","NativeKnn","FeatureCache","ResearchEvidence","AgentCoordinator","ResearchExperience","LeadLagStudy","ResearchGraph","DataQuality","DeviceBudget","ResearchLedger","BuildIdentity","DerivativeState","TopBook","FeedTelemetry","SubscriptionTracker","FeedRepairPolicy","InstrumentRegistry","PredictionGate","EvidenceBackup","ReplayWindow","EventRecorder","EventCaptureReader","EventReplay","ResearchDataset","DatasetArchive","HistoryPlan","HistoryPage","FeatureFrame","FeatureStore","MicroFeatures","CrossFeatures","RegimeDetector","RegimeCandidates","RegimeJournal","RegimeStudy","IndependentValidation","ProspectivePlan","ProspectiveJournal","ProspectiveEvaluation","JournalValidation","ModelInputIdentity","ModelAttemptJournal","TrainingMembership","PredictionProvenance","ActualModelCohort","WalkForward","WalkForwardArchive","MultiMarketStudy","MultiMarketArchive","HistoricalSampleGate","ValidationStatistics","FrozenHoldout","HoldoutRegistry","ActualCohortPlan","ModelAdapter","RidgeReturnModel","ModelLibraryStudy","ScalpV2Study","RegimeForecastStudy","RegressionFamilyStudy","FlowAblationStudy","VolatilityRangeStudy","ResearchStudyRegistry","ResearchExperimentArchive","ModelArtifactCodec","ForecastDecisionGate","IntervalCalibration","ProbabilityCalibration","CalibrationStudy","FamilyIntervalAudit","CandidateGenerator","HypothesisEngine","HypothesisJournal","HypothesisWorker","HypothesisScheduler","LifecycleStudy","DriftMonitor","ModelLifecycle","LifecycleQualification","ChampionChallenger","ResearchMemoryAgent","IngressQueue","LatencyWindow","ResearchTaskGraph","Workspace","MarketPresentation","ObservationNotes","ScenarioGuard","MarketPulse","ResearchZip"}
 assert expected=={p.stem for p in files}, "inventory mismatch"
 for p in sorted(files):
@@ -20,6 +23,8 @@ for p in sorted(files):
     assert not re.search(r"api\.openai\.com|auth\.openai\.com|chatgpt\.com|\bAssistant(?:OpenAI|Runtime|Memory|GitHub|Vault|Loop|OAuthProtocol)\b",s),p
     assert not re.search(r"(?i)(paperEnabled|class Paper|api[_-]?secret|X-BAPI-API-KEY)",s),p
     print(hashlib.sha256(p.read_bytes()).hexdigest()[:16],p.relative_to(root))
+gradle=(root/"app/build.gradle").read_text()
+assert not re.search(r"(?i)(openai|langchain|llm[_-]?sdk|litellm)",gradle), "AI assistant dependency returned"
 manifest=(root/"app/src/main/AndroidManifest.xml").read_text()
 assert 'usesCleartextTraffic="false"' in manifest
 assert ".AssistantActivity" not in manifest

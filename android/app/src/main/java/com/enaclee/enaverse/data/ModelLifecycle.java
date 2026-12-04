@@ -333,6 +333,24 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         long end=now/MIN*MIN,start=end-20160*MIN;ResearchDataset ds=store.freezeDataset(market,start,end,start+12096*MIN,start+16128*MIN,6,r.horizon,r.horizon,30000);
         File f=DatasetArchive.save(dir,ds);return train(DatasetArchive.open(dir,f.getName()),r.id);
     }
+    public synchronized JSONArray workspaceRows(String market)throws Exception{
+        SQLiteDatabase d=getReadableDatabase();JSONArray rows=new JSONArray();
+        try(Cursor c=d.rawQuery("SELECT id,horizon,state,build,created,train_start,validation_end,error,report_sha FROM candidates WHERE market=? ORDER BY created DESC LIMIT 16",new String[]{market})){
+            while(c.moveToNext()){
+                JSONObject x=new JSONObject().put("id",c.getString(0)).put("kind","model").put("horizon",c.getInt(1)).put("state",c.getString(2)).put("build",c.getString(3)).put("created",c.getLong(4)).put("start",c.getLong(5)).put("end",c.getLong(6)).put("error",c.isNull(7)?JSONObject.NULL:c.getString(7));
+                if(!c.isNull(8))try{
+                    JSONObject r=read(d,c.getString(0),"TRAIN",c.getString(8));
+                    x.put("protocol",r.getJSONObject("protocol")).put("training",metricSummary(r));
+                    try(Cursor q=d.rawQuery("SELECT sha FROM qualifications WHERE candidate=? AND state='SEALED'",new String[]{c.getString(0)})){if(q.moveToFirst())x.put("oos",metricSummary(read(d,c.getString(0),"OOS",q.getString(0))));}
+                    try(Cursor q=d.rawQuery("SELECT id,seal_sha FROM cohorts WHERE candidate=? AND state='SEALED'",new String[]{c.getString(0)})){if(q.moveToFirst())x.put("forward",metricSummary(read(d,q.getString(0),"FORWARD",q.getString(1))));}
+                }catch(Exception e){x.put("state","EVIDENCE_UNAVAILABLE").put("error",e.getClass().getSimpleName());}
+                rows.put(x);
+            }
+        }return rows;
+    }
+    private static JSONObject metricSummary(JSONObject r)throws JSONException{
+        JSONObject out=new JSONObject();for(String k:new String[]{"state","scheduled","issued","scored","mae","zero_mae","median_mae","coverage","statistics","diagnostics","drift","start","end","artifact_sha","limits","calibration"})if(r.has(k))out.put(k,r.get(k));return out;
+    }
     public synchronized String history(String market)throws Exception{
         SQLiteDatabase d=getReadableDatabase();StringBuilder b=new StringBuilder("L10 · Реестр моделей\n");
         try(Cursor c=d.rawQuery("SELECT id,horizon,state,build,error FROM candidates WHERE market=? ORDER BY created DESC LIMIT 16",new String[]{market})){while(c.moveToNext())b.append("\n").append(c.getString(0).substring(0,12)).append(" +").append(c.getInt(1)).append("м · ").append(c.getString(2)).append(" · ").append(c.getString(3).substring(0,8)).append(c.isNull(4)?"":" · "+c.getString(4));}

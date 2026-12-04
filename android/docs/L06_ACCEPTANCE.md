@@ -23,3 +23,5 @@ Runs 86/87 device verified membership. L06.3b3 candidate atomic market publicati
 L06.5 candidate actual model cohort: fixed future slots, build pin, post-commit observation, score all horizons with paired persistence and explicit missing state; local immutable report. Actual Forecast/peer retrospective replay and true full as-of evidence still pending. No real cohort has run. CI pending.
 
 Integrated candidate after CI 90/91: preserve v7 schema identity assertion by verifying actual Store.getVersion()==7; merge independent walk-forward with actual cohort; v2 removes redundant zero-slope trial, stronger future mutation canary. Real local reference result: L06_REAL_DATA.md. L06 remains IN_PROGRESS/PROSPECTIVE_RESEARCH_PENDING, no model promotion.
+
+Multi-market development candidate: fixed default catalog, actual Forecast and distinct CScalp own/peer, <=32 outer origins, paired and common-origin metrics, descriptive M15 regime strata, immutable dataset/report. Strict local as-of outer decision, not full inner as-of lineage or exact live catalog. Real prospective and independent statistical acceptance remain pending.

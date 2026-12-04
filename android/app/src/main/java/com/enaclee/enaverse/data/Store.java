@@ -216,6 +216,20 @@ public final class Store extends SQLiteOpenHelper {
             db.setTransactionSuccessful();return result;
         }finally{db.endTransaction();}
     }
+    /** Freeze fixed catalog together in one stopped-maintenance SQLite read transaction. */
+    public synchronized com.enaclee.enaverse.core.MultiMarketStudy.Dataset freezeMultiMarket(String id,long start,long end){
+        long frozen=System.currentTimeMillis();if(start<=0||end<=start||end>frozen||end-start>com.enaclee.enaverse.core.MultiMarketStudy.MAX_MINUTES*Market.MIN)throw new IllegalArgumentException("Multi-market bounds");
+        Map<String,List<ResearchDataset.Row>> rows=new LinkedHashMap<>();SQLiteDatabase d=getReadableDatabase();d.beginTransactionNonExclusive();
+        try{
+            for(Market m:Market.defaults()){
+                List<ResearchDataset.Row> list=new ArrayList<>();rows.put(m.id,list);
+                try(Cursor c=d.rawQuery("SELECT b.t,b.o,b.h,b.l,b.c,b.v,l.source,l.received_at,l.available_at,x.first_seen FROM bars b LEFT JOIN bar_lineage l ON b.m=l.m AND b.t=l.t LEFT JOIN bar_conflicts x ON b.m=x.m AND b.t=x.t WHERE b.m=? AND b.t>=? AND b.t<? ORDER BY b.t",new String[]{m.id,Long.toString(start),Long.toString(end)})){
+                    while(c.moveToNext()){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Dataset interrupted");list.add(auditRow(c,0));}
+                }
+            }
+            com.enaclee.enaverse.core.MultiMarketStudy.Dataset result=new com.enaclee.enaverse.core.MultiMarketStudy.Dataset(id,start,end,frozen,rows);d.setTransactionSuccessful();return result;
+        }finally{d.endTransaction();}
+    }
     /** Exact canonical row and its stored lineage, no synthetic timestamps. */
     public synchronized ResearchDataset.Row prospectiveRow(String id,long t){
         try(Cursor c=getReadableDatabase().rawQuery("SELECT b.t,b.o,b.h,b.l,b.c,b.v,l.source,l.received_at,l.available_at,x.first_seen FROM bars b LEFT JOIN bar_lineage l ON b.m=l.m AND b.t=l.t LEFT JOIN bar_conflicts x ON b.m=x.m AND b.t=x.t WHERE b.m=? AND b.t=?",new String[]{id,Long.toString(t)})){

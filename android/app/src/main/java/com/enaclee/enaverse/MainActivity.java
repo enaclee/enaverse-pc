@@ -162,6 +162,7 @@ public final class MainActivity extends Activity {
         Button prospectiveResult=btn("Зафиксировать итог / экспорт");prospectiveResult.setOnClickListener(v->prospectiveResult());datasets.addView(prospectiveResult);
         Button actual=btn("Forecast / CScalp · будущая проверка");actual.setOnClickListener(v->actualCohortDialog());datasets.addView(actual);
         Button journalAudit=btn("Проверить Forecast / CScalp · 7 суток");journalAudit.setOnClickListener(v->journalAudit());datasets.addView(journalAudit);
+        Button multi=btn("Многорыночная проверка · 3 суток");multi.setOnClickListener(v->multiMarketDialog());datasets.addView(multi);
         Button attempts=btn("Происхождение прогнозов · 7 суток");attempts.setOnClickListener(v->attemptReport());datasets.addView(attempts);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
         LinearLayout regimeCard=card("Рыночные режимы · OBSERVED_STATE");
@@ -218,6 +219,16 @@ public final class MainActivity extends Activity {
             error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Происхождение прогнозов").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                 if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENAVERSE input audit",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+    }
+    private void multiMarketDialog(){
+        final String id=selected;final Context app=getApplicationContext();
+        new AlertDialog.Builder(this).setTitle("Многорыночный replay · "+id).setMessage("Последние 72 часа фиксированного каталога. До 32 внешних окон, без TEST, без публикации прогнозов. Только локальные фактические данные; отсутствующие источники не заполняются. Останови анализ перед запуском.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать и проверить",(x,y)->{
+            final long end=System.currentTimeMillis()/MIN*MIN,start=end-4320*MIN;final File dir=new File(getFilesDir(),"multi-market-research");final String[] report={null};
+            boolean ok=AnalysisService.maintain(service,()->{try(Store store=new Store(app)){report[0]=com.enaclee.enaverse.data.MultiMarketArchive.run(dir,store.freezeMultiMarket(id,start,end));}},
+                error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?"Многорыночный replay":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+                    if(error==null)d.setPositiveButton("Копировать",(a,b)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Multi-market replay",report[0])));d.show();}});
+            if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
+        }).show();
     }
     private void journalAudit(){
         final Context app=getApplicationContext();final String id=selected;final String[] report={null};

@@ -106,3 +106,5 @@ L06.3b3 required AtomicProvenanceDeviceTest: missing evidence rolls back both mo
 L06.5 required ActualCohortDeviceTest: future plan cannot be replaced or sealed; synthetic past fixture covers all 288 slots, exact proof and one outcome, immutable seal/reopen. No claim of live model skill or actual successful runtime confirmation until observed.
 
 Integrated gate: CI 89 compile failure fixed; CI 90 failed only BuildIdentityDeviceTest old schema text (34/35 passed), actual Store schema assertion updated to v7. CI 91 independent walk-forward passed. Combined candidate includes future VALIDATION mutation check, exact build identity, all existing tests. Combined CI pending.
+
+Required MultiMarketDeviceTest: fixed catalog roundtrip, late peer and future candle excluded, TEST decision refused, scheduled denominator, corrupt checksum rejected. Synthetic test only; full live parity and actual predictive skill not established.

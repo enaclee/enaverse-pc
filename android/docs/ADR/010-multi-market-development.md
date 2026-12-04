@@ -1,0 +1,2 @@
+# ADR — bounded multi-market development replay
+Use fixed Market.defaults catalog, 72h maximum, one transaction, immutable archive and registered protocol. Actual legacy Forecast and distinct own/peer CScalp on outer as-of inputs, <=32 origins; no future target passed into models. Common origin subset for direct comparison, paired persistence for each, descriptive canonical M15 regime. No claim exact live dynamic registry/quote parity or inner-origin feature availability; no promotion. Missing sources remain missing. Local only, no raw uploads.

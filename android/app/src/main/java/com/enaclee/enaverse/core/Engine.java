@@ -7,6 +7,7 @@ import com.enaclee.enaverse.data.Store;
 import com.enaclee.enaverse.data.ResearchLedger;
 import com.enaclee.enaverse.data.RegimeJournal;
 import com.enaclee.enaverse.data.ProspectiveJournal;
+import com.enaclee.enaverse.data.ModelAttemptJournal;
 import static com.enaclee.enaverse.core.Market.*;
 import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
 /** Single synchronized writer for market state. Expensive snapshot computation off the socket and UI threads. */
@@ -30,6 +31,9 @@ public final class Engine implements AutoCloseable {
     private final AgentCoordinator agents=new AgentCoordinator();
     private final FeatureStore sharedFeatures=new FeatureStore();
     private final RegimeJournal regimeJournal;
+    private final ModelAttemptJournal modelAttempts;
+    private final Map<String,Long> attemptMinutes=new HashMap<>();private final Map<String,Set<String>> attemptStates=new HashMap<>();
+    private volatile String attemptStatus="Model input audit: ожидание";
     private final ProspectiveJournal prospectiveJournal;private final ProspectivePlan prospectivePlan;private long prospectiveAttempt=-1;
     private String regimeId="",regimeStatus="Ожидание выбранного рынка";private long regimeGeneration,regimeAttempt=-1;
     private RegimeDetector.Snapshot regimeCurrent;
@@ -49,6 +53,7 @@ public final class Engine implements AutoCloseable {
         store=new Store(c.getApplicationContext(),marketDb);ledger=new ResearchLedger(c.getApplicationContext(),evidenceDb);regimeJournal=new RegimeJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?"regime-observed.db":marketDb+".regime");deviceBudget=new DeviceBudget(c.getApplicationContext());
         prospectiveJournal=new ProspectiveJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ProspectiveJournal.NAME:marketDb+".prospective");
         prospectivePlan=prospectiveJournal.plan();
+        modelAttempts=new ModelAttemptJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ModelAttemptJournal.NAME:marketDb+".attempts");
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
             ()->{try{computeProspective();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Prospective: "+ex.getMessage();}changed();}try{computeRegime();}catch(Exception ex){synchronized(this){if(!closed)regimeStatus="Режим: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}changed();}try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}},
@@ -113,6 +118,26 @@ public final class Engine implements AutoCloseable {
     public String historyCoverage(String id,long start,long end){
         synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.historyCoverage(id,start,end);}
     }
+    private void addAttempt(List<ModelAttemptJournal.Event> out,String family,String id,String status,String model,long now,long origin,long at,int train,int test,double anchor,double[] low,double[] mid,double[] high){
+        try{
+            if(at<now)return;
+            ModelAttemptJournal.Event e=new ModelAttemptJournal.Event(family,id,status,model,now,origin,at,train,test,"PUBLISHED".equals(status)?ModelInputIdentity.output(anchor,low,mid,high):null);
+            String key=family+":"+id;
+            if(!Objects.equals(attemptMinutes.get(key),e.slot())){
+                if(attemptMinutes.size()>=128&&!attemptMinutes.containsKey(key)){attemptMinutes.clear();attemptStates.clear();}
+                attemptMinutes.put(key,e.slot());attemptStates.put(key,new HashSet<>());
+            }
+            if(attemptStates.get(key).add(e.status))out.add(e);
+        }catch(RuntimeException ex){attemptStatus="Model input audit: "+ex.getClass().getSimpleName()+" (возможен пропуск)";}
+    }
+    private void persistAttempts(List<ModelAttemptJournal.Event> events,Map<String,Market> catalog,Map<String,NavigableMap<Long,Bar>> history,long now){
+        if(events.isEmpty()||closed||Thread.currentThread().isInterrupted())return;
+        try{
+            ModelInputIdentity input=ModelInputIdentity.capture(catalog,history,now);
+            synchronized(modelAttempts){if(closed)return;modelAttempts.append(events,input);}
+            attemptStatus="Model input audit: сохранены наблюдения";
+        }catch(RuntimeException ex){attemptStatus="Model input audit: "+ex.getClass().getSimpleName()+" (возможен пропуск)";}
+    }
     private void computeScalp(){
         final String id,peer;final long end,generation,now=System.currentTimeMillis();synchronized(this){Feed f=feeds.get(scalpId);if(closed||f==null||f.bars.isEmpty())return;id=scalpId;generation=scalpGeneration;end=f.bars.lastKey();peer=researchPeer(f.market);if(end==scalpEnd&&(now-scalpAttempt<60000||scalpPublished==end+MIN))return;scalpEnd=end;scalpAttempt=now;}
         final NavigableMap<Long,Bar> own,related;
@@ -125,10 +150,20 @@ public final class Engine implements AutoCloseable {
         List<ResearchExperience.Evidence> experience=supervisor.run(StageMonitor.Task.EXPERIENCE,()->ResearchExperience.summarize(experienceRows,now));
         LeadLagStudy.Result lag=supervisor.run(StageMonitor.Task.LAG,()->LeadLagStudy.compute(own,related,now));
         ResearchGraph graph=supervisor.run(StageMonitor.Task.GRAPH,()->ResearchGraph.build(id,peer,now,result,micro,lag,experience==null?Collections.emptyList():experience));
+        List<ModelAttemptJournal.Event> observed=new ArrayList<>();
         synchronized(this){if(closed||generation!=scalpGeneration||!id.equals(scalpId))return;Feed f=feeds.get(id);if(f==null||f.bars.isEmpty()||f.bars.lastKey()!=end)return;
-            long at=System.currentTimeMillis();scalpPublished=-1;
-            if(result!=null&&result.origin==end+MIN&&result.passed&&!f.instrument.view().blocksResearch(at)&&freshQuote(f,at)!=null&&store.scalpForecast(id,result,at))scalpPublished=result.origin;
+            long at=System.currentTimeMillis();scalpPublished=-1;String reason;
+            if(result==null)reason="CALCULATION_NO_RESULT";
+            else if(result.origin!=end+MIN)reason="ORIGIN_CHANGED";
+            else if(!result.passed)reason=result.state;
+            else if(f.instrument.view().blocksResearch(at))reason="INSTRUMENT_BLOCKED";
+            else if(freshQuote(f,at)==null)reason="QUOTE_UNAVAILABLE";
+            else if(store.scalpForecast(id,result,at)){scalpPublished=result.origin;reason="PUBLISHED";}
+            else reason="JOURNAL_REJECTED";
+            addAttempt(observed,"CSCALP",id,reason,result==null?"cscalp-unknown":result.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own",now,result==null?end+MIN:result.origin,at,result==null?0:result.train,result==null?0:result.test,result==null?0:result.anchor,result==null?null:result.low,result==null?null:result.median,result==null?null:result.high);
             scalpResult=result;microResult=micro;scalpScore=score;if(experience!=null)experienceReport=ResearchExperience.report(experience);hypothesisReport=LeadLagStudy.report(lag,peer);graphReport=graph==null?"Граф: ошибка расчёта":graph.report();researchGraph=graph;}
+        Map<String,NavigableMap<Long,Bar>> attemptInputs=new LinkedHashMap<>();attemptInputs.put(id,own);attemptInputs.put(peer,related);
+        persistAttempts(observed,Collections.emptyMap(),attemptInputs,now);
         if(graph!=null){String archive=supervisor.run(StageMonitor.Task.LEDGER,()->{synchronized(ledger){if(closed||Thread.currentThread().isInterrupted())return null;try{ledger.record(id,graph,System.currentTimeMillis());return ledger.report(id);}catch(org.json.JSONException ex){throw new IllegalStateException("Evidence encoding",ex);}}});
             synchronized(this){if(!closed&&generation==scalpGeneration&&id.equals(scalpId)&&archive!=null)ledgerReport=archive;}}
         changed();
@@ -260,7 +295,7 @@ public final class Engine implements AutoCloseable {
     public synchronized String diagnostics(long now,boolean verboseFeed){
         StringBuilder s=new StringBuilder(BuildIdentity.report()).append("\n").append(overview(now));Runtime rt=Runtime.getRuntime();s.append("\nFlow: ").append(flowArchived).append(" новых сверенных минут в SQLite за сессию").append("\nJava heap: ").append((rt.totalMemory()-rt.freeMemory())/1048576).append(" / ").append(rt.maxMemory()/1048576).append(" MiB (не полный RSS)");for(Feed f:feeds.values()){s.append("\n\n").append(f.market.id).append(" | ").append(f.instrument.view().label(now,SystemClock.elapsedRealtime())).append(" | ").append(f.ack).append(" | ").append(f.rest).append(" | liq=").append(f.market.category.equals("linear")?f.liqAck:"n/a").append(" | ").append(f.error).append(" | bars=").append(f.bars.size()).append(" | quoteAge=").append(latestQuote(f)==null?"—":now-latestQuote(f).event).append(" | bookDepth=").append(freshQuote(f,now)==null?"—":freshQuote(f,now).depth);for(Quote q:new Quote[]{f.top,f.quote})if(q!=null)s.append(" | L").append(q.depth).append(" publish=").append(q.publishedAt).append(" cts=").append(q.matchingAt==0?"—":Long.toString(q.matchingAt)).append(" recv=").append(q.received).append(" seq=").append(q.sequence).append(" u=").append(q.updateId);for(FeedTelemetry.Observation o:f.telemetry.snapshot(SystemClock.elapsedRealtime())){if(verboseFeed)s.append("\n  ").append(o.summary());else s.append(" | ").append(o.compact());}if("linear".equals(f.market.category)){DerivativeState.Snapshot d=f.derivatives.snapshot(now);for(DerivativeState.Field field:DerivativeState.Field.values()){DerivativeState.Observation o=d.get(field);s.append(" | ").append(field.name()).append("=").append(o.quality).append("@").append(o.publishedAt==0?"—":Long.toString(o.publishedAt));}}}
         for(String category:Arrays.asList("spot","linear"))s.append("\nWS ").append(category).append(" · notices=").append(wsNoticeCounts.getOrDefault(category,0L)).append(" · ").append(wsNotices.getOrDefault(category,"—"));
-        return s.append("\n").append(agents.report()).append("\n").append(deviceBudget.report()).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(ledgerReport).append("\n").append(experienceReport).append("\nВычислительные задачи:").append(supervisor.report()).toString();
+        return s.append("\n").append(agents.report()).append("\n").append(deviceBudget.report()).append("\n").append(attemptStatus).append("\n").append(NativeKnn.report()).append("\n").append(cacheReport).append("\n").append(qualityReport).append("\n").append(ResearchEvidence.report(scalpResult,microResult,forecasts.get(scalpId),now)).append("\n").append(hypothesisReport).append("\n").append(graphReport).append("\n").append(ledgerReport).append("\n").append(experienceReport).append("\nВычислительные задачи:").append(supervisor.report()).toString();
     }
     private void computeFlow(){
         final long now=System.currentTimeMillis();final long epoch;Map<String,List<OrderFlow.Sample>> data=new LinkedHashMap<>();
@@ -289,6 +324,7 @@ public final class Engine implements AutoCloseable {
             long end=Math.min(a.lastKey(),b.lastKey());if(now-end-MIN>120000)continue;
             CrossMarket.Edge edge=supervisor.run(StageMonitor.Task.CROSS,()->cache.edge(m.id,n.id,end));if(edge!=null){cc.get(m.id).put(n.id,edge);cc.get(n.id).put(m.id,edge.reverse());}
         }
+        List<ModelAttemptJournal.Event> observed=new ArrayList<>();
         synchronized(this){
             if(closed||epoch!=feedEpoch)return;cacheReport=cache.report();qualityReport=DataQuality.report(quality);structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);activities.clear();activities.putAll(aa);frames.clear();frames.putAll(tf);retests.clear();retests.putAll(rt);computed=rev;computeError="";computeMs=(System.nanoTime()-started)/1000000;computeCount++;lastComputedAt=System.currentTimeMillis();
             forecasts.keySet().retainAll(ff.keySet());
@@ -297,14 +333,21 @@ public final class Engine implements AutoCloseable {
                 Forecast.Result old=forecasts.get(id);
                 // Keep the original curve immutable until its horizon expires; never replace it with a revised calculation.
                 if(old!=null&&old.available()&&Objects.equals(published.get(id),old.origin)&&at<old.origin+Forecast.H*MIN){scores.put(id,store.score(id));continue;}
+                String reason=r.state;double anchor=0;
                 if(r.available()){
-                    if(f!=null&&!f.instrument.view().blocksResearch(at)&&freshQuote(f,at)!=null&&!f.bars.isEmpty()&&f.bars.lastKey()+MIN==r.origin&&store.forecast(id,r,at,f.bars.lastEntry().getValue().c)){
-                        published.put(id,r.origin);forecasts.put(id,r);
-                    }else {forecasts.put(id,r.withheld("WAITING_FOR_PROSPECTIVE_JOURNAL"));if(at>=r.origin&&at-r.origin<25000)computed=-1;}
+                    if(f==null||f.bars.isEmpty()||f.bars.lastKey()+MIN!=r.origin)reason="ORIGIN_CHANGED";
+                    else if(f.instrument.view().blocksResearch(at))reason="INSTRUMENT_BLOCKED";
+                    else if(freshQuote(f,at)==null)reason="QUOTE_UNAVAILABLE";
+                    else if(store.forecast(id,r,at,f.bars.lastEntry().getValue().c)){
+                        published.put(id,r.origin);forecasts.put(id,r);reason="PUBLISHED";anchor=f.bars.lastEntry().getValue().c;
+                    }else reason="JOURNAL_REJECTED";
+                    if(!"PUBLISHED".equals(reason)){forecasts.put(id,r.withheld("WAITING_FOR_PROSPECTIVE_JOURNAL"));if(at>=r.origin&&at-r.origin<25000)computed=-1;}
                 }else forecasts.put(id,r);
+                addAttempt(observed,"FORECAST",id,reason,"forecast-legacy",now,hist.get(id).lastKey()+MIN,at,r.train,r.test,anchor,r.low,r.median,r.high);
                 scores.put(id,store.score(id));
             }
-        }changed();
+        }
+        persistAttempts(observed,ms,hist,now);changed();
     }
     @Override public void close(){
         synchronized(this){closed=true;listener=()->{};}agents.close();
@@ -312,5 +355,6 @@ public final class Engine implements AutoCloseable {
         synchronized(ledger){ledger.close();}
         synchronized(regimeJournal){regimeJournal.close();}
         synchronized(prospectiveJournal){prospectiveJournal.close();}
+        synchronized(modelAttempts){modelAttempts.close();}
     }
 }

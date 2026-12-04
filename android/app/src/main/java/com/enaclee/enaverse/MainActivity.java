@@ -11,6 +11,7 @@ import com.enaclee.enaverse.data.EventCaptureReader;
 import com.enaclee.enaverse.data.EventReplay;
 import com.enaclee.enaverse.data.DatasetArchive;
 import com.enaclee.enaverse.data.ProspectiveJournal;
+import com.enaclee.enaverse.data.ModelAttemptJournal;
 import com.enaclee.enaverse.data.AppUpdater;
 import androidx.core.content.FileProvider;
 import android.os.*;
@@ -159,6 +160,7 @@ public final class MainActivity extends Activity {
         Button prospective=btn("Будущая проверка · 24 часа");prospective.setOnClickListener(v->prospectiveDialog());datasets.addView(prospective);
         Button prospectiveResult=btn("Зафиксировать итог / экспорт");prospectiveResult.setOnClickListener(v->prospectiveResult());datasets.addView(prospectiveResult);
         Button journalAudit=btn("Проверить Forecast / CScalp · 7 суток");journalAudit.setOnClickListener(v->journalAudit());datasets.addView(journalAudit);
+        Button attempts=btn("Происхождение прогнозов · 7 суток");attempts.setOnClickListener(v->attemptReport());datasets.addView(attempts);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
         LinearLayout regimeCard=card("Рыночные режимы · OBSERVED_STATE");
         regimeText=text("Ожидание наблюдения M1/M15/H1",13,false);regimeCard.addView(regimeText);
@@ -207,6 +209,13 @@ public final class MainActivity extends Activity {
             String report;boolean ok;try{report=e.features(id).report();ok=true;}catch(RuntimeException ex){report="Расчёт недоступен: "+ex.getClass().getSimpleName();ok=false;}
             final String result=report;final boolean success=ok;ui.post(()->{if(isDestroyed())return;button.setEnabled(true);if(engine()!=e||!selected.equals(id))return;new AlertDialog.Builder(this).setTitle(success?"Признаки · "+id:"Ошибка признаков").setMessage(result).setPositiveButton("Закрыть",null).show();});
         });
+    }
+    private void attemptReport(){
+        final Context app=getApplicationContext();final String id=selected;final String[] report={null};
+        boolean ok=AnalysisService.maintain(service,()->{try(ModelAttemptJournal j=new ModelAttemptJournal(app,ModelAttemptJournal.NAME)){report[0]=j.report(id,System.currentTimeMillis());}},
+            error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Происхождение прогнозов").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+                if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENAVERSE input audit",report[0])));d.show();}});
+        if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void journalAudit(){
         final Context app=getApplicationContext();final String id=selected;final String[] report={null};

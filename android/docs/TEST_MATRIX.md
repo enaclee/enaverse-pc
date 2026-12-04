@@ -94,3 +94,5 @@ L06.2a: ProspectivePlanTest schedule, causal complete inputs and window boundari
 L06.2b required ProspectiveDeviceTest: sealedEvaluationAccountsForEverySlotAndSurvivesReopen; prematureAndCorruptInputsNeverScore. Android SQLite fixture uses synthetic past records, never claims real prospective evidence. Candidate CI pending.
 
 L06.3a: JournalValidationTest disposition and analytic loss fixtures; required JournalValidationDeviceTest joins both real table families, known/unknown outcomes and target mismatch. CI pending. No real-data skill claim.
+
+L06.3b1: ModelInputIdentityTest value/order/time/output changes; required ModelAttemptDeviceTest immutable first status and persisted transitions. CI pending. Actual caller/fault injection, training membership and scheduled coverage tests remain.

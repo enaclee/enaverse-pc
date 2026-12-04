@@ -1,5 +1,5 @@
 package com.enaclee.enaverse.ui;
-import com.enaclee.enaverse.core.Market;
+import com.enaclee.enaverse.core.*;
 import com.enaclee.enaverse.core.Engine;
 import org.json.*;
 import java.util.Locale;
@@ -13,6 +13,27 @@ public final class MarketPresentation{
     }
     public static String evidence(boolean available,boolean journaled){
         return !available?"Нет доступного сценария":journaled?"Экспериментальный прогноз в журнале · независимая проверка не подтверждена":"Исторические аналоги · не опубликованный прогноз";
+    }
+    public static String scenario(Engine.View v,long now){
+        if(v==null||v.quote==null||!v.barsFresh(now))return "Нет свежих данных для сценария.";
+        if(v.scenarioState==ScenarioGuard.State.CONFLICT)return "Рынок изменился. Прежний сценарий снят; ожидается новый расчёт M1.";
+        if(v.scenarioState==ScenarioGuard.State.EXPIRED)return "Сценарий устарел. Ожидается новая закрытая минута.";
+        if(v.scenarioState!=ScenarioGuard.State.CURRENT||v.scalp==null||now-v.scalp.origin>=Market.MIN)return "CScalp: пока нет актуального сценария. Анализ продолжится.";
+        ScalpStudy.Result r=v.scalp;String direction=r.median[0]>r.anchor?"вверх":r.median[0]<r.anchor?"вниз":"без изменения";
+        return (v.scalpJournaled?"Экспериментальный сценарий":"Исторические аналоги (не прогноз)")+" · "+direction+"\nОриентир +1м: "+price(r.median[0])+" · диапазон "+price(r.low[0])+" – "+price(r.high[0])+"\nТочность и покрытие ещё не подтверждены.";
+    }
+    public static String movement(Engine.View v,long now){
+        if(v.quote==null||!v.barsFresh(now)||v.bars.isEmpty())return "Нет свежей цены и закрытых минут.";
+        double close=v.bars.get(v.bars.size()-1).c,mid=v.quote.mid(),pct=(mid/close-1)*100;
+        String s="Цена "+(pct>0?"выше":pct<0?"ниже":"на уровне")+" последнего закрытия: "+String.format(Locale.US,"%+.3f%%",pct)+".";
+        if(v.structure!=null)s+="\nПоддержка "+price(v.structure.support)+" · сопротивление "+price(v.structure.resistance)+".";
+        return s;
+    }
+    public static String flowSummary(Engine.View v,long now){
+        if(v==null||v.quote==null||v.flow.isEmpty())return "Нет свежих наблюдений потока.";
+        OrderFlow.Candle row=v.flow.get(v.flow.size()-1);
+        if(now<row.t||now-row.t>=2*Market.MIN||!Double.isFinite(row.imbalance()))return "Свежий объём исполнений отсутствует.";
+        return (row.delta()>0?"В наблюдавшихся сделках больше покупок":row.delta()<0?"В наблюдавшихся сделках больше продаж":"Объёмы покупок и продаж равны")+(row.partial?" (неполные данные).":".")+" Это наблюдение, не прогноз.";
     }
     public static String price(double value){return Double.isFinite(value)&&value>0?String.format(Locale.US,"%.8g",value):"—";}
     public static JSONObject observation(Engine.QuoteObservation o)throws JSONException{

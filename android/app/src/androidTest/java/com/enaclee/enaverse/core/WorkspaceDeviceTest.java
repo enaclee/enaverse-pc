@@ -36,14 +36,14 @@ public class WorkspaceDeviceTest{
             try{c.getPackageManager().getActivityInfo(new android.content.ComponentName(c.getPackageName(),c.getPackageName()+".AssistantActivity"),0);fail("Retired activity still registered");}catch(android.content.pm.PackageManager.NameNotFoundException expected){}
             inst.runOnMainSync(()->{View market=find(root,"Рынок");assertNotNull(market);market.performClick();assertTrue(chart.isShown());});
             screenshot(inst,"market-offline");
-            inst.runOnMainSync(()->{View research=find(root,"Исследования");assertNotNull(research);research.performClick();assertFalse(chart.isShown());assertTrue(root.findViewWithTag("panel-RESEARCH").isShown());});
+            inst.runOnMainSync(()->{View research=find(root,"Экспорт");assertNotNull(research);research.performClick();assertFalse(chart.isShown());assertTrue(root.findViewWithTag("panel-EXPORT").isShown());});
             screenshot(inst,"research");
-            inst.runOnMainSync(()->{find(root,"История").performClick();assertTrue(root.findViewWithTag("panel-HISTORY").isShown());assertFalse(root.findViewWithTag("panel-RESEARCH").isShown());});
+            inst.runOnMainSync(()->{find(root,"Экспорт").performClick();assertTrue(root.findViewWithTag("panel-EXPORT").isShown());assertFalse(root.findViewWithTag("panel-RESEARCH").isShown());});
             screenshot(inst,"history");
             // Real Android Back event returns to the market rather than closing the activity.
             inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
-            inst.runOnMainSync(()->{assertFalse(activity.isFinishing());assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-HISTORY").isShown());});
-            inst.runOnMainSync(()->{find(root,"Настройки и резервные копии").performClick();assertTrue(root.findViewWithTag("panel-SETTINGS").isShown());find(root,"Рынок").performClick();assertSame(chart,root.findViewWithTag("market-chart"));assertTrue(chart.isShown());});
+            inst.runOnMainSync(()->{assertFalse(activity.isFinishing());assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-EXPORT").isShown());});
+            inst.runOnMainSync(()->{find(root,"Настройки").performClick();assertTrue(root.findViewWithTag("panel-SETTINGS").isShown());find(root,"Рынок").performClick();assertSame(chart,root.findViewWithTag("market-chart"));assertTrue(chart.isShown());});
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
         assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));
     }
@@ -54,7 +54,7 @@ public class WorkspaceDeviceTest{
         MainActivity activity=null;
         try{
             activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));MainActivity actual=activity;
-            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);assertTrue(root.findViewWithTag("panel-CHART").isShown());assertNotNull(find(root,"CScalp"));});
+            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);assertTrue(root.findViewWithTag("panel-CHART").isShown());assertEquals(60,((com.enaclee.enaverse.ui.MarketChart)root.findViewWithTag("market-chart")).interval());});
             screenshot(inst,"cscalp-offline");
         }finally{if(activity!=null){MainActivity actual=activity;inst.runOnMainSync(actual::finish);inst.waitForIdleSync();}pref.edit().putString("workspace",old).putBoolean("cscalp",oldScalp).putInt("interval",oldInterval).commit();}
         Market a=null,b=null;for(Market m:Market.defaults()){if("linear:BTCUSDT".equals(m.id))a=m;if("spot:BTCUSDT".equals(m.id))b=m;}assertNotNull(a);assertNotNull(b);

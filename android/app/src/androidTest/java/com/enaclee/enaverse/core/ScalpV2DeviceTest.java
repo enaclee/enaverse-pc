@@ -23,7 +23,7 @@ public class ScalpV2DeviceTest{
         assertEquals(a.toString(),b.toString());
         assertTrue(a.getInt("eligible_inputs")>0);assertTrue(a.getJSONArray("inner_fit_origins").length()>=100);
         assertEquals(a.getInt("scheduled"),a.getJSONArray("slots").length());assertTrue(a.getInt("scheduled")<=32);
-        for(int i=0;i<4;i++){JSONObject m=a.getJSONArray("models").getJSONObject(i);assertEquals("FIT",m.getString("state"));assertEquals(6,m.getJSONArray("inner_trials").length());assertTrue(Arrays.asList(1d,.5d,2d).contains(m.getDouble("group_weight")));}
+        for(int i=0;i<4;i++){JSONObject m=a.getJSONArray("models").getJSONObject(i);assertEquals("FIT",m.getString("state"));assertEquals(6,m.getJSONArray("inner_trials").length());JSONObject artifact=m.getJSONObject("artifact"),payload=artifact.getJSONObject("payload");assertEquals(RidgeReturnModel.sha(payload.toString()),artifact.getString("sha256"));assertEquals(payload.getInt("n"),payload.getJSONArray("samples").length());assertTrue(Arrays.asList(1d,.5d,2d).contains(m.getDouble("group_weight")));}
         assertEquals(5,a.getJSONArray("train_median").length());
         int issued=0;JSONArray slots=a.getJSONArray("slots");
         for(int i=0;i<slots.length();i++){JSONObject slot=slots.getJSONObject(i);if(!slot.has("candidates"))continue;JSONArray models=slot.getJSONArray("candidates");

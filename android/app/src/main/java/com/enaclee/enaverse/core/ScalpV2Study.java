@@ -7,7 +7,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * Fixed outer VALIDATION, K selected inside TRAIN; no TEST, no live publication.
  * All four candidates train on the SAME rows (peer required even for own ablation). */
 public final class ScalpV2Study {
-    public static final String VERSION="cscalp-v2-matched-development-v2";
+    public static final String VERSION="cscalp-v2-matched-development-v3";
     public static final int MAX_TRAIN=512,MIN_TRAIN=100,MIN_TUNE=30,MAX_ORIGINS=32;
     private static final int[] KS={16,32};
     private static final double[] GROUP_WEIGHTS={1,.5,2};
@@ -76,6 +76,56 @@ public final class ScalpV2Study {
     private static double[][] predict(List<Neighbor> n,boolean weighted){
         double[][] p=new double[5][3];for(int h=0;h<5;h++)for(int j=0;j<3;j++)p[h][j]=weightedQ(n,h,Q[j],weighted);return p;
     }
+    private static final class AnalogInput{
+        final long origin;final double[] f;AnalogInput(long o,double[] f){origin=o;this.f=f.clone();}
+    }
+    private static final class AnalogPrediction{
+        final double distance;final double[][] path;final List<Neighbor> neighbors;
+        AnalogPrediction(double distance,double[][] path,List<Neighbor> neighbors){this.distance=distance;this.path=path;this.neighbors=neighbors;}
+    }
+    private static final class AnalogArtifact implements ModelAdapter.Portable<AnalogInput,AnalogPrediction>{
+        final ModelAdapter.Scope scope;final Fit fit;final int k,variant;final double weight,threshold;final JSONObject artifact;final String digest;
+        AnalogArtifact(ModelAdapter.Scope scope,List<Sample> train,int variant,int k,double weight)throws JSONException{
+            this.scope=scope;this.variant=variant;this.k=k;this.weight=weight;
+            if(train.size()<MIN_TRAIN||train.size()>MAX_TRAIN||scope.horizon!=5||!(k==16||k==32)||!(weight==1||weight==.5||weight==2)||variant<0||variant>=4)throw new IllegalArgumentException("Analog fit bounds");
+            long prev=0;JSONArray samples=new JSONArray();
+            for(Sample s:train){scope.requireMature(s.origin,s.available);ModelArtifactCodec.order(prev,s.origin);prev=s.origin;samples.put(new JSONArray().put(s.origin).put(s.available).put(arr(s.f)).put(arr(s.path)));}
+            fit=new Fit(train,variant<2?4:5,weight);threshold=fit.density(k);
+            JSONObject payload=ModelArtifactCodec.payload(VERSION,scope,train.size(),RidgeReturnModel.sha(samples.toString()))
+                .put("variant",NAMES[variant]).put("K",k).put("group_weight",weight).put("center",arr(fit.center)).put("scale",arr(fit.scale)).put("density_threshold",threshold).put("samples",samples);
+            artifact=ModelArtifactCodec.seal(payload);digest=artifact.getString("sha256");
+        }
+        AnalogArtifact(ModelAdapter.Scope scope,JSONObject envelope,int variant,int k,double weight)throws JSONException{
+            this.scope=scope;this.variant=variant;this.k=k;this.weight=weight;
+            JSONObject p=ModelArtifactCodec.checked(envelope,VERSION,scope,MIN_TRAIN,MAX_TRAIN);
+            if(scope.horizon!=5||!NAMES[variant].equals(p.getString("variant"))||k!=p.getInt("K")||weight!=ModelArtifactCodec.number(p,"group_weight"))throw new IllegalArgumentException("Analog artifact variant");
+            JSONArray samples=p.getJSONArray("samples");if(samples.length()!=p.getInt("n")||!RidgeReturnModel.sha(samples.toString()).equals(p.getString("training_sha")))throw new IllegalArgumentException("Analog training identity");
+            List<Sample> train=new ArrayList<>();long prev=0;
+            for(int i=0;i<samples.length();i++){
+                JSONArray a=samples.getJSONArray(i);if(a.length()!=4)throw new IllegalArgumentException("Analog row");
+                long o=a.getLong(0),known=a.getLong(1);scope.requireMature(o,known);ModelArtifactCodec.order(prev,o);prev=o;
+                train.add(new Sample(o,known,ModelArtifactCodec.vector(a.getJSONArray(2),5),ModelArtifactCodec.vector(a.getJSONArray(3),5)));
+            }
+            int dim=variant<2?4:5;fit=new Fit(train,dim,weight);
+            if(!Arrays.equals(fit.center,ModelArtifactCodec.vector(p,"center",dim))||!Arrays.equals(fit.scale,ModelArtifactCodec.vector(p,"scale",dim)))throw new IllegalArgumentException("Analog scaling mismatch");
+            threshold=ModelArtifactCodec.number(p,"density_threshold");if(threshold<0)throw new IllegalArgumentException("Analog density");
+            artifact=new JSONObject(envelope.toString());digest=artifact.getString("sha256");
+        }
+        public JSONObject serialize()throws JSONException{return new JSONObject(artifact.toString());}
+        public String sha256(){return digest;}
+        public AnalogPrediction predict(AnalogInput x){
+            if(!scope.accepts(x.origin)||x.f.length!=5)return new AnalogPrediction(Double.NaN,null,Collections.emptyList());
+            for(double f:x.f)if(!ModelAdapter.bounded(f))return new AnalogPrediction(Double.NaN,null,Collections.emptyList());
+            List<Neighbor> n=fit.nearest(x.f,0,k);double distance=n.get(n.size()-1).d,maxZ=0;
+            for(int j=0;j<fit.dim;j++)maxZ=Math.max(maxZ,Math.abs((x.f[j]-fit.center[j])/fit.scale[j]));
+            if(distance>threshold||maxZ>8)return new AnalogPrediction(distance,null,Collections.emptyList());
+            return new AnalogPrediction(distance,ScalpV2Study.predict(n,variant%2==1),n);
+        }
+    }
+    private static ModelAdapter.Family<AnalogInput,Sample,AnalogPrediction,AnalogArtifact> adapter(int variant,int k,double weight){
+        String[] f=variant<2?new String[]{"return3_bps","return10_bps","range20_bps","log_relative_volume"}:new String[]{"return3_bps","return10_bps","range20_bps","log_relative_volume","peer_return_difference_bps"};
+        return ModelAdapter.family(NAMES[variant],f,(scope,train)->new AnalogArtifact(scope,train,variant,k,weight),(scope,envelope)->new AnalogArtifact(scope,envelope,variant,k,weight));
+    }
     private static JSONObject protocol0(MultiMarketStudy.Dataset ds,String hash)throws JSONException{
         if(hash==null||!hash.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Dataset identity");
         return new JSONObject().put("version",VERSION).put("dataset_sha",hash).put("market",ds.selected).put("peer",Engine.researchPeer(ds.catalog.get(ds.selected)))
@@ -122,7 +172,7 @@ public final class ScalpV2Study {
             for(Sample s:train){if(s.origin+10*MIN<=boundary&&s.available<=boundary)inner.add(s);else if(s.origin>=boundary+5*MIN)tune.add(s);}
         }
         boolean ready=inner.size()>=MIN_TRAIN&&tune.size()>=MIN_TUNE;
-        Fit[] fit=new Fit[4];int[] chosen=new int[4];double[] threshold=new double[4],chosenWeight=new double[4],trainMedian=new double[5];
+        AnalogArtifact[] fit=new AnalogArtifact[4];int[] chosen=new int[4];double[] chosenWeight=new double[4],trainMedian=new double[5];
         if(ready)for(int h=0;h<5;h++){double[] labels=new double[train.size()];for(int j=0;j<labels.length;j++)labels[j]=train.get(j).path[h];Arrays.sort(labels);trainMedian[h]=q(labels,.5);}
         JSONArray models=new JSONArray();
         for(int i=0;i<4;i++){
@@ -134,8 +184,9 @@ public final class ScalpV2Study {
                     loss/=tune.size()*5;trials.put(new JSONObject().put("K",k).put("group_weight",weight).put("mae_all_horizons",loss));
                     if(loss<best){best=loss;chosen[i]=k;chosenWeight[i]=weight;}
                 }
-                fit[i]=new Fit(train,dim,chosenWeight[i]);threshold[i]=fit[i].density(chosen[i]);
-                m.put("state","FIT").put("K",chosen[i]).put("group_weight",chosenWeight[i]).put("center",arr(fit[i].center)).put("scale",arr(fit[i].scale)).put("density_threshold",threshold[i]).put("inner_trials",trials);
+                ModelAdapter.Scope scope=new ModelAdapter.Scope(ds.selected,hash,null,5,ds.trainEnd,5,MultiMarketStudy.DELAY);
+                fit[i]=ModelAdapter.verifiedFit(adapter(i,chosen[i],chosenWeight[i]),scope,train);
+                m.put("state","FIT").put("K",chosen[i]).put("group_weight",chosenWeight[i]).put("center",arr(fit[i].fit.center)).put("scale",arr(fit[i].fit.scale)).put("density_threshold",fit[i].threshold).put("inner_trials",trials).put("artifact",fit[i].serialize());
             }else m.put("state","INSUFFICIENT_TRAIN_TUNE");
             models.put(m);
         }
@@ -148,11 +199,9 @@ public final class ScalpV2Study {
             if(!ready){slots.put(slot.put("state","INSUFFICIENT_TRAIN_TUNE"));continue;}
             JSONArray candidates=new JSONArray();double[][][] predictions=new double[4][][];boolean all=true;
             for(int i=0;i<4;i++){
-                List<Neighbor> n=fit[i].nearest(f,0,chosen[i]);double distance=n.get(n.size()-1).d;JSONObject candidate=new JSONObject().put("model",NAMES[i]).put("kth_distance",distance);
-                double maxZ=0;for(int j=0;j<fit[i].dim;j++)maxZ=Math.max(maxZ,Math.abs((f[j]-fit[i].center[j])/fit[i].scale[j]));
-                boolean valid=distance<=threshold[i]&&maxZ<=8;
-                if(valid){
-                    predictions[i]=predict(n,i%2==1);JSONArray points=new JSONArray(),neighbors=new JSONArray();
+                AnalogPrediction prediction=fit[i].predict(new AnalogInput(o,f));JSONObject candidate=new JSONObject().put("model",NAMES[i]).put("artifact_sha",fit[i].sha256()).put("kth_distance",Double.isFinite(prediction.distance)?prediction.distance:JSONObject.NULL);
+                if(prediction.path!=null){
+                    predictions[i]=prediction.path;List<Neighbor> n=prediction.neighbors;JSONArray points=new JSONArray(),neighbors=new JSONArray();
                     for(double[] p:predictions[i])points.put(arr(p));
                     for(Neighbor a:n)neighbors.put(new JSONObject().put("origin",a.s.origin).put("distance",a.d));
                     candidate.put("state","ISSUED").put("quantiles",points).put("neighbors",neighbors);

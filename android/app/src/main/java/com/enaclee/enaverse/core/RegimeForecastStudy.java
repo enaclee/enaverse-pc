@@ -7,7 +7,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * raw L05 M1 or M15 state. Same strictly causal features for both, no live publication.
  * A dataset defines one horizon; no TEST scoring or parameter selection on VALIDATION. */
 public final class RegimeForecastStudy {
-    public static final String VERSION="forecast-v2-regime-development-v2";
+    public static final String VERSION="forecast-v2-regime-development-v3";
     public static final int LOOKBACK=525,MAX_POOL=2048,MAX_ORIGINS=256,MIN_TRAIN=100,MIN_GROUP=30,FOLD_MINUTES=360;
     private static final String[] NAMES={"persistence","train-median","forecast-v2-m1","forecast-v2-m15"};
     private static final double[] Q={.1,.5,.9};
@@ -41,36 +41,64 @@ public final class RegimeForecastStudy {
         Example(Input x,double label,long available){this.x=x;this.label=label;this.available=available;}
     }
     private static final class Group{
-        final List<Example> train=new ArrayList<>();double[] q;
+        final List<Example> train=new ArrayList<>();final List<Long> restored=new ArrayList<>();double[] q;
+        int size(){return train.size()+restored.size();}
+        List<Long> origins(){List<Long> a=new ArrayList<>(restored);for(Example e:train)a.add(e.x.origin);return a;}
         void seal(int minimum){
             if(train.size()<minimum)return;
             double[] a=new double[train.size()];for(int i=0;i<a.length;i++)a[i]=train.get(i).label;Arrays.sort(a);
             q=new double[]{quantile(a,.1),quantile(a,.5),quantile(a,.9)};
         }
         JSONObject json()throws JSONException{
-            JSONArray origins=new JSONArray();for(Example e:train)origins.put(e.x.origin);
-            return new JSONObject().put("n",train.size()).put("origins",origins).put("quantiles",q==null?JSONObject.NULL:arr(q));
+            JSONArray origins=new JSONArray();for(long o:origins())origins.put(o);
+            return new JSONObject().put("n",size()).put("origins",origins).put("quantiles",q==null?JSONObject.NULL:arr(q));
+        }
+        static Group restore(JSONObject p,ModelAdapter.Scope scope,int minimum)throws JSONException{
+            Group g=new Group();int n=p.getInt("n");JSONArray ids=p.getJSONArray("origins");
+            if(n<0||n>MAX_POOL||n!=ids.length())throw new IllegalArgumentException("Group count");
+            long prev=0;for(int i=0;i<n;i++){long o=ids.getLong(i);ModelArtifactCodec.order(prev,o);scope.requireMature(o,o+scope.horizon*MIN);g.restored.add(o);prev=o;}
+            if(n<minimum){if(!p.isNull("quantiles"))throw new IllegalArgumentException("Insufficient group has quantiles");}
+            else g.q=ModelArtifactCodec.quantiles(p,"quantiles");
+            return g;
         }
     }
-    private static final class Fit{
-        final Group global=new Group();
+    private static final class Fit implements ModelAdapter.Portable<Input,double[][]>{
+        final Group global;
         final EnumMap<RegimeDetector.State,Group> m1=new EnumMap<>(RegimeDetector.State.class),m15=new EnumMap<>(RegimeDetector.State.class);
-        Fit(List<Example> pool,long cutoff,int h,int embargo){
-            for(Example e:pool){
-                if(e.x.origin+(h+(long)embargo)*MIN>cutoff||e.available>cutoff)continue;
+        final ModelAdapter.Scope scope;final JSONObject artifact;final String digest;
+        Fit(ModelAdapter.Scope scope,List<Example> train)throws JSONException{
+            this.scope=scope;global=new Group();if(train.size()>MAX_POOL)throw new IllegalArgumentException("Pool quota");long prev=0;
+            JSONArray identity=new JSONArray();for(Example e:train){
+                scope.requireMature(e.x.origin,e.available);ModelArtifactCodec.order(prev,e.x.origin);prev=e.x.origin;
                 global.train.add(e);m1.computeIfAbsent(e.x.m1,k->new Group()).train.add(e);m15.computeIfAbsent(e.x.m15,k->new Group()).train.add(e);
+                identity.put(new JSONArray().put(e.x.origin).put(e.x.hash).put(e.x.m1.name()).put(e.x.m15.name()).put(e.available).put(e.label));
             }
-            global.seal(MIN_TRAIN);
-            for(Group g:m1.values())g.seal(MIN_GROUP);for(Group g:m15.values())g.seal(MIN_GROUP);
+            global.seal(MIN_TRAIN);for(Group g:m1.values())g.seal(MIN_GROUP);for(Group g:m15.values())g.seal(MIN_GROUP);
+            JSONObject a=new JSONObject(),b=new JSONObject();for(Map.Entry<RegimeDetector.State,Group> e:m1.entrySet())a.put(e.getKey().name(),e.getValue().json());for(Map.Entry<RegimeDetector.State,Group> e:m15.entrySet())b.put(e.getKey().name(),e.getValue().json());
+            JSONObject payload=ModelArtifactCodec.payload(VERSION,scope,global.size(),RidgeReturnModel.sha(identity.toString())).put("global",global.json()).put("m1",a).put("m15",b);
+            artifact=ModelArtifactCodec.seal(payload);digest=artifact.getString("sha256");
+        }
+        private void restoreGroups(JSONObject p,EnumMap<RegimeDetector.State,Group> target)throws JSONException{
+            Set<Long> all=new HashSet<>();Iterator<String> names=p.keys();
+            while(names.hasNext()){String name=names.next();RegimeDetector.State state=RegimeDetector.State.valueOf(name);if(!usable(state))throw new IllegalArgumentException("Unusable regime");
+                Group g=Group.restore(p.getJSONObject(name),scope,MIN_GROUP);for(long o:g.origins())if(!all.add(o))throw new IllegalArgumentException("Duplicate group origin");target.put(state,g);
+            }if(!all.equals(new HashSet<>(global.origins())))throw new IllegalArgumentException("Group membership mismatch");
+        }
+        Fit(ModelAdapter.Scope scope,JSONObject envelope)throws JSONException{
+            this.scope=scope;JSONObject p=ModelArtifactCodec.checked(envelope,VERSION,scope,0,MAX_POOL);
+            global=Group.restore(p.getJSONObject("global"),scope,MIN_TRAIN);if(global.size()!=p.getInt("n"))throw new IllegalArgumentException("Global membership");
+            restoreGroups(p.getJSONObject("m1"),m1);restoreGroups(p.getJSONObject("m15"),m15);
+            artifact=new JSONObject(envelope.toString());digest=artifact.getString("sha256");
         }
         Group group(int i,Input x){return (i==2?m1:m15).get(i==2?x.m1:x.m15);}
-        JSONObject json(long cutoff,ResearchDataset d,String datasetHash)throws JSONException{
-            JSONObject a=new JSONObject(),b=new JSONObject();for(Map.Entry<RegimeDetector.State,Group> e:m1.entrySet())a.put(e.getKey().name(),e.getValue().json());for(Map.Entry<RegimeDetector.State,Group> e:m15.entrySet())b.put(e.getKey().name(),e.getValue().json());
-            JSONArray identity=new JSONArray();for(Example e:global.train)identity.put(new JSONArray().put(e.x.origin).put(e.x.hash).put(e.x.m1.name()).put(e.x.m15.name()).put(e.available).put(e.label));
-            JSONObject payload=new JSONObject().put("version",VERSION).put("market",d.market).put("dataset_sha",datasetHash).put("horizon",d.horizon).put("embargo",d.embargo).put("delay_ms",d.decisionDelayMs).put("training_sha",RidgeReturnModel.sha(identity.toString())).put("cutoff",cutoff).put("global",global.json()).put("m1",a).put("m15",b);
-            return new JSONObject().put("payload",payload).put("sha256",RidgeReturnModel.sha(payload.toString()));
+        public JSONObject serialize()throws JSONException{return new JSONObject(artifact.toString());}
+        public String sha256(){return digest;}
+        public double[][] predict(Input x){
+            if(!scope.accepts(x.origin)||global.q==null)return null;
+            Group a=group(2,x),b=group(3,x);return new double[][]{new double[3],global.q.clone(),a==null||a.q==null?null:a.q.clone(),b==null||b.q==null?null:b.q.clone()};
         }
     }
+    private static final ModelAdapter.Family<Input,Example,double[][],Fit> ADAPTER=ModelAdapter.family(VERSION,new String[]{"raw_regime_m1","raw_regime_m15"},Fit::new,Fit::new);
     private static final class Loss{
         final ValidationStatistics evidence=new ValidationStatistics();int n,issued,covered;double abs,sq,bias,width,interval,medianBase,zeroBase;double[] pin=new double[3];
         void add(long o,double y,double[] p,double median){
@@ -115,16 +143,17 @@ public final class RegimeForecastStudy {
             cancel();if(d.partition(o)!=ResearchDataset.Partition.VALIDATION)continue;scheduled++;
             long cutoff=Math.max(d.trainEnd,o/(FOLD_MINUTES*MIN)*(FOLD_MINUTES*MIN));
             if(cutoff!=last){
-                fit=new Fit(pool,cutoff,d.horizon,d.embargo);JSONObject artifact=fit.json(cutoff,d,hash);fitHash=artifact.getString("sha256");folds.put(artifact);last=cutoff;
+                List<Example> train=new ArrayList<>();for(Example e:pool)if(e.x.origin+(d.horizon+(long)d.embargo)*MIN<=cutoff&&e.available<=cutoff)train.add(e);
+                fit=ModelAdapter.verifiedFit(ADAPTER,ModelAdapter.Scope.dataset(d,hash,cutoff,null),train);JSONObject artifact=fit.serialize();fitHash=fit.sha256();folds.put(artifact);last=cutoff;
             }
             JSONObject slot=new JSONObject().put("origin",o).put("fit_sha",fitHash);
             Input x=input(d,rows,o);if(x==null){slots.put(slot.put("state","MATCHED_INPUT_UNAVAILABLE"));continue;}inputs++;
             slot.put("input_sha",x.hash).put("m1",x.m1.name()).put("m15",x.m15.name());
             if(fit.global.q==null){slots.put(slot.put("state","INSUFFICIENT_TRAIN"));continue;}
-            double[][] p={new double[3],fit.global.q,null,null};JSONArray candidates=new JSONArray();
+            double[][] p=fit.predict(x);JSONArray candidates=new JSONArray();if(p==null){slots.put(slot.put("state","INSUFFICIENT_TRAIN"));continue;}
             for(int i=0;i<4;i++){
                 JSONObject c=new JSONObject().put("model",NAMES[i]);
-                if(i>=2){Group g=fit.group(i,x);c.put("training_n",g==null?0:g.train.size());if(g!=null)p[i]=g.q;}
+                if(i>=2){Group g=fit.group(i,x);c.put("training_n",g==null?0:g.size());}
                 if(p[i]==null)c.put("state","INSUFFICIENT_REGIME");else{c.put("state","ISSUED").put("quantiles",arr(p[i]));separate[i].issued++;}
                 candidates.put(c);
             }

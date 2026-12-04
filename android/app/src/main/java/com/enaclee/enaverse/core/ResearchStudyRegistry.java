@@ -48,20 +48,20 @@ public final class ResearchStudyRegistry{
         a.add(new Entry("forecast-legacy","return","legacy bucket","Engine.calculate","legacy journal","LEGACY / PROSPECTIVE_PENDING"));
         a.add(new Entry("cscalp-knn-v1-own/peer","return","legacy analogs","Engine.computeScalp","legacy journal","LEGACY / PROSPECTIVE_PENDING"));
         a.add(research(RidgeReturnModel.ID,"return","M1/M3/M5","RIDGE","ModelAdapter fit/restore"));
-        for(String id:new String[]{"cscalp-v2-own-equal","cscalp-v2-own-weighted","cscalp-v2-peer-equal","cscalp-v2-peer-weighted"})a.add(research(id,"return","21 own / 4 peer M1","SCALP","registered fit and neighbors"));
-        for(String id:new String[]{"forecast-v2-m1","forecast-v2-m15"})a.add(research(id,"return","525 M1, raw L05 state","REGIME","hashed conditional fit"));
-        for(String id:new String[]{"ridge-fixed","huber-fixed","quantile-fixed","ridge-plus-volatility"})a.add(research(id,"return","31 M1, return features +/- RMS","REGRESSIONS","hashed optimizer parameters"));
-        a.add(research("softmax-direction","direction","31 M1","REGRESSIONS","hashed classifier parameters"));
-        a.add(research("price-only","return","2 M1 on matched flow rows","FLOW","hashed ridge parameters"));
-        a.add(research("price-plus-flow","return","2 M1 and archived trade imbalance","FLOW","hashed ridge parameters"));
-        a.add(research("volatility-ridge","volatility","31 M1","VOL_RANGE","hashed task parameters"));
-        a.add(research("range-hit-logistic","range hit","31 M1","VOL_RANGE","hashed task parameters"));
+        for(String id:new String[]{"cscalp-v2-own-equal","cscalp-v2-own-weighted","cscalp-v2-peer-equal","cscalp-v2-peer-weighted"})a.add(research(id,"return","21 own / 4 peer M1","SCALP","portable ModelAdapter, fit and neighbors"));
+        for(String id:new String[]{"forecast-v2-m1","forecast-v2-m15"})a.add(research(id,"return","525 M1, raw L05 state","REGIME","portable ModelAdapter conditional fit"));
+        for(String id:new String[]{"ridge-fixed","huber-fixed","quantile-fixed","ridge-plus-volatility"})a.add(research(id,"return","31 M1, return features +/- RMS","REGRESSIONS","portable ModelAdapter optimizer parameters"));
+        a.add(research("softmax-direction","direction","31 M1","REGRESSIONS","portable ModelAdapter classifier parameters"));
+        a.add(research("price-only","return","2 M1 on matched flow rows","FLOW","portable ModelAdapter ridge parameters"));
+        a.add(research("price-plus-flow","return","2 M1 and archived trade imbalance","FLOW","portable ModelAdapter ridge parameters"));
+        a.add(research("volatility-ridge","volatility","31 M1","VOL_RANGE","portable ModelAdapter task parameters"));
+        a.add(research("range-hit-logistic","range hit","31 M1","VOL_RANGE","portable ModelAdapter task parameters"));
         return Collections.unmodifiableList(a);
     }
     public static String advancedGate(){return "BLOCKED: independent individual model evidence absent. Gradient boosted trees and ensemble fitting disabled; no averaging or promotion.";}
     public static String report(){
         StringBuilder s=new StringBuilder("L07 · Реестр моделей\nГоризонты 1–5 мин; все новые кандидаты только в исследованиях.\n");
         for(Entry e:models())s.append("\n").append(e.id).append(" · ").append(e.task).append("\n").append(e.features).append(" · ").append(e.caller).append("\n").append(e.artifact).append(" · ").append(e.status).append("\n");
-        return s.append("\n").append(advancedGate()).append("\nОбщий интерфейс исследования подключён ко всем новым семействам; единый переносимый fit/predict/restore пока только у Ridge. Реальные калибровка и OOS не подтверждены.").toString();
+        return s.append("\n").append(advancedGate()).append("\nОбщий интерфейс исследования и типизированный fit/predict/restore подключены ко всем новым семействам; артефакты проверяются перед исследовательским прогнозом. Реальные калибровка и OOS не подтверждены.").toString();
     }
 }

@@ -201,3 +201,5 @@ L07 separate task candidate VolatilityRangeStudy: causal 31 M1, log1p volatility
 L07 integration candidate: CI 116 verified Forecast v2 and fast-forwarded. Includes regressions, flow/volatility ablation, separate volatility/range tasks, shared research archive runner and actual registry UI, explicit advanced-model gate. Existing market schema/legacy live callers unchanged. L07_HANDOFF.md maps residual portable adapter, unavailable flow source, independent OOS, calibration, physical cost gaps. Combined CI pending.
 
 L07 portable-family hardening candidate: typed ModelAdapter.Family / Portable contract; common scope and artifact verification, actual fit->JSON->restore->predict for regressions, flow ablation and volatility/range tasks. Protocol versions bumped; previous files retained. CI pending.
+
+L07 portable-family final candidate: RegimeForecastStudy and ScalpV2Study use verified typed artifacts before inference, with matched source scope, chronological training memberships and actual numeric analog training paths. No legacy/live changes. All new family adapters connected. Combined CI pending.

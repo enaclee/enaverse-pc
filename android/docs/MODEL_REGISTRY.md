@@ -34,3 +34,5 @@ flow-imbalance-ablation-v1: price-only and price-plus-flow ridge, separate resea
 volatility-range-development-v1: volatility-ridge (future close-return RMS), range-hit-logistic (+/-10 log bps high/low event), separate tasks, caller WalkForwardArchive.runVolatilityRange. NOT_VALIDATED.
 
 Runtime ResearchStudyRegistry enumerates all new implemented research families and existing Forecast/CScalp legacy; study-level adapters, common archive runner, no automatic promotion. Per-model portable ModelAdapter remains Ridge only. Trees/ensemble blocked pending independent evidence.
+
+Typed portable protocol updates: regression-family-development-v2, flow-imbalance-ablation-v2, volatility-range-development-v2, forecast-v2-regime-development-v3, cscalp-v2-matched-development-v3. All actual research predictions use checked fit->serialize->restore, scoped to dataset and horizon/cutoff. No external provenance claim or promotion.

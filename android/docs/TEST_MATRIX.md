@@ -140,3 +140,5 @@ VolatilityRangeDeviceTest flat-volatility and no-hit golden, TEST mutation and d
 Required ResearchRegistryDeviceTest verifies unique entries, advanced-model gate, shared archive protocol binding and immutable result reuse; RegressionMathTest nonconstant analytic ridge/Huber slope and constant pinball approximation. Combined CI pending.
 
 ModelArtifactScopeDeviceTest required: maturity, scope, checksum, shape/quantile rejection. Existing regression/flow/volatility fixtures now exercise restored artifacts. CI pending.
+
+Existing ScalpV2DeviceTest now checks artifact digest and exact sample count; Forecast regime fixtures exercise restored conditional group membership. Combined CI pending.

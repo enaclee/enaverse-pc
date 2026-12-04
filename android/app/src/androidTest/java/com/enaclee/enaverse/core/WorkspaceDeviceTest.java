@@ -87,7 +87,7 @@ public class WorkspaceDeviceTest{
         pref.edit().putString("workspace","SCALP").putBoolean("cscalp",true).putInt("interval",60).commit();
         MainActivity activity=null;
         try{
-            activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));MainActivity actual=activity;
+            activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));inst.waitForIdleSync();MainActivity actual=activity;
             final com.enaclee.enaverse.ui.MarketChart[] chart={null};
             inst.runOnMainSync(()->{
                 View root=actual.findViewById(android.R.id.content);assertTrue(root.findViewWithTag("panel-CHART").isShown());

@@ -22,7 +22,7 @@ public class ScenarioGuardTest{
     @Test public void refusesMalformedOrFutureScenarios(){
         long o=1800000000000L,now=o+20000;double[] lo={98,97,96,95,94},mid={99,98,97,96,95},hi={101,101,101,101,101};
         assertEquals(ScenarioGuard.State.WAITING,ScenarioGuard.assess(o,now,100,new double[]{98},mid,hi,new Market.Quote(now,now,99.8,100,0),true));
-        assertEquals(ScenarioGuard.State.NO_FRESH_DATA,ScenarioGuard.assess(o,now,100,lo,mid,hi,new Market.Quote(now,now+1000,99.8,100,0),true));
+        assertEquals(ScenarioGuard.State.NO_FRESH_DATA,ScenarioGuard.assess(o,now,100,lo,mid,hi,new Market.Quote(now+1000,0,now,0,0,0,0,99.8,100,0,50),true));
         assertEquals(ScenarioGuard.State.NO_FRESH_DATA,ScenarioGuard.assess(o,now,100,lo,mid,hi,new Market.Quote(now-10000,now-10000,99.8,100,0),true));
     }
 }

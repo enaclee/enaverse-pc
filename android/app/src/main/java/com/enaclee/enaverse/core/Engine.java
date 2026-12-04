@@ -215,6 +215,9 @@ public final class Engine implements AutoCloseable {
         synchronized(this){if(closed)throw new IllegalStateException("Engine stopped");active=feeds.containsKey(id);}
         synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");if(!active&&!store.hasArchivedMarket(id))throw new IllegalArgumentException("Unknown market");return store.replayWindow(id,decision,minutes);}
     }
+    public org.json.JSONObject historyPage(String id,String model,int h,int days,String build,long before,long asOf)throws org.json.JSONException{
+        synchronized(store){if(closed)throw new IllegalStateException("Engine stopped");return store.historyPage(id,model,h,days,build,before,asOf);}
+    }
     public org.json.JSONObject assistantRows(String id,String table,long before,int afterH,int limit)throws org.json.JSONException{
         final boolean active;
         synchronized(this){if(closed)throw new IllegalStateException("Engine stopped");active=feeds.containsKey(id);}

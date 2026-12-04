@@ -48,7 +48,7 @@ public final class MainActivity extends Activity {
     private final EnumMap<Workspace,LinearLayout> panels=new EnumMap<>(Workspace.class);
     private final EnumMap<Workspace,Button> navigation=new EnumMap<>(Workspace.class);
     private LinearLayout chartPanel,scalpOnly;private ScrollView workspaceScroll;private TextView workspaceTitle,marketFacts,marketUnknown,historyIntro;
-    private int modelHorizon=5;private long layoutRevision;
+    private int modelHorizon=5;private long layoutRevision;private boolean historyBusy;private String pendingHistoryFile;private static final int EXPORT_HISTORY=718;
     private int interval=60;private long savedAnchor=Long.MAX_VALUE,savedSelection=-1;private int savedBars=55;private double savedPriceScale=1;
     private LinearLayout root,assetRow,sourceRow,intervalRow;private TextView status,price,quoteNote,forecast,structure,profile,flow,deriv,frames,footprint,cross,diag,research,fullInfo;private Button run,theme,diagToggle,crossToggle,footToggle,researchToggle;private MarketChart chart;
     private final Map<String,Button> assets=new LinkedHashMap<>(),sources=new LinkedHashMap<>();private final Map<Integer,Button> intervals=new LinkedHashMap<>();
@@ -59,10 +59,10 @@ public final class MainActivity extends Activity {
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);selected=getPreferences(MODE_PRIVATE).getString("market","linear:BTCUSDT");interval=getPreferences(MODE_PRIVATE).getInt("interval",60);if(!ChartSeries.valid(interval))interval=60;scalpMode=getPreferences(MODE_PRIVATE).getBoolean("cscalp",false)&&interval==60;
         workspace=Workspace.restore(getPreferences(MODE_PRIVATE).getString("workspace",scalpMode?"SCALP":"MARKET"));if(workspace==Workspace.ASSISTANT)workspace=Workspace.MARKET;
-        if(b!=null){workspace=Workspace.restore(b.getString("workspace",workspace.name()));modelHorizon=Math.max(1,Math.min(5,b.getInt("modelHorizon",5)));pendingCaptureName=b.getString("pendingCaptureName");selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedSelection=b.getLong("selection",-1);}
+        if(b!=null){workspace=Workspace.restore(b.getString("workspace",workspace.name()));modelHorizon=Math.max(1,Math.min(5,b.getInt("modelHorizon",5)));pendingHistoryFile=b.getString("pendingHistoryFile");pendingCaptureName=b.getString("pendingCaptureName");selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedSelection=b.getLong("selection",-1);}
         if(!ChartSeries.valid(interval))interval=60;build();setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     }
-    @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("pendingCaptureName",pendingCaptureName);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
+    @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
     @Override protected void onStop(){visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override protected void onDestroy(){snapshots.shutdownNow();super.onDestroy();}
@@ -230,6 +230,54 @@ public final class MainActivity extends Activity {
         if(w==Workspace.SCALP){scalpMode=true;if(interval!=60)setInterval(60);scalpMode=true;if(service!=null&&!service.active())startSession();}
         else scalpMode=false;
         getPreferences(MODE_PRIVATE).edit().putString("workspace",w.name()).putBoolean("cscalp",scalpMode).apply();syncChartMode();applyWorkspace();if(workspaceScroll!=null)workspaceScroll.scrollTo(0,0);render();
+    }
+    private void historyDialog(){
+        LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(10));
+        form.addView(text("Модель",14,false));Spinner family=new Spinner(this);family.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Forecast","CScalp Own","CScalp Peer"}));form.addView(family);
+        form.addView(text("Горизонт прогноза",14,false));Spinner horizon=new Spinner(this);horizon.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"+1м","+2м","+3м","+4м","+5м"}));horizon.setSelection(modelHorizon-1);form.addView(horizon);
+        form.addView(text("Период",14,false));Spinner period=new Spinner(this);period.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"1 сутки","3 суток","7 суток"}));period.setSelection(2);form.addView(period);
+        form.addView(text("Версия сборки",14,false));Spinner builds=new Spinner(this);builds.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Все версии","Текущая сборка","Неизвестная версия","Точная SHA"}));form.addView(builds);
+        EditText sha=new EditText(this);sha.setSingleLine(true);sha.setHint("40 символов SHA");sha.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});form.addView(sha);
+        new AlertDialog.Builder(this).setTitle("История · "+selected).setView(form).setNegativeButton("Отмена",null).setPositiveButton("Открыть",(d,w)->{
+            String build=builds.getSelectedItemPosition()==0?"":builds.getSelectedItemPosition()==1?BuildConfig.SOURCE_SHA:builds.getSelectedItemPosition()==2?"UNKNOWN":sha.getText().toString().trim().toLowerCase(Locale.ROOT);
+            if(builds.getSelectedItemPosition()==3&&!build.matches("[0-9a-f]{40}")){Toast.makeText(this,"Нужна полная SHA сборки",Toast.LENGTH_LONG).show();return;}
+            loadHistory(selected,new String[]{"forecast-legacy","cscalp-knn-v1-own","cscalp-knn-v1-peer"}[family.getSelectedItemPosition()],horizon.getSelectedItemPosition()+1,new int[]{1,3,7}[period.getSelectedItemPosition()],build,0,System.currentTimeMillis());
+        }).show();
+    }
+    private void loadHistory(String id,String model,int h,int days,String build,long before,long asOf){
+        if(historyBusy||isDestroyed())return;historyBusy=true;Engine e=engine();Context app=getApplicationContext();
+        snapshots.execute(()->{
+            org.json.JSONObject result=null;String error=null;
+            try{if(e!=null)result=e.historyPage(id,model,h,days,build,before,asOf);else try(Store store=new Store(app)){result=store.historyPage(id,model,h,days,build,before,asOf);}}catch(Exception ex){error=ex.getClass().getSimpleName()+": "+ex.getMessage();}
+            final org.json.JSONObject page=result;final String failure=error;
+            ui.post(()->{historyBusy=false;if(isDestroyed()||!visible)return;if(failure!=null){new AlertDialog.Builder(this).setMessage(failure).setPositiveButton("Закрыть",null).show();return;}showHistory(page,id,model,h,days,build,asOf);});
+        });
+    }
+    private void showHistory(org.json.JSONObject p,String id,String model,int h,int days,String build,long asOf){
+        ScrollView scroll=new ScrollView(this);LinearLayout list=column();list.setPadding(dp(16),dp(8),dp(16),dp(8));list.setBackgroundColor(bg());scroll.addView(list);
+        list.addView(text(id+" · "+model+" · +"+h+"м\n"+days+" суток · "+(build.isEmpty()?"все версии":build)+"\nСнимок "+java.time.Instant.ofEpochMilli(asOf),14,false));
+        org.json.JSONArray rows=p.optJSONArray("rows");
+        list.addView(text("На этой странице оценено "+p.optInt("scored")+" из "+rows.length()+" опубликованных точек\nMAE модель / неизменная цена: "+p.optString("page_mae_bps")+" / "+p.optString("page_zero_mae_bps")+" лог. б.п.\nПокрытие: "+(p.isNull("page_coverage")?"—":pc(p.optDouble("page_coverage")))+" · не калибровка\nОтсутствующие публикации не учтены.",13,true));
+        if(rows.length()==0)list.addView(text("Нет записей по фильтру.",15,false));
+        for(int i=0;i<rows.length();i++){org.json.JSONObject r=rows.optJSONObject(i);if(r==null)continue;LinearLayout item=column();item.setPadding(dp(10),dp(8),dp(10),dp(8));item.setBackground(shape(surface(),border(),8));
+            item.addView(text(java.time.Instant.ofEpochMilli(r.optLong("origin"))+" · "+historyState(r.optString("state")),13,false));
+            item.addView(text("Прогноз "+price(r.optDouble("median"))+" · факт "+price(r.optDouble("actual"))+"\nP10–P90 "+price(r.optDouble("low"))+" – "+price(r.optDouble("high"))+"\nBuild "+(r.isNull("build")?"неизвестен":r.optString("build")),12,true));
+            Button details=btn("Данные и доказательства");details.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Запись · UTC").setMessage(r.toString()).setPositiveButton("Закрыть",null).show());item.addView(details);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);list.addView(item,lp);
+        }
+        AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Опубликованные прогнозы").setView(scroll).setNegativeButton("Закрыть",null).setNeutralButton("Экспорт JSON",(x,w)->exportHistoryPage(p));
+        if(p.optBoolean("more"))d.setPositiveButton("Ранее",(x,w)->loadHistory(id,model,h,days,build,p.optLong("next_before"),asOf));d.show();
+    }
+    private static String historyState(String s){switch(s){case "SCORED":return "Исход проверен";case "CONFLICT_QUARANTINED":return "Конфликт данных";case "NOT_DUE":return "Горизонт не завершён";case "UNRESOLVED":return "Нет исхода";case "UNKNOWN_OUTCOME_TIME":return "Время исхода неизвестно";case "OFF_GRID":return "Вне независимой сетки";case "ANCHOR_UNVERIFIED":return "Якорь не проверен";case "TARGET_UNVERIFIED":return "Исход не проверен";default:return s;}}
+    private void exportHistoryPage(org.json.JSONObject p){
+        try{
+            File f=File.createTempFile("history-page-",".json",getCacheDir());try(OutputStream o=new FileOutputStream(f)){o.write(p.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+            pendingHistoryFile=f.getName();Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ENAVERSE-history.json");startActivityForResult(create,EXPORT_HISTORY);
+        }catch(Exception e){Toast.makeText(this,"Экспорт не подготовлен: "+e.getMessage(),Toast.LENGTH_LONG).show();}
+    }
+    private void writeHistory(Uri uri,String name){
+        if(name==null||!name.matches("history-page-[0-9]+\\.json"))return;
+        Context app=getApplicationContext();snapshots.execute(()->{String error=null;File f=new File(app.getCacheDir(),name);try(InputStream in=new FileInputStream(f);OutputStream out=app.getContentResolver().openOutputStream(uri,"wt")){if(out==null||f.length()>1024*1024)throw new IOException("Файл недоступен");byte[] b=new byte[8192];for(int n;(n=in.read(b))!=-1;)out.write(b,0,n);out.flush();}catch(Exception e){error=e.getMessage();}finally{f.delete();}final String result=error;ui.post(()->{if(!isDestroyed())Toast.makeText(this,result==null?"Страница сохранена":"Ошибка: "+result,Toast.LENGTH_LONG).show();});});
     }
     private void researchIndex(){
         final Context app=getApplicationContext();final String id=selected;final String[] report={null};
@@ -603,7 +651,7 @@ public final class MainActivity extends Activity {
         if(restore)new AlertDialog.Builder(this).setTitle(evidence?"Восстановление архива гипотез":"Восстановление истории").setMessage("Только в пустую соответствующую базу. Существующие записи не перезаписываются. После восстановления можно запустить анализ.").setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->open.run()).show();else open.run();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
+        super.onActivityResult(request,result,data);if(request==EXPORT_HISTORY){String name=pendingHistoryFile;pendingHistoryFile=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeHistory(data.getData(),name);else if(name!=null&&name.matches("history-page-[0-9]+\\.json"))new File(getCacheDir(),name).delete();return;}if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}if(result!=RESULT_OK||data==null||data.getData()==null||(request!=EXPORT_BACKUP&&request!=IMPORT_BACKUP&&request!=EXPORT_EVIDENCE&&request!=IMPORT_EVIDENCE))return;
         Uri uri=data.getData();boolean restore=request==IMPORT_BACKUP||request==IMPORT_EVIDENCE,evidence=request==EXPORT_EVIDENCE||request==IMPORT_EVIDENCE;
         // The document picker may pause binding. Schedule once after the service connection resumes.
         ui.post(()->performBackup(uri,restore,evidence,0));

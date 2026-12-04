@@ -64,7 +64,7 @@ public final class FamilyIntervalAudit{
             double[] p={.1,.5,.9};for(int i=0;i<3;i++){double r=y-q[i];pin[i]+=r>=0?p[i]*r:(p[i]-1)*r;}
         }
         Object avg(double x){return n==0?JSONObject.NULL:x/n;}
-        JSONObject json()throws JSONException{return new JSONObject().put("n",n).put("coverage",avg(covered)).put("mean_width_bps",avg(width)).put("interval_score",avg(score)).put("pinball",new JSONArray().put(avg(pin[0])).put(avg(pin[1])).put(avg(pin[2]));}
+        JSONObject json()throws JSONException{return new JSONObject().put("n",n).put("coverage",avg(covered)).put("mean_width_bps",avg(width)).put("interval_score",avg(score)).put("pinball",new JSONArray().put(avg(pin[0])).put(avg(pin[1])).put(avg(pin[2])));}
     }
     private static JSONObject audit(List<Point> points,long begin,long split,long end,int h,int embargo)throws JSONException{
         int scheduledCal=0;double calWidth=0;List<IntervalCalibration.Row> cal=new ArrayList<>();JSONArray records=new JSONArray();

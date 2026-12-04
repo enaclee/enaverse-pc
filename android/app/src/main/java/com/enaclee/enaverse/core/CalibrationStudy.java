@@ -60,7 +60,7 @@ public final class CalibrationStudy{
             interval+=q[2]-q[0]+10*Math.max(0,q[0]-y)+10*Math.max(0,y-q[2]);
             double[] p={.1,.5,.9};for(int i=0;i<3;i++){double d=y-q[i];pin[i]+=d>=0?p[i]*d:(p[i]-1)*d;}
         }
-        JSONObject json()throws JSONException{return new JSONObject().put("n",n).put("coverage",avg(covered,n)).put("mean_width_bps",avg(width,n)).put("interval_score",avg(interval,n)).put("mae",avg(absolute,n)).put("pinball",new JSONArray().put(avg(pin[0],n)).put(avg(pin[1],n)).put(avg(pin[2],n));}
+        JSONObject json()throws JSONException{return new JSONObject().put("n",n).put("coverage",avg(covered,n)).put("mean_width_bps",avg(width,n)).put("interval_score",avg(interval,n)).put("mae",avg(absolute,n)).put("pinball",new JSONArray().put(avg(pin[0],n)).put(avg(pin[1],n)).put(avg(pin[2],n)));}
     }
     public static JSONObject protocol(ResearchDataset d,String hash)throws JSONException{
         if(d.lookback<LOOKBACK||hash==null||!hash.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Calibration requires lookback >=6");

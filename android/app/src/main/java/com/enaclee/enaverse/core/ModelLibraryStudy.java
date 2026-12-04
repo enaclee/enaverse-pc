@@ -43,6 +43,28 @@ public final class ModelLibraryStudy {
             return new JSONObject().put("evidence",stats.json(scheduled,issued,3)).put("mae",avg(abs,n)).put("rmse",n==0?JSONObject.NULL:Math.sqrt(sq/n)).put("bias",avg(bias,n)).put("pinball",p).put("coverage",avg(covered,n)).put("width",avg(width,n)).put("interval_score",avg(interval,n));
         }
     }
+    /** Separate fixed TRAIN-only fit for the optional offline worker. No validation/TEST labels. */
+    public static JSONObject trainOnly(ResearchDataset d,String hash)throws JSONException{
+        if(d.lookback<LOOKBACK||hash==null||!hash.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Verified dataset, lookback >=6 required");
+        long cutoff=d.trainEnd,step=d.horizon*MIN;NavigableMap<Long,ResearchDataset.Row> rows=new TreeMap<>();
+        for(ResearchDataset.Row r:d.rows())if(r.bar.t<cutoff)rows.put(r.bar.t,r);
+        List<ModelAdapter.Example> train=new ArrayList<>();int scheduled=0;
+        for(long o=d.start+(step-d.start%step)%step;o<cutoff;o+=step){
+            cancel();if(d.partition(o)!=ResearchDataset.Partition.TRAIN||o+(d.horizon+(long)d.embargo)*MIN>cutoff)continue;
+            scheduled++;ModelAdapter.Snapshot x=snapshot(d,rows,o);ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
+            if(x!=null&&eligible(y,cutoff)){double label=log(y.bar.c,rows.get(o-MIN).bar.c);if(ModelAdapter.bounded(label))train.add(new ModelAdapter.Example(x,y.available,label));}
+        }
+        int eligible=train.size();
+        if(train.size()>ModelAdapter.MAX_TRAIN)train=new ArrayList<>(train.subList(train.size()-ModelAdapter.MAX_TRAIN,train.size()));
+        JSONObject out=new JSONObject().put("protocol","ridge-train-only-v1").put("model",RidgeReturnModel.ID).put("dataset_sha",hash).put("market",d.market).put("horizon",d.horizon).put("cutoff",cutoff).put("embargo",d.embargo).put("delay_ms",d.decisionDelayMs)
+            .put("scheduled",scheduled).put("eligible",eligible).put("n",train.size()).put("scope","RESEARCH_ONLY_UNSIGNED_NOT_INSTALLABLE");
+        if(train.size()<ModelAdapter.MIN_TRAIN)return out.put("state","INSUFFICIENT_TRAIN").put("artifact",JSONObject.NULL);
+        ModelAdapter model=new RidgeReturnModel();ModelAdapter.Artifact fitted=model.fit(d.market,hash,d.horizon,cutoff,d.embargo,train);
+        ModelAdapter.Artifact restored=model.restore(new JSONObject(fitted.serialize().toString()));
+        if(!fitted.sha256().equals(restored.sha256()))throw new IllegalArgumentException("Artifact roundtrip mismatch");
+        JSONArray origins=new JSONArray();for(ModelAdapter.Example e:train)origins.put(e.snapshot.origin);
+        return out.put("state","FIT").put("training_origins",origins).put("artifact",restored.serialize()).put("artifact_sha",restored.sha256());
+    }
     public static JSONObject evaluate(ResearchDataset d,String hash)throws JSONException{
         JSONObject protocol=protocol(d,hash);ModelAdapter model=new RidgeReturnModel();
         NavigableMap<Long,ResearchDataset.Row> rows=new TreeMap<>();for(ResearchDataset.Row r:d.rows())if(r.bar.t<d.validationEnd)rows.put(r.bar.t,r);

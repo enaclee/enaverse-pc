@@ -22,5 +22,11 @@ public final class DeviceBudget {
         }catch(RuntimeException e){mode=1;reason="ресурсные данные недоступны";}
         return mode;
     }
+    /** Admission only: optional heavy stopped-session work must not begin under resource pressure.
+     * Backups, read-only history and core ingestion do not use this gate. */
+    public static void requireNormalResearch(Context c)throws java.io.IOException{
+        DeviceBudget budget=new DeviceBudget(c);
+        if(budget.sample()!=0)throw new java.io.IOException("Исследование отложено: "+budget.report());
+    }
     public synchronized String report(){return "Ресурсный режим: "+(mode==2?"исследования приостановлены":mode==1?"экономный":"обычный")+" · "+reason;}
 }

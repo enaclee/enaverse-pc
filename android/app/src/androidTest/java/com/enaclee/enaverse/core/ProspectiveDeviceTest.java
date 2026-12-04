@@ -30,7 +30,7 @@ public class ProspectiveDeviceTest {
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String jname="seal-"+UUID.randomUUID()+".db",sname="seal-market-"+UUID.randomUUID()+".db";
         long registered=System.currentTimeMillis()-3*24*60*MIN,start=ProspectivePlan.startAfter(registered),end=start+ProspectivePlan.SLOTS*ProspectivePlan.STEP;
-        String id="linear:BTCUSDT",build="a".repeat(40);
+        String id="linear:BTCUSDT",build=TestStrings.repeat('a',40);
         try(Store store=new Store(c,sname);ProspectiveJournal journal=new ProspectiveJournal(c,jname)){
             ProspectivePlan plan=new ProspectivePlan(id,build,registered,start,end);
             journal.getWritableDatabase().execSQL("INSERT INTO plan VALUES(1,?,?,?,?,?,?)",new Object[]{id,build,ProspectivePlan.VERSION,registered,start,end});
@@ -54,10 +54,10 @@ public class ProspectiveDeviceTest {
     }
     @Test public void prematureAndCorruptInputsNeverScore()throws Exception{
         long registered=1800000000000L,start=ProspectivePlan.startAfter(registered),end=start+ProspectivePlan.SLOTS*ProspectivePlan.STEP;
-        ProspectivePlan p=new ProspectivePlan("linear:BTCUSDT","a".repeat(40),registered,start,end);
+        ProspectivePlan p=new ProspectivePlan("linear:BTCUSDT",TestStrings.repeat('a',40),registered,start,end);
         try{ProspectiveEvaluation.evaluate(p,Collections.emptyMap(),t->null,end);fail();}catch(IllegalStateException expected){}
         Map<Long,ProspectiveEvaluation.Commitment> entries=new TreeMap<>();
-        entries.put(start,new ProspectiveEvaluation.Commitment(start,start+5000,start+6000,start+7000,100,5,"a".repeat(64)));
+        entries.put(start,new ProspectiveEvaluation.Commitment(start,start+5000,start+6000,start+7000,100,5,TestStrings.repeat('a',64)));
         JSONObject out=ProspectiveEvaluation.evaluate(p,entries,t->null,end+ProspectiveEvaluation.GRACE);
         assertEquals(1,out.getJSONObject("dispositions").getInt("INPUT_UNVERIFIED"));
         assertTrue(out.getJSONObject("metrics").isNull("candidate_mae"));

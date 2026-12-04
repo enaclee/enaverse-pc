@@ -1,0 +1,145 @@
+package com.enaclee.enaverse.core;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import androidx.test.platform.app.InstrumentationRegistry;
+import com.enaclee.enaverse.MainActivity;
+import com.enaclee.enaverse.ui.MarketPresentation;
+import com.enaclee.enaverse.data.Store;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+import org.junit.Test;
+import static org.junit.Assert.*;
+import static com.enaclee.enaverse.core.Market.MIN;
+public class WorkspaceDeviceTest{
+    private static View find(View v,String label){
+        if(label.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View x=find(g.getChildAt(i),label);if(x!=null)return x;}}
+        return null;
+    }
+    private static View findText(View v,String label){
+        String description=v.getContentDescription()==null?"":v.getContentDescription().toString();
+        String value=v instanceof TextView?((TextView)v).getText().toString():"";
+        if(description.contains(label)||value.contains(label))return v;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View x=findText(g.getChildAt(i),label);if(x!=null)return x;}}
+        return null;
+    }
+    private static View findTextExact(View v,String label){
+        if(v instanceof TextView&&label.contentEquals(((TextView)v).getText().toString()))return v;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View x=findTextExact(g.getChildAt(i),label);if(x!=null)return x;}}
+        return null;
+    }
+    private static ScrollView scrollParent(View child){
+        ViewParent p=child.getParent();
+        while(p instanceof View){if(p instanceof ScrollView)return (ScrollView)p;p=((View)p).getParent();}
+        return null;
+    }
+    private static void revealChart(View chart){
+        ScrollView scroll=scrollParent(chart);assertNotNull("Chart must be inside the native workspace scroller",scroll);
+        assertTrue("Chart must be measured",chart.getHeight()>0);
+        // Scroll to the actual descendant, not the bottom of the workspace.
+        // Coordinates in the content child are independent of the current scroll offset.
+        ViewGroup content=(ViewGroup)scroll.getChildAt(0);
+        Rect target=new Rect(0,0,chart.getWidth(),chart.getHeight());
+        content.offsetDescendantRectToMyCoords(chart,target);
+        int viewport=scroll.getHeight()-scroll.getPaddingTop()-scroll.getPaddingBottom();
+        assertTrue("Workspace viewport must be measured",viewport>0);
+        scroll.scrollTo(0,Math.max(0,target.top-Math.max(0,(viewport-chart.getHeight())/2)));
+    }
+    private static void screenshot(Instrumentation i,String name)throws Exception{
+        i.waitForIdleSync();Bitmap b=i.getUiAutomation().takeScreenshot();assertNotNull(b);File dir=new File(i.getTargetContext().getFilesDir(),"workspace-screens");assertNotNull(dir);if(!dir.exists())assertTrue(dir.mkdirs());
+        try(OutputStream o=new FileOutputStream(new File(dir,name+".png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,o));}finally{b.recycle();}
+    }
+    @Test public void actualWorkspacesKeepChartAndOfflineStates()throws Exception{
+        Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
+        MainActivity activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{
+            View root=activity.findViewById(android.R.id.content),chart=root.findViewWithTag("market-chart");
+            assertNotNull(chart);
+            inst.runOnMainSync(()->{assertNotNull(findText(root,"График рынка"));
+                assertNull(findText(root,"Ассистент"));assertNull(findText(root,"Чат"));
+                assertNull(findText(root,"OpenAI"));assertNull(findText(root,"OAuth"));
+            });
+            assertEquals(com.enaclee.enaverse.ui.Workspace.MARKET,com.enaclee.enaverse.ui.Workspace.restore("ASSISTANT"));
+            try{c.getPackageManager().getActivityInfo(new android.content.ComponentName(c.getPackageName(),c.getPackageName()+".AssistantActivity"),0);fail("Retired activity still registered");}catch(android.content.pm.PackageManager.NameNotFoundException expected){}
+            inst.runOnMainSync(()->{View market=find(root,"Рынок");assertNotNull(market);market.performClick();assertTrue(chart.isShown());});
+            screenshot(inst,"market-offline");
+            inst.runOnMainSync(()->revealChart(chart));
+            inst.waitForIdleSync();
+            inst.runOnMainSync(()->{
+                Rect visibleChart=new Rect();assertTrue("Native chart must be visible after scrolling",chart.getGlobalVisibleRect(visibleChart));
+                assertTrue("At least half the chart must be on screen: "+visibleChart,visibleChart.height()>=chart.getHeight()/2);
+            });
+            screenshot(inst,"market-chart-offline");
+            inst.runOnMainSync(()->{scrollParent(chart).scrollTo(0,0);View research=find(root,"Экспорт");assertNotNull(research);research.performClick();assertFalse(chart.isShown());assertTrue(root.findViewWithTag("panel-EXPORT").isShown());});
+            inst.runOnMainSync(()->{assertTrue(find(root,"Сохранить ZIP").isShown());assertNull(find(root,"CScalp"));assertNull(find(root,"Исследования"));assertNull(find(root,"История"));find(root,"Дополнительные исследования").performClick();assertTrue(root.findViewWithTag("panel-RESEARCH").isShown());});
+            screenshot(inst,"research");
+            inst.runOnMainSync(()->{find(root,"Экспорт").performClick();find(root,"История и запись событий").performClick();assertTrue(root.findViewWithTag("panel-HISTORY").isShown());assertFalse(root.findViewWithTag("panel-RESEARCH").isShown());});
+            screenshot(inst,"history");
+            inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
+            inst.runOnMainSync(()->assertTrue(root.findViewWithTag("panel-EXPORT").isShown()));
+            // Real Android Back event returns to the market rather than closing the activity.
+            inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
+            inst.runOnMainSync(()->{assertFalse(activity.isFinishing());assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-EXPORT").isShown());});
+            inst.runOnMainSync(()->{find(root,"Настройки").performClick();assertTrue(root.findViewWithTag("panel-SETTINGS").isShown());find(root,"Рынок").performClick();assertSame(chart,root.findViewWithTag("market-chart"));assertTrue(chart.isShown());});
+        }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
+        assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));
+    }
+    @Test public void scalpWorkspaceOfflineAndLocalNotes()throws Exception{
+        Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
+        android.content.SharedPreferences pref=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);String old=pref.getString("workspace","MARKET");boolean oldScalp=pref.getBoolean("cscalp",false);int oldInterval=pref.getInt("interval",60);
+        pref.edit().putString("workspace","SCALP").putBoolean("cscalp",true).putInt("interval",60).commit();
+        MainActivity activity=null;
+        try{
+            activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));inst.waitForIdleSync();MainActivity actual=activity;
+            final com.enaclee.enaverse.ui.MarketChart[] chart={null};
+            inst.runOnMainSync(()->{
+                View root=actual.findViewById(android.R.id.content);assertTrue(root.findViewWithTag("panel-CHART").isShown());
+                chart[0]=(com.enaclee.enaverse.ui.MarketChart)root.findViewWithTag("market-chart");
+                assertEquals(60,chart[0].interval());assertTrue("M1 must automatically enable CScalp",chart[0].isScalpMode());
+                View five=findTextExact(root,"5м");assertNotNull(five);five.performClick();assertFalse(chart[0].isScalpMode());
+                View one=findTextExact(root,"1м");assertNotNull(one);one.performClick();assertTrue(chart[0].isScalpMode());
+                revealChart(chart[0]);
+            });
+            inst.waitForIdleSync();
+            inst.runOnMainSync(()->{
+                Rect visible=new Rect();assertTrue("CScalp chart must be visible after scrolling",chart[0].getGlobalVisibleRect(visible));
+                assertTrue("CScalp chart must occupy a visible viewport: "+visible,visible.height()>=chart[0].getHeight()/2);
+            });
+            screenshot(inst,"cscalp-offline");
+        }finally{if(activity!=null){MainActivity actual=activity;inst.runOnMainSync(actual::finish);inst.waitForIdleSync();}pref.edit().putString("workspace",old).putBoolean("cscalp",oldScalp).putInt("interval",oldInterval).commit();}
+        Market a=null,b=null;for(Market m:Market.defaults()){if("linear:BTCUSDT".equals(m.id))a=m;if("spot:BTCUSDT".equals(m.id))b=m;}assertNotNull(a);assertNotNull(b);
+        long now=System.currentTimeMillis();Engine.QuoteObservation x=new Engine.QuoteObservation(a,new Market.Quote(now-1000,now,100,102,0),now,null),y=new Engine.QuoteObservation(b,new Market.Quote(now-500,now,99,101,0),now,null);
+        assertTrue(MarketPresentation.comparison(x,y).contains("100.000"));assertTrue(MarketPresentation.comparison(x,new Engine.QuoteObservation(b,null,now,null)).contains("отсутствует"));
+        final String suffix=UUID.randomUUID().toString();Context isolated=new android.content.ContextWrapper(c){@Override public android.content.SharedPreferences getSharedPreferences(String name,int mode){return c.getSharedPreferences(name+"-"+suffix,mode);}};
+        try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(x),"Проверка заметки");JSONArray rows=com.enaclee.enaverse.data.ObservationNotes.read(isolated);assertEquals(1,rows.length());assertEquals("USER_NOTE_NOT_MODEL_EVIDENCE",rows.getJSONObject(0).getString("role"));assertEquals("linear:BTCUSDT",rows.getJSONObject(0).getJSONObject("observation").getString("market"));try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(y),"");fail();}catch(IllegalArgumentException expected){}}
+        finally{c.deleteSharedPreferences("workspace-observations-v1-"+suffix);}
+    }
+    @Test public void filteredJournalPreservesUnknownAndConflict()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String db="workspace-history-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long now=System.currentTimeMillis(),origin=(now/(5*MIN)-2)*5*MIN;double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+        try(Store s=new Store(c,db)){
+            s.writeObserved(id,Collections.singletonList(new Market.Bar(origin-MIN,100,100,100,100,1)),Store.BarSource.REST_HISTORY,now,0);
+            // Legacy anchor recorded now is not proven available at the historical decision.
+            Forecast.Result f=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",100,50,45,origin,1,2,2,.8,.2,0,0,mid,lo,hi);
+            // An isolated SQLite fixture simulates a pre-lineage publication; never used in production.
+            android.database.sqlite.SQLiteDatabase d=s.getWritableDatabase();
+            d.execSQL("INSERT INTO forecasts(m,origin,created,path) VALUES(?,?,?,?)",new Object[]{id,origin,origin+100,"fixture"});
+            d.execSQL("INSERT INTO forecast_points(m,origin,h,anchor,median,lo,hi,actual) VALUES(?,?,?,?,?,?,?,?)",new Object[]{id,origin,5,100,105,103,106,104});
+            JSONObject p=s.historyPage(id,"forecast-legacy",5,7,"UNKNOWN",0,System.currentTimeMillis());
+            assertEquals(1,p.getJSONArray("rows").length());assertEquals(0,p.getInt("scored"));assertTrue(p.getJSONArray("rows").getJSONObject(0).isNull("build"));assertEquals("ANCHOR_UNVERIFIED",p.getJSONArray("rows").getJSONObject(0).getString("state"));
+            assertEquals(0,s.historyPage(id,"forecast-legacy",5,7,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",0,System.currentTimeMillis()).getJSONArray("rows").length());
+            assertEquals(0,s.historyPage(id,"forecast-legacy",1,7,"",0,System.currentTimeMillis()).getJSONArray("rows").length());
+            s.writeObserved(id,Collections.singletonList(new Market.Bar(origin-MIN,999,999,999,999,1)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
+            assertEquals("CONFLICT_QUARANTINED",s.historyPage(id,"forecast-legacy",5,7,"",0,System.currentTimeMillis()).getJSONArray("rows").getJSONObject(0).getString("state"));
+        }finally{c.deleteDatabase(db);}
+    }
+}

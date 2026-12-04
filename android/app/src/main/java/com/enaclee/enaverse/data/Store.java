@@ -6,6 +6,9 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.util.*;
 import org.json.JSONArray;
+import org.json.JSONObject;
+import com.enaclee.enaverse.core.JournalValidation;
+import com.enaclee.enaverse.core.LifecycleStudy;
 import com.enaclee.enaverse.core.Market;
 import com.enaclee.enaverse.core.Forecast;
 import com.enaclee.enaverse.core.OrderFlow;
@@ -62,8 +65,8 @@ public final class Store extends SQLiteOpenHelper {
             while(c.moveToNext())out.add(new com.enaclee.enaverse.core.FlowResearch.Observation(c.getLong(0),c.getLong(1),c.getDouble(2),c.getDouble(3)));
         }return out;
     }
-    /** Fixed read-only query shapes. No arbitrary SQL from the assistant. */
-    public synchronized org.json.JSONObject assistantRows(String id,String table,long before,int afterH,int limit)throws org.json.JSONException{
+    /** Fixed read-only archive query shapes. No arbitrary SQL. */
+    public synchronized org.json.JSONObject archiveRows(String id,String table,long before,int afterH,int limit)throws org.json.JSONException{
         if(limit<1||limit>200||before<0||afterH<0||afterH>5)throw new IllegalArgumentException("Invalid query bounds");
         String columns,time;switch(table){
             case "bars":columns="t,o,h,l,c,v";time="t";break;
@@ -359,6 +362,40 @@ public final class Store extends SQLiteOpenHelper {
             while(c.moveToNext()){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Lifecycle source interrupted");ResearchDataset.Row r=auditRow(c,0);if(out.put(r.bar.t,r)!=null||out.size()>ResearchDataset.MAX_MINUTES)throw new IllegalStateException("Lifecycle row quota");}
             db.setTransactionSuccessful();return Collections.unmodifiableMap(out);
         }finally{db.endTransaction();}
+    }
+    /** Read-only paged publication journal. Filter values are bound; audit uses the same canonical outcome checks as L06. */
+    public synchronized JSONObject historyPage(String id,String model,int h,int days,String build,long before,long asOf)throws org.json.JSONException{
+        if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}")||h<1||h>5||days<1||days>7||build==null||(!build.isEmpty()&&!"UNKNOWN".equals(build)&&!build.matches("[0-9a-f]{40}"))||asOf<=0||before<0||before>asOf)throw new IllegalArgumentException("Invalid history filter");
+        boolean scalp=!"forecast-legacy".equals(model);
+        if(scalp&&!"cscalp-knn-v1-own".equals(model)&&!"cscalp-knn-v1-peer".equals(model))throw new IllegalArgumentException("Unknown model");
+        long end=asOf/Market.MIN*Market.MIN,start=end-days*1440L*Market.MIN;
+        if(start<=0)throw new IllegalArgumentException("History time");
+        String points=scalp?"scalp_points":"forecast_points",outcomes=scalp?"scalp_outcomes":"forecast_outcomes",family=scalp?"CSCALP":"FORECAST",created=scalp?"p.created":"f.created";
+        String label=scalp?model:"Forecast (legacy)";
+        JournalValidation audit=new JournalValidation(id,start,end,asOf);
+        String sql="SELECT p.origin,"+created+",p.anchor,p.median,p.lo,p.hi,p.actual,o.target_close,o.received_at,o.available_at,o.recorded_at,v.build,v.input_sha,v.training_sha,v.output_sha"
+            +auditColumns("a")+auditColumns("q")+auditColumns("b")+" FROM "+points+" p"+(scalp?"":" LEFT JOIN forecasts f ON f.m=p.m AND f.origin=p.origin")
+            +" LEFT JOIN "+outcomes+" o ON o.m=p.m AND o.origin=p.origin AND o.h=p.h LEFT JOIN prediction_provenance v ON v.m=p.m AND v.origin=p.origin AND v.family='"+family+"'"
+            +auditJoin("a","p.origin-60000")+auditJoin("q","p.origin-120000")+auditJoin("b","p.origin+(p.h-1)*60000")
+            +" WHERE p.m=? AND p.h=? AND p.origin>=? AND p.origin<?"+(scalp?" AND p.model=?":"")+("UNKNOWN".equals(build)?" AND v.build IS NULL":build.isEmpty()?"":" AND v.build=?")+" ORDER BY p.origin DESC LIMIT 31";
+        List<String> args=new ArrayList<>(Arrays.asList(id,Integer.toString(h),Long.toString(start),Long.toString(before==0?end:Math.min(end,before))));if(scalp)args.add(model);if(!build.isEmpty()&&!"UNKNOWN".equals(build))args.add(build);
+        JSONArray rows=new JSONArray();long next=0;boolean more=false;int n=0,covered=0;double err=0,zero=0;
+        try(Cursor c=getReadableDatabase().rawQuery(sql,args.toArray(new String[0]))){
+            while(c.moveToNext()){
+                if(rows.length()==30){more=true;break;}
+                long o=c.getLong(0);double anchor=c.getDouble(2),mid=c.getDouble(3),lo=c.getDouble(4),hi=c.getDouble(5),actual=c.isNull(6)?Double.NaN:c.getDouble(6);
+                ResearchDataset.Row a=auditRow(c,15),prior=auditRow(c,25),y=auditRow(c,35);
+                JournalValidation.Disposition d=audit.add(new JournalValidation.Point(label,o,h,c.getLong(1),anchor,mid,lo,hi,actual,c.getLong(7),c.getLong(8),c.getLong(9),c.getLong(10),a,prior,y));
+                boolean conflict=a!=null&&a.conflict!=0||y!=null&&y.conflict!=0;
+                JSONObject r=new JSONObject().put("origin",o).put("created",c.getLong(1)).put("horizon",h).put("anchor",anchor).put("median",mid).put("low",lo).put("high",hi).put("actual",Double.isFinite(actual)?actual:JSONObject.NULL)
+                    .put("outcome_available",c.getLong(9)).put("outcome_recorded",c.getLong(10)).put("build",c.isNull(11)?JSONObject.NULL:c.getString(11)).put("input_sha",c.isNull(12)?JSONObject.NULL:c.getString(12)).put("training_sha",c.isNull(13)?JSONObject.NULL:c.getString(13)).put("output_sha",c.isNull(14)?JSONObject.NULL:c.getString(14)).put("state",conflict?"CONFLICT_QUARANTINED":d.name());
+                if(!conflict&&d==JournalValidation.Disposition.SCORED){n++;err+=Math.abs(LifecycleStudy.log(actual,mid));zero+=Math.abs(LifecycleStudy.log(actual,anchor));if(actual>=lo&&actual<=hi)covered++;}
+                rows.put(r);next=o;
+            }
+        }
+        return new JSONObject().put("market",id).put("model",model).put("horizon",h).put("days",days).put("build_filter",build).put("as_of",asOf).put("start",start).put("end",end).put("next_before",next).put("more",more).put("rows",rows).put("scored",n)
+            .put("page_mae_bps",n==0?JSONObject.NULL:err/n).put("page_zero_mae_bps",n==0?JSONObject.NULL:zero/n).put("page_coverage",n==0?JSONObject.NULL:covered/(double)n)
+            .put("limitations","Current retrospective page, published rows only; unknown build retained, conditional matched persistence on same scored origins. Not independent OOS, not calibrated; no scheduled denominator.");
     }
     public synchronized String journalValidation(String id,long now){
         long end=now/Market.MIN*Market.MIN,start=end-com.enaclee.enaverse.core.JournalValidation.DAYS*1440L*Market.MIN;

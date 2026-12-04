@@ -6,7 +6,7 @@ import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class HypothesisEngineDeviceTest{
     static final long T=1800000000000L;
-    static final String HASH="a".repeat(64),M="linear:BTCUSDT";
+    static final String HASH=TestStrings.repeat('a',64),M="linear:BTCUSDT";
     public static ResearchDataset fixture(long start,boolean nullOuter,boolean mutateTest,boolean late){
         // Alternating independent signs and volumes: following return magnitude depends on previous signed volume.
         // Price-only return is deliberately less informative. This is a synthetic fixture, not market evidence.

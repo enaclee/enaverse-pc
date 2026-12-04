@@ -1,6 +1,5 @@
 package com.enaclee.enaverse.core;
 import org.junit.Test;
-import org.json.JSONObject;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.DerivativeState.Field.*;
 import static com.enaclee.enaverse.core.DerivativeState.Quality.*;
@@ -15,9 +14,8 @@ public class DerivativeStateTest {
         assertEquals(101d,v.get(MARK).value,0);assertEquals(STALE,v.get(INDEX).quality);
         assertEquals(T,v.get(INDEX).publishedAt);assertEquals(T,v.get(OPEN_INTEREST).publishedAt);
         assertEquals(FRESH,v.get(OPEN_INTEREST).quality);
-        JSONObject json=AssistantContext.derivatives(v);
-        assertTrue(json.isNull("index"));assertEquals("STALE",json.getJSONObject("fields").getJSONObject("index").getString("quality"));
-        assertTrue(json.getJSONObject("fields").getJSONObject("index").isNull("value"));
+        assertTrue(Double.isNaN(v.get(INDEX).value));assertEquals(STALE,v.get(INDEX).quality);
+        assertEquals(99d,s.snapshot(T+10).get(INDEX).value,0);
     }
     @Test public void invalidSnapshotAndReconnectNeverReuseValues(){
         DerivativeState s=new DerivativeState();s.accept(true,T,T,2,100d,99d,0d,0d);

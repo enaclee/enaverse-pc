@@ -141,6 +141,15 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
         String id;try(Cursor c=getReadableDatabase().rawQuery("SELECT id FROM jobs WHERE market=? AND state='COMPLETED' ORDER BY created DESC LIMIT 1",new String[]{market})){if(!c.moveToFirst())return "Нет завершённых исследований";id=c.getString(0);}
         return HypothesisEngine.report(result(id))+"\nПроверенный архив: "+id;
     }
+    /** Read-only summaries of immutable reports, preserving rejected and incomplete jobs. */
+    public synchronized JSONArray workspaceRows(String market)throws Exception{
+        JSONArray rows=new JSONArray();List<String> ids=new ArrayList<>();SQLiteDatabase d=getReadableDatabase();
+        try(Cursor c=d.rawQuery("SELECT id,scope,horizon,state,created,begin,end,reason,error FROM jobs WHERE market=? ORDER BY created DESC LIMIT 12",new String[]{market})){
+            while(c.moveToNext()){String id=c.getString(0);ids.add(id);rows.put(new JSONObject().put("id",id).put("kind","hypothesis").put("scope",c.getString(1)).put("horizon",c.getInt(2)).put("state",c.getString(3)).put("created",c.getLong(4)).put("start",c.getLong(5)).put("end",c.getLong(6)).put("reason",c.getString(7)).put("error",c.isNull(8)?JSONObject.NULL:c.getString(8)));}
+        }
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(!"COMPLETED".equals(row.getString("state")))continue;try{JSONObject verified=result(ids.get(i));row.put("protocol",verified.getJSONObject("protocol")).put("metrics",verified.getJSONObject("results")).put("scheduled",verified.getInt("scheduled")).put("build",verified.getString("build")).put("replication",verified.opt("replication")).put("limits",verified.getString("limits"));}catch(Exception e){row.put("state","EVIDENCE_UNAVAILABLE").put("error",e.getClass().getSimpleName());}}
+        return rows;
+    }
     public synchronized String history(String market)throws Exception{
         SQLiteDatabase d=getReadableDatabase();StringBuilder s=new StringBuilder("L09 · Журнал исследований\n");
         try(Cursor c=d.rawQuery("SELECT id,scope,horizon,state,reason,error FROM jobs WHERE market=? ORDER BY created DESC LIMIT 12",new String[]{market})){

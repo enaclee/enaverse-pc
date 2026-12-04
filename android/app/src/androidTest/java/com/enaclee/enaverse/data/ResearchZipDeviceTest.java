@@ -1,0 +1,39 @@
+package com.enaclee.enaverse.data;
+import android.content.*;
+import android.database.sqlite.SQLiteDatabase;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.junit.Test;
+import org.json.*;
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import static org.junit.Assert.*;
+public class ResearchZipDeviceTest{
+    @Test public void actualDatabaseArchiveAndManifest()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"zip-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
+        Context c=new ContextWrapper(app){@Override public File getDatabasePath(String name){return new File(root,name);}@Override public File getFilesDir(){return root;}};
+        File db=c.getDatabasePath("enacore7.db"),archive=new File(root,"export.zip"),extracted=new File(root,"copy.db");
+        File dir=new File(root,"research-datasets");assertTrue(dir.mkdirs());File sample=new File(dir,"fixture.end");byte[] expected={1,2,3};
+        try{
+            try(SQLiteDatabase d=SQLiteDatabase.openOrCreateDatabase(db,null)){d.execSQL("CREATE TABLE fixture(value INTEGER)");d.execSQL("INSERT INTO fixture VALUES(42)");}
+            try(OutputStream o=new FileOutputStream(sample)){o.write(expected);}
+            try(OutputStream o=new FileOutputStream(new File(dir,"fixture.pending"))){o.write(1);}
+            try(OutputStream o=new FileOutputStream(c.getDatabasePath("assistant-auth-v1.db"))){o.write(2);}
+            ResearchZip.build(c,archive,"linear:BTCUSDT","fixture snapshot");
+            try(ZipFile f=new ZipFile(archive)){
+                assertNull(f.getEntry("05_datasets/research-datasets/fixture.pending"));assertNotNull(f.getEntry("02_market/enacore7.db"));
+                JSONObject m=new JSONObject(new String(read(f,"manifest.json"),StandardCharsets.UTF_8));assertEquals("linear:BTCUSDT",m.getString("market"));assertFalse(m.getBoolean("personal_notes_included"));
+                JSONArray entries=m.getJSONArray("entries");assertEquals(f.size()-1,entries.length());
+                for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String path=e.getString("path");assertFalse(path.contains("assistant"));byte[] bytes=read(f,path);assertEquals(bytes.length,e.getLong("bytes"));assertEquals(ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(bytes)),e.getString("sha256"));}
+                assertArrayEquals(expected,read(f,"05_datasets/research-datasets/fixture.end"));
+                try(OutputStream o=new FileOutputStream(extracted)){o.write(read(f,"02_market/enacore7.db"));}
+            }
+            try(SQLiteDatabase d=SQLiteDatabase.openDatabase(extracted.getPath(),null,SQLiteDatabase.OPEN_READONLY)){assertEquals(42,android.database.DatabaseUtils.longForQuery(d,"SELECT value FROM fixture",null));}
+            assertTrue(db.isFile());assertTrue(sample.isFile());
+        }finally{remove(root);}
+    }
+    private static byte[] read(ZipFile f,String name)throws Exception{ZipEntry e=f.getEntry(name);assertNotNull(name,e);try(InputStream in=f.getInputStream(e);ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[8192];for(int n;(n=in.read(b))!=-1;)o.write(b,0,n);return o.toByteArray();}}
+    private static void remove(File f){File[] files=f.listFiles();if(files!=null)for(File x:files)remove(x);f.delete();}
+}

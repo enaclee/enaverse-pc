@@ -1,15 +1,19 @@
 name: ENAVERSE Android v7
 on:
   push:
-    branches: [android-v7, android-v7-native-agents]
+    branches: [main, android-v7, android-v7-native-agents]
   pull_request:
-    branches: [android-v7-native-agents]
+    branches: [main, android-v7-native-agents]
   workflow_dispatch:
     inputs:
       device_tests:
         description: Run offline Android emulator tests after APK build
         type: boolean
         default: true
+      publish_signed_release:
+        description: Explicitly authorize signed Android prerelease on android-v7
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -19,11 +23,13 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      ENA_CENTRAL_MIRROR: '1'
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
       version: ${{ steps.signing.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -35,7 +41,7 @@ jobs:
           test "$ACTUAL" = "$GITHUB_SHA"
           echo "ENA_SOURCE_SHA=$ACTUAL" >> "$GITHUB_ENV"
           python3 android/tools/check_baseline.py
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
@@ -55,7 +61,7 @@ jobs:
           test -f "$SDK/platforms/android-35/android.jar"
           test -d "$SDK/build-tools/35.0.0"
           echo "Android SDK 35 ready"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           gradle-version: '8.9'
       - name: Install pinned NDK and CMake
@@ -97,14 +103,28 @@ jobs:
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Cache test-only debug signing key
         if: steps.signing.outputs.signed != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/.android/debug.keystore
           key: enaverse-android-v7-debug-key-v1
+      - name: Ensure stable test-only debug signing key
+        if: steps.signing.outputs.signed != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEY="$HOME/.android/debug.keystore"
+          mkdir -p "$(dirname "$KEY")"
+          if [[ ! -s "$KEY" ]]; then
+            keytool -genkeypair -v -keystore "$KEY" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          chmod 600 "$KEY"
+          test -s "$KEY"
       - name: Check architecture and source inventory
         run: python3 android/tools/audit.py
       - name: Check instrumentation result validator
         run: python3 android/tools/check_instrumentation.py --self-test
+      - name: Check release metadata generator
+        run: python3 android/tools/release_manifest.py --self-test
       - name: Test and build APK
         working-directory: android
         env:
@@ -135,6 +155,8 @@ jobs:
           if grep -q "^application-debuggable" <<< "$BADGING"; then exit 1; fi
           mkdir -p "$RUNNER_TEMP/enaverse-release"
           cp "$APK" "$RUNNER_TEMP/enaverse-release/ENAVERSE-android.apk"
+          python3 android/tools/release_manifest.py "$RUNNER_TEMP/enaverse-release/ENAVERSE-android.apk" "$GITHUB_SHA" "${{ steps.signing.outputs.version }}" "$CERT" > "$RUNNER_TEMP/enaverse-release/release-metadata.json"
+          (cd "$RUNNER_TEMP/enaverse-release" && sha256sum ENAVERSE-android.apk release-metadata.json > SHA256SUMS)
       - name: Android static lint
         working-directory: android
         env:
@@ -143,7 +165,7 @@ jobs:
         run: bash tools/gradle_ci.sh :app:lintDebug
       - name: Archive test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: enaverse-v7-test-reports
           path: |
@@ -152,9 +174,9 @@ jobs:
           if-no-files-found: warn
       - name: Publish test APK artifact
         if: steps.signing.outputs.signed != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ENAVERSE-7.0.0-alpha07-native-TEST
+          name: ENAVERSE-7.0.0-alpha08-native-TEST
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -169,7 +191,7 @@ jobs:
           cd "$RUNNER_TEMP/enaverse-device-apks"
           sha256sum app-debug.apk app-debug-androidTest.apk > SHA256SUMS
       - name: Upload exact device-test APK pair
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: enaverse-device-test-apks
           path: ${{ runner.temp }}/enaverse-device-apks/
@@ -178,10 +200,10 @@ jobs:
 
       - name: Stage verified signed APK
         if: steps.signing.outputs.signed == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: enaverse-signed-apk
-          path: ${{ runner.temp }}/enaverse-release/ENAVERSE-android.apk
+          path: ${{ runner.temp }}/enaverse-release/
           if-no-files-found: error
           retention-days: 7
       - name: Remove temporary private keystore
@@ -190,13 +212,13 @@ jobs:
         run: rm -f "$RUNNER_TEMP/enaverse-signing.p12"
 
   publish-release:
-    needs: [build, device-tests]
-    if: needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/android-v7' && github.event_name != 'pull_request'
+    needs: [build, device-tests, device-tests-api26]
+    if: needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/android-v7' && github.event_name == 'workflow_dispatch' && inputs.publish_signed_release == true
     permissions:
       contents: write
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: enaverse-signed-apk
       - name: Publish direct APK without overwriting existing release
@@ -211,18 +233,19 @@ jobs:
             echo "::error::Version already published; bump versionCode before publishing a different APK."
             exit 1
           fi
-          gh release create "$TAG" ENAVERSE-android.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ENAVERSE Android $VERSION" --notes "Signed Android analysis-only build, commit $GITHUB_SHA." --prerelease
+          sha256sum -c SHA256SUMS
+          gh release create "$TAG" ENAVERSE-android.apk release-metadata.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ENAVERSE Android $VERSION" --notes "Signed Android technical preview, commit $GITHUB_SHA. Debug APK emulator evidence is not a signed-APK upgrade test or proof of predictive quality." --prerelease
 
   device-tests:
-    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/android-v7-native-agents' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
+    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: enaverse-device-test-apks
           path: device-apks
@@ -233,16 +256,50 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
           disable-animations: true
           script: bash android/tools/run_device_tests.sh device-apks android/app/build/reports/androidTests
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
           name: enaverse-v7-device-test-reports
           path: android/app/build/reports/androidTests/
+          if-no-files-found: warn
+
+  device-tests-api26:
+    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: enaverse-device-test-apks
+          path: device-apks
+      - name: Verify identical build artifacts
+        run: cd device-apks && sha256sum -c SHA256SUMS
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 26
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: bash android/tools/run_device_tests.sh device-apks android/app/build/reports/androidTests-api26
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: enaverse-v7-api26-device-test-reports
+          path: android/app/build/reports/androidTests-api26/
           if-no-files-found: warn

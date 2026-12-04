@@ -11,7 +11,7 @@ public class RegressionFamilyDeviceTest{
         return new ResearchDataset("linear:BTCUSDT",t,t+1200*MIN,t+1201*MIN,t+720*MIN,t+960*MIN,31,5,5,0,r);
     }
     @Test public void fixedOptimizersAndAblationAreCausal()throws Exception{
-        String hash="a".repeat(64);JSONObject a=RegressionFamilyStudy.evaluate(fixture(0),hash),b=RegressionFamilyStudy.evaluate(fixture(200),hash);
+        String hash=TestStrings.repeat('a',64);JSONObject a=RegressionFamilyStudy.evaluate(fixture(0),hash),b=RegressionFamilyStudy.evaluate(fixture(200),hash);
         assertEquals(a.toString(),b.toString());assertTrue(a.getInt("issued")>0);assertEquals(a.getInt("scheduled"),a.getJSONArray("slots").length());
         JSONObject m=a.getJSONObject("metrics");for(String name:new String[]{"persistence","train-median","ridge-fixed","huber-fixed","quantile-fixed","ridge-plus-volatility"})assertEquals(0,m.getJSONObject(name).getDouble("mae"),1e-10);
         JSONObject d=a.getJSONObject("direction");assertEquals(d.getInt("n"),d.getInt("correct"));assertTrue(d.getInt("n")>0);

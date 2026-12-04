@@ -6,7 +6,7 @@ import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class ScalpV2DeviceTest{
     private static final long T=1800000000000L;
-    private static final String M="linear:BTCUSDT",P="spot:BTCUSDT",HASH="a".repeat(64);
+    private static final String M="linear:BTCUSDT",P="spot:BTCUSDT",HASH=TestStrings.repeat('a',64);
     private MultiMarketStudy.Dataset fixture(boolean mutateTest,boolean latePeer){
         Map<String,List<ResearchDataset.Row>> rows=new LinkedHashMap<>();for(Market m:Market.defaults())rows.put(m.id,new ArrayList<>());
         for(int i=0;i<4320;i++){

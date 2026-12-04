@@ -83,21 +83,62 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
                 ContentValues a=new ContentValues();a.put("state",report.getString("state"));a.put("report_sha",save(d,id,"TRAIN",report));if(!report.isNull("artifact"))a.put("artifact",report.getJSONObject("artifact").toString());
                 if(d.update("candidates",a,"id=? AND state='TRAINING'",new String[]{id})!=1)throw new IOException("Candidate state changed");if(request!=null){ContentValues q=new ContentValues();q.put("state","COMPLETED");d.update("retrain_requests",q,"id=? AND state='RUNNING'",new String[]{request});}event(d,id,"TRAIN_RESULT",report.getString("state"),System.currentTimeMillis());d.setTransactionSuccessful();
             }finally{d.endTransaction();}
-            return "L10 · "+id+"\n"+report.getString("state")+"\nMAE "+report.get("mae")+" / persistence "+report.get("zero_mae")+" / median "+report.get("median_mae")+"\nОценено "+report.getInt("scored")+"/"+report.getInt("scheduled")+"\nИсторический экран, не независимый OOS.";
+            return "L10 · "+id+"\n"+report.getString("state")+"\nMAE "+report.get("mae")+" / persistence "+report.get("zero_mae")+" / median "+report.get("median_mae")+"\nОценено "+report.getInt("scored")+"/"+report.getInt("scheduled")+calibrationSummary(report)+"\nИсторический экран, не независимый OOS.";
         }catch(Exception e){ContentValues a=new ContentValues();a.put("state","FAILED");a.put("error",e.getClass().getSimpleName());d.beginTransaction();try{d.update("candidates",a,"id=? AND state='TRAINING'",new String[]{id});if(request!=null){ContentValues q=new ContentValues();q.put("state","FAILED");d.update("retrain_requests",q,"id=? AND state='RUNNING'",new String[]{request});}d.setTransactionSuccessful();}finally{d.endTransaction();}throw e;}
+    }
+    private static String calibrationSummary(JSONObject report)throws JSONException{
+        if(report.isNull("calibration"))return "\nКалибровка: модель не обучена.";
+        JSONObject c=report.getJSONObject("calibration");
+        String text="\nКалибровка интервала: "+("FROZEN_DEVELOPMENT_CALIBRATOR".equals(c.getString("state"))?"зафиксирована для исследования":"недостаточно доказательств")+" · n="+c.getInt("n");
+        if(!c.isNull("fit"))text+=" · расширение "+String.format(java.util.Locale.US,"%.3f",c.getJSONObject("fit").getDouble("expansion_bps"))+" б.п.";
+        return text+"\nЦель покрытия отдельного горизонта 80%; фактическое будущее покрытие пока не подтверждено.";
     }
     public synchronized void recoverInterrupted(){ContentValues a=new ContentValues();a.put("state","FAILED");a.put("error","INTERRUPTED_BEFORE_COMMIT");SQLiteDatabase d=getWritableDatabase();d.beginTransaction();try{d.update("candidates",a,"state='TRAINING' OR state='OOS_RUNNING'",null);d.update("qualifications",a,"state='RUNNING'",null);ContentValues r=new ContentValues();r.put("state","FAILED");d.update("retrain_requests",r,"state='RUNNING'",null);d.setTransactionSuccessful();}finally{d.endTransaction();}}
     private RidgeReturnModel.Fitted artifact(SQLiteDatabase d,String id)throws Exception{
         try(Cursor c=d.rawQuery("SELECT artifact,protocol FROM candidates WHERE id=?",new String[]{id})){
             if(!c.moveToFirst()||c.isNull(0)||!hash(c.getString(1)).equals(id))throw new IOException("Candidate artifact unavailable");
             JSONObject p=new JSONObject(c.getString(1));RidgeReturnModel.Fitted f=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(new JSONObject(c.getString(0)));
-            if(!p.getString("market").equals(f.market)||p.getInt("horizon")!=f.horizon||!p.getString("dataset_sha").equals(f.datasetSha)||p.getLong("train_end")!=f.cutoff)throw new IOException("Artifact scope mismatch");return f;
+            if(!LifecycleStudy.VERSION.equals(p.getString("version"))||!p.getString("market").equals(f.market)||p.getInt("horizon")!=f.horizon||!p.getString("dataset_sha").equals(f.datasetSha)||p.getLong("train_end")!=f.cutoff||p.getInt("embargo")!=f.embargo)throw new IOException("Artifact scope mismatch");return f;
         }
     }
+    /** Read-only explicit local reproducibility check, never a new fit candidate or OOS admission. */
+    public synchronized String verifyLatestTraining(File datasets,String market,int horizon)throws Exception{
+        if(market==null||!market.matches("(spot|linear):[A-Z0-9-]{2,45}")||horizon<1||horizon>5)throw new IllegalArgumentException("Invalid research scope");
+        SQLiteDatabase d=getReadableDatabase();String id,state,build,rawProtocol;
+        try(Cursor c=d.rawQuery("SELECT id,state,build,protocol FROM candidates WHERE market=? AND horizon=? AND artifact IS NOT NULL AND report_sha IS NOT NULL ORDER BY created DESC,id DESC LIMIT 1",new String[]{market,Integer.toString(horizon)})){
+            if(!c.moveToFirst())return "Нет сохранённой модели для проверки.";
+            id=c.getString(0);state=c.getString(1);build=c.getString(2);rawProtocol=c.getString(3);
+        }
+        if(!hash(rawProtocol).equals(id))throw new IOException("Candidate protocol identity mismatch");
+        JSONObject registered=new JSONObject(rawProtocol);
+        if(!market.equals(registered.getString("market"))||horizon!=registered.getInt("horizon")||!build.equals(registered.getString("build")))throw new IOException("Candidate registry scope mismatch");
+        registered.remove("build");
+        RidgeReturnModel.Fitted stored=artifact(d,id);JSONObject report=trainingReport(d,id);
+        if(!registered.toString().equals(report.getJSONObject("protocol").toString()))throw new IOException("Training report protocol mismatch");
+        DatasetArchive.Verified source=verifyDevelopment(datasets,stored,report);
+        return "Локальная воспроизводимость подтверждена\nРынок: "+market+" · +"+horizon+"м\nСостояние: "+state+"\nИсходная сборка: "+build+"\nКандидат: "+id+"\nДатасет SHA-256: "+source.sha256+"\nМодель SHA-256: "+stored.sha256()+"\nОбучающих примеров: "+stored.n+"\nПроверены архив, протокол, точное членство TRAIN, параметры, VALIDATION и локальная калибровка. Сборка проверки: "+BuildConfig.SOURCE_SHA+"\nНе проверяет прибыльность, независимый OOS или production; указатель модели не изменён.";
+    }
+    /** One deterministic source replay, not two independent fits of identical training rows. */
+    private static DatasetArchive.Verified verifyDevelopment(File datasets,RidgeReturnModel.Fitted stored,JSONObject report)throws Exception{
+        DatasetArchive.Verified source=DatasetArchive.open(datasets,"dataset-"+stored.datasetSha+".end");
+        JSONObject reproduced=LifecycleStudy.evaluate(source.dataset,source.sha256);
+        if(reproduced.isNull("artifact"))throw new IOException("Source cannot reproduce fitted model");
+        RidgeReturnModel.Fitted rebuilt=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(reproduced.getJSONObject("artifact"));
+        if(!stored.sha256().equals(rebuilt.sha256()))throw new IOException("Stored artifact differs from reconstructed training");
+        // State alone may be changed by lifecycle reservation results.
+        for(Iterator<String> keys=reproduced.keys();keys.hasNext();){
+            String key=keys.next();if("state".equals(key))continue;
+            if(!report.has(key)||!new JSONObject().put("v",reproduced.get(key)).toString().equals(new JSONObject().put("v",report.get(key)).toString()))throw new IOException("Development evidence mismatch: "+key);
+        }
+        JSONObject calibration=LifecycleQualification.calibration(reproduced,rebuilt);
+        if(!calibration.toString().equals(report.getJSONObject("calibration").toString()))throw new IOException("Calibration reproducibility mismatch");
+        return source;
+    }
+    private File datasets(){return new File(app.getFilesDir(),"research-datasets");}
     private JSONObject trainingReport(SQLiteDatabase d,String id)throws Exception{
         try(Cursor c=d.rawQuery("SELECT report_sha FROM candidates WHERE id=?",new String[]{id})){if(!c.moveToFirst()||c.isNull(0))throw new IOException("Missing training report");return read(d,id,"TRAIN",c.getString(0));}
     }
-    private double expansion(SQLiteDatabase d,String id,RidgeReturnModel.Fitted model)throws Exception{return LifecycleQualification.expansion(trainingReport(d,id).getJSONObject("calibration"),model);}
+    private double expansion(SQLiteDatabase d,String id,RidgeReturnModel.Fitted model)throws Exception{return LifecycleQualification.expansion(LifecycleQualification.verifyCalibration(trainingReport(d,id),model),model);}
     /** Exclusive lifecycle evaluation ranges across horizons and builds for a market. */
     private static boolean reserved(SQLiteDatabase d,String market,long begin,long end,String except){
         String[] a={market,except,Long.toString(end),Long.toString(begin)};
@@ -109,7 +150,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         SQLiteDatabase d=getWritableDatabase();String id;long registered;long now=System.currentTimeMillis();
         try(Cursor c=d.rawQuery("SELECT id,created FROM candidates WHERE market=? AND horizon=? AND build=? AND state='OOS_PENDING' ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(horizon),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No candidate awaiting OOS");id=c.getString(0);registered=c.getLong(1);}
         long start=LifecycleQualification.startAfter(registered),end=start+LifecycleQualification.SPAN;if(now<end+LifecycleQualification.GRACE)throw new IOException("OOS window matures at "+java.time.Instant.ofEpochMilli(end+LifecycleQualification.GRACE));
-        RidgeReturnModel.Fitted model=artifact(d,id);JSONObject training=trainingReport(d,id);if(!LifecycleStudy.verifyTraining(training).sha256().equals(model.sha256()))throw new IOException("Training proof mismatch");JSONObject cal=training.getJSONObject("calibration");
+        RidgeReturnModel.Fitted model=artifact(d,id);JSONObject training=trainingReport(d,id);verifyDevelopment(datasets(),model,training);JSONObject cal=LifecycleQualification.verifyCalibration(training,model);
         try(HoldoutRegistry held=new HoldoutRegistry(app,HoldoutRegistry.NAME)){held.requireUnused(market,start-6*MIN,end);}
         d.beginTransaction();try{
             budget(d,MAX_REPORT);ContentValues r=new ContentValues();r.put("state","RUNNING");if(d.update("qualifications",r,"candidate=? AND start=? AND end=? AND state='RESERVED'",new String[]{id,Long.toString(start),Long.toString(end)})!=1)throw new IOException("Missing precommitted OOS reservation");
@@ -126,7 +167,9 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
     private JSONObject qualification(SQLiteDatabase d,String id,RidgeReturnModel.Fitted model)throws Exception{
         try(Cursor c=d.rawQuery("SELECT sha,start,end FROM qualifications WHERE candidate=? AND state='SEALED'",new String[]{id})){
             if(!c.moveToFirst())throw new IOException("OOS not sealed");JSONObject r=read(d,id,"OOS",c.getString(0));
-            if(!model.sha256().equals(r.getString("artifact_sha"))||r.getLong("start")!=c.getLong(1)||r.getLong("end")!=c.getLong(2)||!"OOS_RESEARCH_ELIGIBLE".equals(r.getString("state")))throw new IOException("OOS qualification failed");return r;
+            if(!model.sha256().equals(r.getString("artifact_sha"))||r.getLong("start")!=c.getLong(1)||r.getLong("end")!=c.getLong(2)||!"OOS_RESEARCH_ELIGIBLE".equals(r.getString("state")))throw new IOException("OOS qualification failed");
+            JSONObject cal=LifecycleQualification.verifyCalibration(trainingReport(d,id),model);
+            if(!cal.toString().equals(r.getJSONObject("calibration").toString()))throw new IOException("OOS calibration identity mismatch");return r;
         }
     }
     public static final class Plan{
@@ -144,7 +187,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             if(plan()!=null)throw new IOException("Existing unsealed shadow cohort");
             String id,reportSha;try(Cursor c=d.rawQuery("SELECT id,report_sha FROM candidates WHERE market=? AND horizon=? AND state='OOS_RESEARCH_ELIGIBLE' AND build=? ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(h),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No OOS-qualified candidate in current build");id=c.getString(0);reportSha=c.getString(1);}
             JSONObject r=read(d,id,"TRAIN",reportSha);RidgeReturnModel.Fitted f=artifact(d,id);if(!LifecycleStudy.verifyTraining(r).sha256().equals(f.sha256())||!"OOS_PENDING".equals(r.getString("state"))||!f.sha256().equals(r.getJSONObject("artifact").getString("sha256")))throw new IOException("Train evidence mismatch");
-            JSONObject oos=qualification(d,id,f);long start=(now/STEP+2)*STEP,end=start+SLOTS*STEP;if(start-6*MIN<oos.getLong("end")||reserved(d,market,start-6*MIN,end,id))throw new IOException("Shadow overlaps reserved evaluation or development");Champion reference=champion(d,market,h);if(reference.id!=null)artifact(d,reference.id);String cohort=hash(id+":"+start+":"+end+":"+reference.id+":"+reference.revision);
+            verifyDevelopment(datasets(),f,r);JSONObject oos=qualification(d,id,f);long start=(now/STEP+2)*STEP,end=start+SLOTS*STEP;if(start-6*MIN<oos.getLong("end")||reserved(d,market,start-6*MIN,end,id))throw new IOException("Shadow overlaps reserved evaluation or development");Champion reference=champion(d,market,h);if(reference.id!=null)artifact(d,reference.id);String cohort=hash(id+":"+start+":"+end+":"+reference.id+":"+reference.revision);
             ContentValues a=new ContentValues();a.put("id",cohort);a.put("candidate",id);a.put("registered",now);a.put("start",start);a.put("end",end);a.put("state","COLLECTING");a.put("comparator",reference.id);a.put("revision",reference.revision);d.insertOrThrow("cohorts",null,a);
             ContentValues u=new ContentValues();u.put("state","SHADOW_PENDING");if(d.update("candidates",u,"id=? AND state='OOS_RESEARCH_ELIGIBLE'",new String[]{id})!=1)throw new IOException("Candidate race");
             event(d,id,"SHADOW_REGISTERED",cohort,now);d.setTransactionSuccessful();return "14 суток · 672 окна · "+market+" +"+h+"м\n"+java.time.Instant.ofEpochMilli(start)+" — "+java.time.Instant.ofEpochMilli(end)+"\nФиксированная версия; без торговых операций.";
@@ -295,7 +338,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             if(plan()!=null)throw new IOException("Freeze reference during shadow");
             Champion current=champion(d,market,h);if(!ChampionChallenger.revisionMatches(current.revision,expected))throw new IOException("Reference revision changed");
             String id;try(Cursor c=d.rawQuery("SELECT id FROM candidates WHERE market=? AND horizon=? AND state='RESEARCH_REVIEW_REQUIRED' AND build=? ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(h),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No eligible research challenger");id=c.getString(0);}
-            RidgeReturnModel.Fitted model=artifact(d,id);JSONObject q=qualification(d,id,model),f=forward(d,id);if(!LifecycleStudy.verifyTraining(trainingReport(d,id)).sha256().equals(model.sha256()))throw new IOException("Training proof mismatch");
+            RidgeReturnModel.Fitted model=artifact(d,id);JSONObject q=qualification(d,id,model),f=forward(d,id);verifyDevelopment(datasets(),model,trainingReport(d,id));
             if(f.getLong("reference_revision")!=expected||!ChampionChallenger.eligible(q,f,model.sha256(),current.id))throw new IOException("Evidence or matched challenger gate failed");
             ContentValues v=new ContentValues();v.put("candidate",id);v.put("previous",current.id);v.put("revision",expected+1);
             writeReference(d,market,h,current,v);
@@ -307,7 +350,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         try{
             if(plan()!=null)throw new IOException("Freeze reference during shadow");
             Champion c=champion(d,market,h);if(c.previous==null||!ChampionChallenger.revisionMatches(c.revision,expected))throw new IOException("No verified previous reference or stale revision");
-            RidgeReturnModel.Fitted model=artifact(d,c.previous);JSONObject q=qualification(d,c.previous,model),f=forward(d,c.previous);if(!LifecycleStudy.verifyTraining(trainingReport(d,c.previous)).sha256().equals(model.sha256()))throw new IOException("Previous training proof mismatch");
+            RidgeReturnModel.Fitted model=artifact(d,c.previous);JSONObject q=qualification(d,c.previous,model),f=forward(d,c.previous);verifyDevelopment(datasets(),model,trainingReport(d,c.previous));
             if(!ChampionChallenger.eligible(q,f,model.sha256(),f.isNull("comparator")?null:f.getString("comparator")))throw new IOException("Previous evidence invalid");
             ContentValues v=new ContentValues();v.put("candidate",c.previous);v.putNull("previous");v.put("revision",expected+1);
             writeReference(d,market,h,c,v);
@@ -332,6 +375,24 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         Retrain r=pendingRetrain(market);long now=System.currentTimeMillis();if(r==null||!r.ready(now))throw new IOException("Retrain waits for fresh nonoverlapping 14-day input window and cooldown");
         long end=now/MIN*MIN,start=end-20160*MIN;ResearchDataset ds=store.freezeDataset(market,start,end,start+12096*MIN,start+16128*MIN,6,r.horizon,r.horizon,30000);
         File f=DatasetArchive.save(dir,ds);return train(DatasetArchive.open(dir,f.getName()),r.id);
+    }
+    public synchronized JSONArray workspaceRows(String market)throws Exception{
+        SQLiteDatabase d=getReadableDatabase();JSONArray rows=new JSONArray();
+        try(Cursor c=d.rawQuery("SELECT id,horizon,state,build,created,train_start,validation_end,error,report_sha FROM candidates WHERE market=? ORDER BY created DESC LIMIT 16",new String[]{market})){
+            while(c.moveToNext()){
+                JSONObject x=new JSONObject().put("id",c.getString(0)).put("kind","model").put("horizon",c.getInt(1)).put("state",c.getString(2)).put("build",c.getString(3)).put("created",c.getLong(4)).put("start",c.getLong(5)).put("end",c.getLong(6)).put("error",c.isNull(7)?JSONObject.NULL:c.getString(7));
+                if(!c.isNull(8))try{
+                    JSONObject r=read(d,c.getString(0),"TRAIN",c.getString(8));
+                    x.put("protocol",r.getJSONObject("protocol")).put("training",metricSummary(r));
+                    try(Cursor q=d.rawQuery("SELECT sha FROM qualifications WHERE candidate=? AND state='SEALED'",new String[]{c.getString(0)})){if(q.moveToFirst())x.put("oos",metricSummary(read(d,c.getString(0),"OOS",q.getString(0))));}
+                    try(Cursor q=d.rawQuery("SELECT id,seal_sha FROM cohorts WHERE candidate=? AND state='SEALED'",new String[]{c.getString(0)})){if(q.moveToFirst())x.put("forward",metricSummary(read(d,q.getString(0),"FORWARD",q.getString(1))));}
+                }catch(Exception e){x.put("state","EVIDENCE_UNAVAILABLE").put("error",e.getClass().getSimpleName());}
+                rows.put(x);
+            }
+        }return rows;
+    }
+    private static JSONObject metricSummary(JSONObject r)throws JSONException{
+        JSONObject out=new JSONObject();for(String k:new String[]{"state","scheduled","issued","scored","mae","zero_mae","median_mae","coverage","statistics","diagnostics","drift","start","end","artifact_sha","limits","calibration"})if(r.has(k))out.put(k,r.get(k));return out;
     }
     public synchronized String history(String market)throws Exception{
         SQLiteDatabase d=getReadableDatabase();StringBuilder b=new StringBuilder("L10 · Реестр моделей\n");

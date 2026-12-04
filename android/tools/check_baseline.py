@@ -28,9 +28,60 @@ def main():
     # Full CI checkout includes the audited baseline; fail instead of silently accepting a modified inventory.
     assert tree(data["commit"])==base, "Baseline inventory does not match audited commit"
     current=tree("HEAD")
+    retired_pc = {"ai_provider.py","analytics_app.py","app.py","codex_bridge.py","codex_context.py","core_host.py","paper.py","start.cmd"}
+    if retired_pc & set(current) or any(p.startswith("web/") or p.startswith("tests/") for p in current):
+        raise SystemExit("Retired PC application sources/UI/tests reintroduced into Android-only branch.")
     result=compare(base,current)
     print(json.dumps({"baseline":len(base),"current":len(current),**result},indent=2))
-    if result["missing"]:
-        raise SystemExit("Audited files removed; explicit migration/approval required.")
+    # Owner explicitly retired the Android chat on 2026-12-04; exact paths only.
+    approved_retired = {
+        "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantLayoutDeviceTest.java",
+        "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantMemoryDeviceTest.java",
+        "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantRuntimeDeviceTest.java",
+        "android/app/src/main/java/com/enaclee/enaverse/AssistantActivity.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantContext.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantEvents.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantLoop.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantMarkdown.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantPrompt.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/AssistantRuntime.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/ChatExport.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/ReasoningSettings.java",
+        "android/app/src/main/java/com/enaclee/enaverse/core/SourcePatch.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantGitHub.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantMemory.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantOAuthProtocol.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantOpenAI.java",
+        "android/app/src/main/java/com/enaclee/enaverse/data/AssistantVault.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/AssistantLoopTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/AssistantOAuthTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/AssistantPromptTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/ChatExportTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/ReasoningSettingsTest.java",
+        "android/app/src/test/java/com/enaclee/enaverse/core/SourcePatchTest.java",
+        "android/docs/ASSISTANT.md",
+        # Owner-approved retirement of the legacy PC product from the Android-only branch.
+        ".github/workflows/windows.yml",
+        "ai_provider.py",
+        "analytics_app.py",
+        "app.py",
+        "codex_bridge.py",
+        "codex_context.py",
+        "core_host.py",
+        "paper.py",
+        "start.cmd",
+        "tests/test_app.py",
+        "tests/test_codex_context.py",
+        "tests/test_packaged.py",
+        "tests/test_v2.py",
+        "web/app.js",
+        "web/index.html",
+        "web/style.css",
+    }
+    assert approved_retired <= set(base), "Retirement allowlist not in baseline"
+    if set(result["missing"]) - approved_retired:
+        raise SystemExit("Unapproved audited files removed; explicit migration/approval required.")
+    if approved_retired & set(current):
+        raise SystemExit("Retired assistant baseline paths reintroduced without scope revision.")
 if __name__=="__main__":
     main()

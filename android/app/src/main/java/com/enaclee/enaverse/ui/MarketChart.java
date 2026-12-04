@@ -39,6 +39,7 @@ public final class MarketChart extends View{
     public void interval(int sec){if(interval!=sec){interval=sec;resetViewport();}}
     public int interval(){return interval;}
     public void mode(boolean enabled){if(scalp!=enabled){scalp=enabled;postInvalidateOnAnimation();}}
+    public boolean isScalpMode(){return scalp;}
     public void layers(boolean flow,boolean profile,boolean structure,boolean scenario){flowLayer=flow;profileLayer=profile;structureLayer=structure;scenarioLayer=scenario;postInvalidateOnAnimation();}
     public void resetViewport(){anchor=Long.MAX_VALUE;selectedMinute=-1;visibleBars=getWidth()>getHeight()?100:55;priceScale=1;postInvalidateOnAnimation();}
     public void live(){anchor=Long.MAX_VALUE;selectedMinute=-1;priceScale=1;postInvalidateOnAnimation();selectionChanged.run();}
@@ -115,9 +116,11 @@ public final class MarketChart extends View{
         if(all.isEmpty()){text(c,"В этом окне нет свечей",left,top+18*d,12*d,soft());return;}
         long now=System.currentTimeMillis();boolean fresh=s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&s.barsFresh(now);
         Forecast.Result f=s.forecast;ScalpStudy.Result sr=s.scalp;
-        boolean candidate=panel&&fresh&&sr!=null&&sr.available()&&s.scalpJournaled&&now>=sr.origin&&now<sr.origin+ScalpStudy.H*MIN;
-        boolean actualForecast=panel&&fresh&&!candidate&&f!=null&&f.available()&&now>=f.origin&&now<f.origin+Forecast.H*MIN;
-        boolean analog=panel&&fresh&&!actualForecast&&sr!=null&&sr.available()&&now>=sr.origin&&(candidate||now<sr.origin+2*MIN);
+        boolean current=panel&&fresh&&sr!=null&&sr.available()&&s.scenarioState==ScenarioGuard.State.CURRENT&&now>=sr.origin&&now-sr.origin<MIN;
+        boolean candidate=current&&s.scalpJournaled;
+        // Never substitute a different legacy forecast after invalidation.
+        boolean actualForecast=false;
+        boolean analog=current;
         double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
         for(ChartSeries.Candle b:all){low=Math.min(low,b.l);high=Math.max(high,b.h);}
         if(live&&s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())){low=Math.min(low,s.quote.bid);high=Math.max(high,s.quote.ask);}
@@ -170,14 +173,14 @@ public final class MarketChart extends View{
                     float px=x0,py=y.apply(anchorPrice);for(int j=0;j<5;j++){float nx=x0+(j+1)*step,ny=y.apply(mid[j]);line(c,px,py,nx,ny,actualForecast||candidate?blue:soft(),1.7f*d,true);px=nx;py=ny;}
                     if(structureLayer&&s.structure!=null){float ys=y.apply(s.structure.support),yr=y.apply(s.structure.resistance);level(c,split,right,ys,green,top,bottom);level(c,split,right,yr,red,top,bottom);if(Float.isFinite(yr)&&yr>top+12*d&&yr<bottom-5*d)text(c,"Сопр.",split+4*d,yr-3*d,9*d,red);if(Float.isFinite(ys)&&ys>top+5*d&&ys<bottom-12*d&&(!Float.isFinite(yr)||Math.abs(ys-yr)>13*d))text(c,"Подд.",split+4*d,ys+10*d,9*d,green);}
                 }
-            }else text(c,fresh?"Расчёт…":"Нет live",split+4*d,top+18*d,10*d,soft());
+            }else text(c,!fresh?"Нет данных":s.scenarioState==ScenarioGuard.State.CONFLICT?"Отменён":s.scenarioState==ScenarioGuard.State.EXPIRED?"Устарел":"Расчёт…",split+4*d,top+18*d,10*d,soft());
             c.restore();
             text(c,candidate?"CScalp прогноз":actualForecast?"Прогноз":analog?"Аналоги":"CScalp",split+3*d,top-6*d,9*d,actualForecast||candidate?blue:soft());
             text(c,actualForecast||analog?clock.format(new Date(actualForecast?f.origin:sr.origin)):"",split+3*d,bottom+13*d,9*d,soft());text(c,"+5м",right-22*d,bottom+13*d,9*d,soft());
         }
         java.text.SimpleDateFormat time=interval<60?secondsClock:clock;
         int ticks=split-left>280*d?4:3;for(int i=0;i<ticks;i++){long t=start+span*i/(ticks-1);float xx=x.apply(t);text(c,time.format(new Date(t)),Math.max(left,Math.min(split-38*d,xx-10*d)),bottom+13*d,10*d,soft());}
-        text(c,label(interval)+" · "+(live?(fresh?"LIVE":"Нет свежих данных"):"История")+" · "+all.size()+" свечей",left,h-9*d,10*d,soft());
+        text(c,label(interval)+" · "+(live?(fresh?"Сейчас":"Нет свежих данных"):"История")+" · "+all.size()+" свечей",left,h-9*d,10*d,soft());
         if(panel)text(c,candidate?"Эксп. журнал":actualForecast?"Журнал M1":analog?"Не прогноз":"",split+3*d,h-9*d,9*d,soft());
     }
     private void level(Canvas c,float left,float right,float y,int color,float top,float bottom){if(Float.isFinite(y)&&y>=top&&y<=bottom)line(c,left,y,right,y,color,1,true);}

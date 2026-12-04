@@ -1,5 +1,5 @@
 # Master plan — layer tracker
-Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c56fc44e2788592510cdec88d21. Stable android-v7 and PC branches unchanged. Existing Android/PC implementations are distinct; legacy PC paper execution is not imported.
+Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c56fc44e2788592510cdec88d21. Product scope is native Android only. No PC/desktop client, worker, web UI or PC runtime is maintained; retired legacy PC files are excluded from the active Android branch.
 | Layer | Scope | State |
 |---|---|---|
 | L00 | Baseline / provenance | DEVICE_VERIFIED — run 59, no physical ARM claim |
@@ -13,9 +13,9 @@ Canonical development branch: android-v7-native-agents, baseline 45151aac99a76c5
 | L08 | Calibration | ENGINEERING_CI_126_PASSED — independent evidence/live integration gates remain open |
 | L09 | Hypotheses | ENGINEERING_CI_132_PASSED — independent empirical evidence pending |
 | L10 | Adaptive lifecycle | IN_PROGRESS — frozen candidate, later-window OOS, actual shadow, drift, research reference candidate |
-| L11 | Agents / performance | IN_PROGRESS — bounded ingestion, resource policy, measured telemetry and benchmark candidate |
-| L12 | Product workspaces | NOT_STARTED |
-| L13 | Assistant | NOT_STARTED |
-| L14 | PC research / sources | NOT_STARTED |
-| L15 | Release / evidence | NOT_STARTED |
+| L11 | Agents / performance | ENGINEERING_CI_141_PASSED — full physical profiling and writer split deferred |
+| L12 | Product workspaces | IN_PROGRESS — workspaces, audited history and research index candidate |
+| L13 | Cancelled by owner — no built-in assistant | CANCELLED |
+| L14 | Local Android research / sources | IN_PROGRESS — desktop canceled |
+| L15 | Release / evidence | IN_PROGRESS — security and metadata candidate |
 Gates: preserve old data; no dependent live model on unresolved P0; no trade execution; no fabricated data. CI is not evidence of market skill. Each phase requires negative tests, actual callers, reproducible artifact and state update.

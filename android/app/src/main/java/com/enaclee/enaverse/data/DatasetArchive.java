@@ -67,6 +67,17 @@ public final class DatasetArchive {
             return dest;
         }finally{if(tmp.exists())tmp.delete();}
     }
+    /** Export verified canonical bytes only, without modifying the private dataset. */
+    public static String exportVerified(File dir,String name,OutputStream out)throws IOException{
+        Verified source=open(dir,name);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        String hash=write(source.dataset,bytes);
+        if(!source.sha256.equals(hash)||bytes.size()>MAX_BYTES)throw new IOException("Dataset canonical export mismatch");
+        bytes.writeTo(out);out.flush();return hash;
+    }
+    public static void verifyExport(InputStream in,String expected)throws IOException{
+        if(expected==null||!expected.matches("[0-9a-f]{64}")||!expected.equals(read(in).sha256))throw new IOException("Export identity mismatch");
+    }
     public static Verified open(File dir,String name)throws IOException{
         if(name==null||!name.matches("dataset-[0-9a-f]{64}\\.end"))throw new IOException("Invalid dataset filename");
         File f=new File(dir,name);if(!f.isFile()||f.length()>MAX_BYTES||!f.getCanonicalFile().equals(new File(dir.getCanonicalFile(),name)))throw new IOException("Dataset unavailable");

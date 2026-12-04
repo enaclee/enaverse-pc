@@ -5,7 +5,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class LifecycleStudyDeviceTest{
-    static final long T=1800000000000L;static final String H="a".repeat(64),M="linear:BTCUSDT";
+    static final long T=1800000000000L;static final String H=TestStrings.repeat('a',64),M="linear:BTCUSDT";
     public static ResearchDataset fixture(long start,boolean changedTest,boolean delayed,boolean constant){
         List<ResearchDataset.Row> rows=new ArrayList<>();Random rng=new Random(31);double price=100,ret=0;
         for(int i=0;i<7200;i++){
@@ -25,6 +25,22 @@ public class LifecycleStudyDeviceTest{
         JSONObject flat=LifecycleStudy.evaluate(fixture(T,false,false,true),H);assertEquals("HISTORICAL_NOT_BEATEN",flat.getString("state"));
         RidgeReturnModel.Fitted m=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(a.getJSONObject("artifact"));JSONObject cal=LifecycleQualification.calibration(a,m);assertEquals(m.sha256(),cal.getString("artifact_sha"));assertEquals(m.sha256(),LifecycleStudy.verifyTraining(a).sha256());
         JSONObject bad=new JSONObject(a.toString());bad.getJSONArray("train_members").getJSONArray(0).put(4,999);try{LifecycleStudy.verifyTraining(bad);fail();}catch(IllegalArgumentException expected){}
+    }
+    @Test public void calibrationRefusesAlteredEvidence()throws Exception{
+        JSONObject a=LifecycleStudy.evaluate(fixture(T,false,false,false),H);
+        RidgeReturnModel.Fitted model=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(a.getJSONObject("artifact"));
+        JSONObject cal=LifecycleQualification.calibration(a,model);a.put("calibration",cal);
+        assertEquals(cal.toString(),LifecycleQualification.verifyCalibration(a,model).toString());
+        JSONObject bad=new JSONObject(a.toString());bad.getJSONObject("calibration").getJSONObject("fit").put("expansion_bps",999);
+        try{LifecycleQualification.verifyCalibration(bad,model);fail();}catch(IllegalArgumentException expected){}
+        bad=new JSONObject(a.toString());bad.put("scheduled",bad.getInt("scheduled")+1);
+        try{LifecycleQualification.calibration(bad,model);fail();}catch(IllegalArgumentException expected){}
+        bad=new JSONObject(a.toString());JSONArray slots=bad.getJSONArray("slots");boolean changed=false;
+        for(int i=0;i<slots.length();i++){JSONObject row=slots.getJSONObject(i);if("SCORED".equals(row.getString("state"))&&row.getLong("origin")+2*MIN<=bad.getJSONObject("protocol").getLong("validation_end")&&row.getLong("available")<=bad.getJSONObject("protocol").getLong("validation_end")){
+            row.getJSONArray("prediction").put(1,999);changed=true;break;}}
+        assertTrue(changed);try{LifecycleQualification.calibration(bad,model);fail();}catch(IllegalArgumentException expected){}
+        bad=new JSONObject(a.toString());bad.getJSONObject("protocol").put("horizon",2);
+        try{LifecycleQualification.calibration(bad,model);fail();}catch(IllegalArgumentException expected){}
     }
     @Test public void futureWindowAndInsufficientEvidence()throws Exception{
         JSONObject a=LifecycleStudy.evaluate(fixture(T,false,false,false),H);RidgeReturnModel.Fitted m=(RidgeReturnModel.Fitted)new RidgeReturnModel().restore(a.getJSONObject("artifact"));JSONObject cal=LifecycleQualification.calibration(a,m);
@@ -53,5 +69,18 @@ public class LifecycleStudyDeviceTest{
         JSONObject m=DriftMonitor.evaluate(missing,1,split,now);assertEquals(0,m.getJSONObject("recent").getInt("scored"));assertTrue(m.getJSONArray("warnings").toString().contains("INPUT_MISSINGNESS"));assertFalse(m.getBoolean("promotion_allowed"));assertTrue(d.getJSONArray("gain_change_block_ci").getDouble(1)<0);
         List<DriftMonitor.Row> unknown=new ArrayList<>();for(int i=0;i<672;i++){long o=T+i*step;unknown.add(new DriftMonitor.Row(o,o+MIN,null,true,5,0,4,8,false,null));}
         JSONObject u=DriftMonitor.evaluate(unknown,1,split,now);assertTrue(u.getJSONObject("recent").isNull("input_coverage"));assertFalse(u.getJSONArray("warnings").toString().contains("INPUT_MISSINGNESS"));
+    }
+
+    @Test public void datasetBoundVerificationRejectsSelfConsistentWrongTraining()throws Exception{
+        ResearchDataset d=fixture(T,false,false,false);
+        JSONObject report=LifecycleStudy.evaluate(d,H);
+        assertEquals(LifecycleStudy.verifyTraining(report).sha256(),LifecycleStudy.verifyTrainingFromDataset(d,H,report).sha256());
+        assertEquals(LifecycleStudy.verifyTraining(report).sha256(),LifecycleStudy.verifyTrainingFromDataset(fixture(T,true,false,false),H,report).sha256());
+        JSONObject other=LifecycleStudy.evaluate(fixture(T,false,false,true),H);
+        assertNotNull(LifecycleStudy.verifyTraining(other)); // internally coherent, but from a different source
+        try{LifecycleStudy.verifyTrainingFromDataset(d,H,other);fail();}catch(IllegalArgumentException expected){}
+        try{LifecycleStudy.verifyTrainingFromDataset(d,TestStrings.repeat('b',64),report);fail();}catch(IllegalArgumentException expected){}
+        JSONObject bad=new JSONObject(report.toString());bad.put("train_scheduled",bad.getInt("train_scheduled")+1);
+        try{LifecycleStudy.verifyTrainingFromDataset(d,H,bad);fail();}catch(IllegalArgumentException expected){}
     }
 }

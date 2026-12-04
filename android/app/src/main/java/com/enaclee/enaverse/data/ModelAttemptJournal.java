@@ -51,6 +51,33 @@ public final class ModelAttemptJournal extends SQLiteOpenHelper {
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
     }
+    /** Read-only observed status history, not a calendar of expected decisions or per-horizon evidence.
+     * Each row is the first occurrence of one status in a minute/build/family/market.
+     * Filters apply to both summary and bounded detail; observed timestamp cutoff is explicit. */
+    public synchronized org.json.JSONObject statusHistory(String id,String family,int days,String build,String filter,long asOf)throws org.json.JSONException{
+        if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}")||family==null||!Arrays.asList("","FORECAST","CSCALP").contains(family)||days<1||days>7||build==null||(!build.isEmpty()&&!"UNKNOWN".equals(build)&&!build.matches("[0-9a-f]{40}"))||filter==null||(!filter.isEmpty()&&!"NOT_PUBLISHED".equals(filter)&&!filter.matches("[A-Z0-9_]{1,80}"))||asOf<=days*1440L*Market.MIN)throw new IllegalArgumentException("Invalid attempt history filter");
+        long start=asOf-days*1440L*Market.MIN;
+        List<String> args=new ArrayList<>(Arrays.asList(id,Long.toString(start),Long.toString(asOf)));
+        String where=" WHERE m=? AND observed>=? AND observed<=?";
+        if(!family.isEmpty()){where+=" AND family=?";args.add(family);}
+        if(!build.isEmpty()){where+=" AND build=?";args.add(build);}
+        if("NOT_PUBLISHED".equals(filter))where+=" AND status<>'PUBLISHED'";
+        else if(!filter.isEmpty()){where+=" AND status=?";args.add(filter);}
+        String[] params=args.toArray(new String[0]);org.json.JSONArray summary=new org.json.JSONArray(),details=new org.json.JSONArray();
+        long total=0;boolean summaryMore=false;
+        SQLiteDatabase d=getReadableDatabase();d.beginTransactionNonExclusive();
+        try{
+            try(Cursor c=d.rawQuery("SELECT count(*) FROM attempts"+where,params)){if(!c.moveToFirst())throw new IllegalStateException("Attempt count unavailable");total=c.getLong(0);}
+            try(Cursor c=d.rawQuery("SELECT status,count(*) AS n FROM attempts"+where+" GROUP BY status ORDER BY n DESC,status LIMIT 51",params)){
+                while(c.moveToNext()){if(summary.length()==50){summaryMore=true;break;}summary.put(new org.json.JSONObject().put("status",c.getString(0)).put("count",c.getLong(1)));}
+            }
+            try(Cursor c=d.rawQuery("SELECT build,family,model,slot,origin,calculation,observed,status,train,test,input_sha,training_sha,output_sha FROM attempts"+where+" ORDER BY observed DESC,build,family,slot,status LIMIT 50",params)){
+                while(c.moveToNext())details.put(new org.json.JSONObject().put("build",c.getString(0)).put("family",c.getString(1)).put("model",c.getString(2)).put("slot",c.getLong(3)).put("origin",c.getLong(4)).put("calculation",c.getLong(5)).put("observed",c.getLong(6)).put("status",c.getString(7)).put("train",c.getInt(8)).put("test",c.getInt(9)).put("input_sha",c.getString(10)).put("training_sha",c.isNull(11)?org.json.JSONObject.NULL:c.getString(11)).put("output_sha",c.isNull(12)?org.json.JSONObject.NULL:c.getString(12)));
+            }
+            d.setTransactionSuccessful();
+        }finally{d.endTransaction();}
+        return new org.json.JSONObject().put("kind","observed-model-status-v1").put("market",id).put("family_filter",family).put("build_filter",build).put("status_filter",filter).put("start",start).put("as_of",asOf).put("total_observed_status_rows",total).put("summary",summary).put("summary_truncated",summaryMore).put("rows",details).put("details_truncated",total>details.length()).put("limitations","First observed status per minute/build/family/market. A minute can have several statuses, including later publication. Missing rows are unknown, not abstentions. Sidecar writes can be missing; no horizon denominator or accuracy. Current database, not immutable historical replay.");
+    }
     public synchronized String report(String id,long now){
         if(id==null||!id.matches("(spot|linear):[A-Z0-9-]{2,45}"))throw new IllegalArgumentException("Unknown market");
         StringBuilder s=new StringBuilder("MODEL_INPUT_AUDIT · "+ModelInputIdentity.VERSION+"\n"+id+" · последние 7 суток");

@@ -12,4 +12,34 @@ public class ResearchTaskGraphTest{
         g.run(()->0,()->{},()->{},()->{},()->{throw new IllegalStateException("fixture");},()->fail());
         assertEquals(ResearchTaskGraph.State.FAILED,g.state(ResearchTaskGraph.Node.RESEARCH));assertEquals(ResearchTaskGraph.State.DEPENDENCY,g.state(ResearchTaskGraph.Node.MEMORY));
     }
+    @Test public void hardPauseDuringCycleAndUnknownPolicyFailClosed(){
+        ResearchTaskGraph g=new ResearchTaskGraph();java.util.concurrent.atomic.AtomicInteger mode=new java.util.concurrent.atomic.AtomicInteger();
+        List<String> order=new ArrayList<>();
+        g.run(mode::get,()->{order.add("validator");mode.set(2);},()->fail(),()->fail(),()->fail(),()->fail());
+        assertEquals(Collections.singletonList("validator"),order);
+        for(ResearchTaskGraph.Node n:ResearchTaskGraph.Node.values())assertEquals(n==ResearchTaskGraph.Node.VALIDATOR?ResearchTaskGraph.State.COMPLETED:ResearchTaskGraph.State.RESOURCE_DEFERRED,g.state(n));
+        g.run(()->{throw new IllegalStateException("fixture");},()->fail(),()->fail(),()->fail(),()->fail(),()->fail());
+        for(ResearchTaskGraph.Node n:ResearchTaskGraph.Node.values())assertEquals(ResearchTaskGraph.State.RESOURCE_DEFERRED,g.state(n));
+        g.run(()->-1,()->fail(),()->fail(),()->fail(),()->fail(),()->fail());
+        for(ResearchTaskGraph.Node n:ResearchTaskGraph.Node.values())assertEquals(ResearchTaskGraph.State.RESOURCE_DEFERRED,g.state(n));
+        g.run(()->0,()->{},()->{},()->{},()->{},()->{});
+        assertEquals(ResearchTaskGraph.State.COMPLETED,g.state(ResearchTaskGraph.Node.MEMORY));
+    }
+    @Test public void cooperativeCancellationStopsCycleButAllowsNextCycle(){
+        ResearchTaskGraph g=new ResearchTaskGraph();
+        g.run(()->0,()->{},()->{throw new java.util.concurrent.CancellationException("fixture");},()->fail(),()->fail(),()->fail());
+        assertEquals(ResearchTaskGraph.State.COMPLETED,g.state(ResearchTaskGraph.Node.VALIDATOR));
+        for(ResearchTaskGraph.Node n:ResearchTaskGraph.Node.values())if(n!=ResearchTaskGraph.Node.VALIDATOR)assertEquals(ResearchTaskGraph.State.CANCELLED,g.state(n));
+        assertFalse(Thread.currentThread().isInterrupted());
+        g.run(()->0,()->{},()->{},()->{},()->{},()->{});
+        assertEquals(ResearchTaskGraph.State.COMPLETED,g.state(ResearchTaskGraph.Node.MEMORY));
+    }
+    @Test public void interruptedWorkRestoresFlagAndStopsRemainingNodes(){
+        ResearchTaskGraph g=new ResearchTaskGraph();
+        try{
+            g.run(()->0,()->{throw new InterruptedException("fixture");},()->fail(),()->fail(),()->fail(),()->fail());
+            assertTrue(Thread.currentThread().isInterrupted());
+            for(ResearchTaskGraph.Node n:ResearchTaskGraph.Node.values())assertEquals(ResearchTaskGraph.State.CANCELLED,g.state(n));
+        }finally{Thread.interrupted();}
+    }
 }

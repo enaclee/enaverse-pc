@@ -1,20 +1,27 @@
-# ENAVERSE PC — Analytics demo 02
-Рабочая ветка демо, не стабильный релиз. Windows x64 / Python 3.13. Старый интерфейс и контур v1 сохранены в main. Запуск новой версии: start.cmd (переносимая сборка) или python analytics_app.py (исходники). Для исходников: python -m pip install "websocket-client>=1.8,<2" "numpy>=1.26,<3" MetaTrader5.
-Установите доверенный ENACORE 6.1.0 ZIP через Настройки. SHA-256 оригинального архива: 4af53bdf95f9b236dc1d7dace13253f8bc772935d29f591ca28904d0f6067222. Нажмите «Подключить ядро», затем «Запустить» в секции Crypto. Если сеть недоступна, значения не выводятся. MT5 настраивается отдельно: установите и авторизуйте оригинальный Bybit MT5, укажите точные path/company/server/symbol. Не вводите пароль в ENAVERSE. После изменения настроек подключите ядро заново.
-## Codex
-Установите официальный Codex CLI по https://developers.openai.com/codex/cli/ и выполните codex login в локальном терминале, используя собственный аккаунт. Вкладка ИИ передаёт ограниченную копию исходников и диагностический снимок только после явного согласия. Используется codex exec, read-only, approval never. Модель не получает этот чат, не получает архив аккаунта, не редактирует рабочие файлы. Sandbox и копия проекта не являются гарантией изоляции чтения от остальных файлов пользователя: не запускайте при недоверенной конфигурации Codex; не храните секреты в исходниках. Никакого копирования токенов браузерной сессии. Реальный ответ требует проверки на ПК. Доступность зависит от аккаунта и версии CLI.
-## Хранение
-%LOCALAPPDATA%/enaverse/cores-v2 и analytics_v6; старые cores/core-data/paper.json не удаляются. Установка проверяет digest, manifest, health и unit tests до переключения. Откат версии не восстанавливает БД. Нет реальных ордеров, ботов, дублирующего сетевого рыночного контура. Локальный HTTP 127.0.0.1; удалённый доступ не включён. Старые app.py, paper.py, ai_provider.py сохранены как библиотека и для регрессии, не запускайте старое приложение.
-## Проверки
-python -m unittest discover -s tests -v
-node --check web/app.js
-Для проверки именно с настоящим архивом: в PowerShell $env:ENACORE_TEST_ZIP="C:\path\ENACORE-6.1.0-ANALYTICS.zip"; python -m unittest discover -s tests -v. Без переменной тест установки реального ядра пропускается. Live MT5, Bybit, Codex и Windows проверяются на целевом ПК. Не считать описательные метрики валидированным прогнозом.
+# ENAVERSE — Android only
 
-## Упрощённая настройка
-ZIP: ручной SHA-256 больше не нужен; хеш вычисляется локально и проверяется manifest, самотесты. Это проверка целостности, а не подлинности. MT5: откройте один оригинальный Bybit MT5 и войдите в реальный счёт, остановите ядро, нажмите «Найти Bybit MT5 автоматически». Не требуется пароль в ENAVERSE. При неоднозначном символе используйте расширенные настройки. Codex: Windows-пакет содержит официальный npm CLI и Node; «Войти через ChatGPT», авторизация в браузере, «Проверить вход». Отдельный CODEX_HOME в локальных данных ENAVERSE, не копируйте его и не публикуйте. Проверка входа не подтверждает доступность модели; настоящий запрос требует сети и лимита аккаунта. 
+ENAVERSE is a native Android analytical application. The only supported product target is the Android APK in `android/`.
 
-## Прямой контекст Codex
-Снимок диагностики, ограниченный набор исходников (приоритет по имени файла в запросе) и последние сообщения ENAVERSE передаются непосредственно в текст запроса с согласия пользователя. Файлы, не вместившиеся в лимит, перечисляются отдельно. PowerShell для чтения не нужен, read-only sandbox сохранён. История ENAVERSE хранится в assistant-history.json в локальных данных, очищается кнопкой. История ChatGPT не импортируется. Не вводите секреты в чат или исходники. Проверка тестами использует имитацию ответа Codex, реальный запрос проверяется пользователем.
+- Platform: Android 8.0+ (API 26), Java 17 and the native C++ component.
+- Package: `com.enaclee.enaverse`.
+- Market data: public Bybit feeds; no exchange API secrets or private account access.
+- Purpose: market observation, CScalp research, historical analysis, calibration and evidence collection.
+- No automatic order execution, no built-in AI assistant, no PC/desktop client, no desktop worker, no Python web server and no HTML/WebView product interface.
 
-## Android development scope
-The current Android research branch is separate from the PC demo described above. See [Android README](android/README.md), [roadmap](android/docs/ROADMAP.md), [state](android/docs/PROJECT_STATE.md) and [audit tracker](android/docs/AUDIT_FINDINGS.md). Legacy paper trading files are preserved for old PC compatibility, not imported into Android. No production release from development branch.
+## Build and verification
+
+See [Android build notes](android/README.md), [master plan](android/docs/MASTER_PLAN.md), [roadmap](android/docs/ROADMAP.md) and [current project state](android/docs/PROJECT_STATE.md).
+
+Local build and tests (JDK 17, Android SDK 35, Gradle 8.9):
+
+```bash
+gradle -p android :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+```
+
+GitHub Actions workflow: [android.yml](.github/workflows/android.yml). It builds the APK, runs JVM tests, native checks, lint and the configured emulator suite. A green CI run verifies engineering checks, not predictive performance or real-device battery/thermal behavior.
+
+## Product boundaries
+
+All application functionality must run natively on Android or be removed. Python scripts under `android/tools/` are build, audit and CI utilities only; they are not an application runtime. Historical Git commits may contain retired PC implementation files, but they are not part of the current product or supported development target.
+
+Preserve user market history and research evidence. Never fabricate quotes, candles, forecasts or test results. Research output remains descriptive/experimental until independent evidence supports stronger claims. No trading execution.

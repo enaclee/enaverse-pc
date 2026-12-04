@@ -1,4 +1,4 @@
-// CI may select the documented Google-hosted Central mirror after an actual rate limit.
+// CI uses the documented Google-hosted Central mirror consistently after repeated 429s; local builds default to Maven Central.
 pluginManagement {
     repositories {
         google()

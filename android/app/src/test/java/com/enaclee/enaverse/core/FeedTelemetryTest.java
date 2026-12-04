@@ -1,7 +1,6 @@
 package com.enaclee.enaverse.core;
 import java.util.*;
 import org.junit.Test;
-import org.json.*;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.FeedTelemetry.*;
 public class FeedTelemetryTest {
@@ -11,7 +10,7 @@ public class FeedTelemetryTest {
         Observation a=find(f,Topic.L1,110);assertEquals(Ack.CONFIRMED,a.ack);assertEquals(5,a.ackDelayMs);assertEquals(-1,a.messageAgeMs);
         Batch b=new Batch();b.add(Outcome.IGNORED);f.message(Topic.L1,1010,1000,111,113,b);
         a=find(f,Topic.L1,114);assertEquals(1,a.messages);assertEquals(1,a.ignored);assertEquals(-1,a.appliedAgeMs);assertEquals(-10,a.wallDeltaMs);assertEquals(2,a.processingMs);assertTrue(a.summary().contains("wallOffset=-10ms"));assertTrue(a.compact().contains("applied=—"));assertTrue(a.compact().length()<a.summary().length());
-        JSONArray j=AssistantContext.feedHealth(f.snapshot(114));assertTrue(j.getJSONObject(0).isNull("applied_age_ms"));assertEquals(-10,j.getJSONObject(0).getLong("receive_minus_publish_wall_ms"));
+        Observation snapshot=find(f,Topic.L1,114);assertEquals(-1,snapshot.appliedAgeMs);assertEquals(-10,snapshot.wallDeltaMs);assertEquals(0,snapshot.applied);assertEquals(1,snapshot.ignored);
     }
     @Test public void repairAndDisconnectPreserveCountersNotFreshness(){
         FeedTelemetry f=new FeedTelemetry(true);assertEquals(6,f.snapshot(0).size());f.request(Topic.L1,1);f.request(Topic.L50,1);f.ack(Topic.L50,Ack.CONFIRMED,2);

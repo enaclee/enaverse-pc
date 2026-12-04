@@ -5,7 +5,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class CalibrationDeviceTest{
-    private static final long T=1800000000000L;private static final String HASH="a".repeat(64);
+    private static final long T=1800000000000L;private static final String HASH=TestStrings.repeat('a',64);
     @Test public void intervalRankAndTemperatureHeldOut()throws Exception{
         List<IntervalCalibration.Row> r=new ArrayList<>();List<ProbabilityCalibration.Row> p=new ArrayList<>();
         for(int i=0;i<120;i++){long o=T+i*5*MIN;r.add(new IntervalCalibration.Row(o,o+MIN,i%10,new double[]{0,0,0}));

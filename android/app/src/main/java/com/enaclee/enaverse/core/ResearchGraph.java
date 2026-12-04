@@ -15,7 +15,7 @@ public final class ResearchGraph {
         if(scalp!=null)data.add(new Link(source,"model:cscalp:"+(scalp.peer?"peer":"own"),Relation.HISTORICAL_SCREEN,scalp.state,scalp.origin));
         if(micro!=null)data.add(new Link(source,"model:flow-v1",Relation.FLOW_SCREEN,micro.passed?"HISTORICAL_SCREEN_PASSED":"NOT_CONFIRMED",at));
         if(lag!=null)data.add(new Link(source,related,Relation.LAG_HYPOTHESIS,lag.state,lag.end));
-        for(ResearchExperience.Evidence e:experience){String model="model:cscalp:"+(e.model.endsWith("peer")?"peer":"own");String horizon=model+":h"+e.h;
+        for(ResearchExperience.Evidence e:experience){String model="model:cscalp:"+(e.model.endsWith("peer")?"peer":"own");String horizon=model+":h"+e.h+":"+ (e.build==null?"unknown":e.build);
             data.add(new Link(source,horizon,Relation.PROSPECTIVE_EVIDENCE,e.state,at));
             if("DEGRADATION_WATCH".equals(e.state))data.add(new Link(horizon,model,Relation.NEEDS_RETEST,"RECENT_WINDOW_DEGRADED",at));
         }

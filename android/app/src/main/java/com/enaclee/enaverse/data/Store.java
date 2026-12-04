@@ -400,9 +400,20 @@ public final class Store extends SQLiteOpenHelper {
     private static final String SCALP_OBSERVED="EXISTS(SELECT 1 FROM scalp_outcomes o WHERE o.m=p.m AND o.origin=p.origin AND o.h=p.h)";
     /** Read-only bounded prospective observations; quarantines known bad anchor/target data. */
     public synchronized List<com.enaclee.enaverse.core.ResearchExperience.Row> scalpExperience(String id){
-        List<com.enaclee.enaverse.core.ResearchExperience.Row> out=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT model,origin,h,created,anchor,median,lo,hi,actual FROM scalp_points p WHERE p.m=? AND p.actual IS NOT NULL"+NO_POINT_CONFLICT+" ORDER BY p.origin DESC,p.h LIMIT 5000",new String[]{id})){
-            while(c.moveToNext())out.add(new com.enaclee.enaverse.core.ResearchExperience.Row(c.getString(0),c.getLong(1),c.getInt(2),c.getLong(3),c.getDouble(4),c.getDouble(5),c.getDouble(6),c.getDouble(7),c.getDouble(8)));
+        List<com.enaclee.enaverse.core.ResearchExperience.Row> out=new ArrayList<>();long now=System.currentTimeMillis(),start=now-14*1440*Market.MIN;
+        String sql="SELECT p.model,p.origin,p.h,p.created,p.anchor,p.median,p.lo,p.hi,p.actual,v.build,v.model,v.created,o.target_close,o.received_at,o.available_at,o.recorded_at"
+            +auditColumns("a")+auditColumns("b")+" FROM scalp_points p LEFT JOIN prediction_provenance v ON v.m=p.m AND v.origin=p.origin AND v.family='CSCALP'"
+            +" LEFT JOIN scalp_outcomes o ON o.m=p.m AND o.origin=p.origin AND o.h=p.h"+auditJoin("a","p.origin-60000")+auditJoin("b","p.origin+(p.h-1)*60000")
+            +" WHERE p.m=? AND p.origin>=? AND p.origin<=? AND p.origin%1800000=0 AND p.actual IS NOT NULL"+NO_POINT_CONFLICT+" ORDER BY p.origin DESC,p.h LIMIT 5000";
+        try(Cursor c=getReadableDatabase().rawQuery(sql,new String[]{id,Long.toString(start),Long.toString(now)})){
+            while(c.moveToNext()){
+                long origin=c.getLong(1),created=c.getLong(3),available=c.getLong(14),recorded=c.getLong(15),target=c.getLong(12);int h=c.getInt(2);
+                ResearchDataset.Row anchor=auditRow(c,16),y=auditRow(c,26);
+                boolean proof=!c.isNull(9)&&c.getString(0).equals(c.getString(10))&&created==c.getLong(11)&&target==origin+h*Market.MIN&&available>=target&&recorded>=available&&recorded<=now
+                    &&com.enaclee.enaverse.core.LifecycleStudy.eligible(anchor,created)&&com.enaclee.enaverse.core.LifecycleStudy.eligible(y,now)&&Double.compare(anchor.bar.c,c.getDouble(4))==0&&Double.compare(y.bar.c,c.getDouble(8))==0
+                    &&y.received==c.getLong(13)&&y.available==available&&y.received>created;
+                out.add(new com.enaclee.enaverse.core.ResearchExperience.Row(c.getString(0),proof?c.getString(9):null,origin,h,created,proof?available:0,proof?recorded:0,c.getDouble(4),c.getDouble(5),c.getDouble(6),c.getDouble(7),c.getDouble(8)));
+            }
         }return out;
     }
     public synchronized String scalpScore(String id){

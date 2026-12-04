@@ -204,7 +204,20 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
                 if(!p.id.equals(a.getString("cohort"))||a.getLong("origin")!=o||!model.sha256().equals(a.getString("artifact_sha")))throw new IOException("Observation binding");
                 long decision=a.getLong("decision"),completed=a.getLong("completed");
                 if(decision<o+5000||completed<decision||confirmed<completed||confirmed>o+30000)slot.put("state","UNCONFIRMED");
-                else if(!"ISSUED".equals(a.getString("state"))){slot.put("state",a.getString("state"));inputObserved="INPUT_UNAVAILABLE".equals(a.getString("state"));}
+                else if(!"ISSUED".equals(a.getString("state"))){
+                    slot.put("state",a.getString("state"));inputObserved="INPUT_UNAVAILABLE".equals(a.getString("state"));
+                    if(a.has("input_sha")){
+                        Map<Long,ResearchDataset.Row> rows=new TreeMap<>();for(int i=1;i<=6;i++){ResearchDataset.Row r=store.prospectiveRow(p.market,o-i*MIN);if(r!=null)rows.put(r.bar.t,r);}
+                        LifecycleStudy.Frame frame=LifecycleStudy.frame(p.market,p.horizon,o,decision,rows);
+                        if(frame!=null&&frame.hash.equals(a.getString("input_sha"))&&frame.latest==a.getLong("latest")&&Double.compare(frame.anchor,a.getDouble("anchor"))==0){
+                            double[] x={frame.snapshot.feature(0),frame.snapshot.feature(1),frame.snapshot.feature(2)};
+                            if(!Arrays.equals(x,vec(a.getJSONArray("features"))))throw new IOException("Abstention feature mismatch");
+                            ModelAdapter.Prediction pred=model.predict(frame.snapshot);String state=pred.issued()&&LifecycleQualification.expanded(pred,expansion)==null?"INVALID_EXPANDED":pred.state;
+                            if(!state.equals(a.getString("state")))throw new IOException("Abstention state mismatch");f=x;inputObserved=true;
+                        }else slot.put("state","INPUT_UNVERIFIED");
+                    }
+                    if(a.has("regime")&&a.getLong("regime_published")<=decision&&a.getLong("regime_published")>=o&&a.getString("regime_sha").matches("[0-9a-f]{64}"))regime=RegimeDetector.State.valueOf(a.getString("regime")).name();
+                }
                 else{
                     Map<Long,ResearchDataset.Row> rows=new TreeMap<>();for(int i=1;i<=6;i++){ResearchDataset.Row r=store.prospectiveRow(p.market,o-i*MIN);if(r!=null)rows.put(r.bar.t,r);}
                     LifecycleStudy.Frame frame=LifecycleStudy.frame(p.market,p.horizon,o,decision,rows);

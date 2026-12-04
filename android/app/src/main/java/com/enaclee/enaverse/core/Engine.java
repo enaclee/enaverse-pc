@@ -66,7 +66,7 @@ public final class Engine implements AutoCloseable {
         lifecyclePlan=lifecycle==null?null:lifecycle.plan();
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
-            ()->{try{computeProspective();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Prospective: "+ex.getMessage();}changed();}try{computeRegime();}catch(Exception ex){synchronized(this){if(!closed)regimeStatus="Режим: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}changed();}try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}computeLifecycleShadow();computeHypothesisRetest();},
+            ()->{try{computeProspective();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Prospective: "+ex.getMessage();}changed();}try{computeRegime();}catch(Exception ex){synchronized(this){if(!closed)regimeStatus="Режим: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}changed();}computeLifecycleShadow();try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}computeHypothesisRetest();},
             ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}},deviceBudget::sample);
     }
     private void computeLifecycleShadow(){

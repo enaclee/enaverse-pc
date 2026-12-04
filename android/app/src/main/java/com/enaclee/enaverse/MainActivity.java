@@ -65,7 +65,7 @@ public final class MainActivity extends Activity {
         final Context app=getApplicationContext();snapshots.execute(()->retireLegacyLogin(app));
         if(!ChartSeries.valid(interval))interval=60;scalpMode=interval==60;build();setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     }
-    /** Narrow upgrade cleanup of retired login material; never opens or deletes a database. */
+    /** One-time removal of retired chat data only; market and research databases are never touched. */
     private static void retireLegacyLogin(Context app){
         android.content.SharedPreferences marker=app.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);
         if(marker.getBoolean("retired_chat_login_v1",false))return;
@@ -80,9 +80,17 @@ public final class MainActivity extends Activity {
             File prefs=new File(app.getApplicationInfo().dataDir,"shared_prefs");
             if(new File(prefs,"assistant-auth-v1.xml").exists()||new File(prefs,"AssistantActivity.xml").exists())
                 throw new IOException("Legacy login preferences remain");
+            // Old chat history and its SQLite sidecars are not analytical evidence.
+            app.deleteDatabase("assistant-memory.db");
+            File chatDb=app.getDatabasePath("assistant-memory.db");
+            for(String suffix:new String[]{"","-wal","-shm","-journal"})
+                if(new File(chatDb.getPath()+suffix).exists())throw new IOException("Legacy chat database remains");
+            File cache=app.getCacheDir();
+            File[] oldExports=cache.listFiles((dir,name)->name.matches("memory-[A-Za-z0-9_-]{1,80}\\.enm"));
+            if(oldExports!=null)for(File f:oldExports)if(f.exists()&&!f.delete())throw new IOException("Legacy chat export remains");
             if(!marker.edit().putBoolean("retired_chat_login_v1",true).commit())
                 throw new IOException("Could not persist legacy cleanup marker");
-        }catch(Exception e){android.util.Log.w("ENAVERSE","Legacy login cleanup will retry on next launch");}
+        }catch(Exception e){android.util.Log.w("ENAVERSE","Legacy chat cleanup will retry on next launch");}
     }
     @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingDatasetName",pendingDatasetName);b.putString("pendingZipMarket",pendingZipMarket);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}

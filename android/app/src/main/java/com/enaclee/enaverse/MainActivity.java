@@ -10,6 +10,7 @@ import com.enaclee.enaverse.data.EvidenceBackup;
 import com.enaclee.enaverse.data.EventCaptureReader;
 import com.enaclee.enaverse.data.EventReplay;
 import com.enaclee.enaverse.data.DatasetArchive;
+import com.enaclee.enaverse.data.ProspectiveJournal;
 import com.enaclee.enaverse.data.AppUpdater;
 import androidx.core.content.FileProvider;
 import android.os.*;
@@ -155,6 +156,7 @@ public final class MainActivity extends Activity {
             String id=selected;new AlertDialog.Builder(this).setTitle("История "+id).setMessage("Один выбранный рынок, фиксированный диапазон до 90 суток. До шести страниц за REST цикл (15 минут). Курсор сохраняется после записи; при остановке можно продолжить. Пропуски не заполняются, доступность данных задним числом не меняется.").setNegativeButton("Отмена",null).setPositiveButton("Запустить",(d,w)->startSession(null,id)).show();
         });datasets.addView(archive);
         Button freeze=btn("Зафиксировать датасет");freeze.setOnClickListener(v->chooseDataset());datasets.addView(freeze);
+        Button prospective=btn("Будущая проверка · 24 часа");prospective.setOnClickListener(v->prospectiveDialog());datasets.addView(prospective);
         Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
         LinearLayout regimeCard=card("Рыночные режимы · OBSERVED_STATE");
         regimeText=text("Ожидание наблюдения M1/M15/H1",13,false);regimeCard.addView(regimeText);
@@ -203,6 +205,22 @@ public final class MainActivity extends Activity {
             String report;boolean ok;try{report=e.features(id).report();ok=true;}catch(RuntimeException ex){report="Расчёт недоступен: "+ex.getClass().getSimpleName();ok=false;}
             final String result=report;final boolean success=ok;ui.post(()->{if(isDestroyed())return;button.setEnabled(true);if(engine()!=e||!selected.equals(id))return;new AlertDialog.Builder(this).setTitle(success?"Признаки · "+id:"Ошибка признаков").setMessage(result).setPositiveButton("Закрыть",null).show();});
         });
+    }
+    private void prospectiveDialog(){
+        final String id=selected;final Context app=getApplicationContext();
+        new AlertDialog.Builder(this).setTitle("Будущая проверка")
+            .setMessage("Один неизменяемый локальный эксперимент: "+id+" · 24 часа · горизонт 5 минут. Останови анализ для регистрации, затем снова запусти. Никаких сделок. Изменение сборки остановит сбор. Оценка исходов появится отдельным этапом; не удаляй данные приложения.")
+            .setNegativeButton("Отмена",null).setNeutralButton("Статус",(d,w)->prospectiveAction(app,id,false))
+            .setPositiveButton("Зафиксировать",(d,w)->prospectiveAction(app,id,true)).show();
+    }
+    private void prospectiveAction(Context app,String id,boolean register){
+        final String[] report={null};
+        boolean ok=AnalysisService.maintain(service,()->{
+            try(ProspectiveJournal journal=new ProspectiveJournal(app,ProspectiveJournal.NAME)){
+                if(register)journal.register(id);report[0]=journal.report();
+            }
+        },error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Будущая проверка":"Проверка недоступна").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+        if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private File datasetDirectory(){return new File(getFilesDir(),"research-datasets");}
     private void chooseDataset(){

@@ -216,6 +216,11 @@ public final class Store extends SQLiteOpenHelper {
             db.setTransactionSuccessful();return result;
         }finally{db.endTransaction();}
     }
+    /** Refuse prospective publication if any bar in its future outcome interval already exists. */
+    public synchronized boolean hasTargetWindow(String id,long origin,int horizon){
+        if(horizon<1||horizon>5||origin<=0||origin%Market.MIN!=0)throw new IllegalArgumentException("Invalid target window");
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bars WHERE m=? AND t>=? AND t<? LIMIT 1",new String[]{id,Long.toString(origin),Long.toString(origin+horizon*Market.MIN)})){return c.moveToFirst();}
+    }
     /** Single cursor snapshot over a fixed M1 interval. Never fills gaps or mutates live state. */
     public synchronized ReplayWindow replayWindow(String id,long decision,int minutes){
         if(decision>System.currentTimeMillis())throw new IllegalArgumentException("Replay decision is in the future");

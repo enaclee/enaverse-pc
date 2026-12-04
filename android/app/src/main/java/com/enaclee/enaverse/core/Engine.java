@@ -6,6 +6,7 @@ import java.util.concurrent.*;
 import com.enaclee.enaverse.data.Store;
 import com.enaclee.enaverse.data.ResearchLedger;
 import com.enaclee.enaverse.data.RegimeJournal;
+import com.enaclee.enaverse.data.ProspectiveJournal;
 import static com.enaclee.enaverse.core.Market.*;
 import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
 /** Single synchronized writer for market state. Expensive snapshot computation off the socket and UI threads. */
@@ -29,6 +30,7 @@ public final class Engine implements AutoCloseable {
     private final AgentCoordinator agents=new AgentCoordinator();
     private final FeatureStore sharedFeatures=new FeatureStore();
     private final RegimeJournal regimeJournal;
+    private final ProspectiveJournal prospectiveJournal;private final ProspectivePlan prospectivePlan;private long prospectiveAttempt=-1;
     private String regimeId="",regimeStatus="Ожидание выбранного рынка";private long regimeGeneration,regimeAttempt=-1;
     private RegimeDetector.Snapshot regimeCurrent;
     private List<RegimeJournal.Marker> regimeMarkers=Collections.emptyList();
@@ -45,10 +47,25 @@ public final class Engine implements AutoCloseable {
     public Engine(Context c){this(c,"enacore7.db","research-evidence.db");}
     Engine(Context c,String marketDb,String evidenceDb){
         store=new Store(c.getApplicationContext(),marketDb);ledger=new ResearchLedger(c.getApplicationContext(),evidenceDb);regimeJournal=new RegimeJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?"regime-observed.db":marketDb+".regime");deviceBudget=new DeviceBudget(c.getApplicationContext());
+        prospectiveJournal=new ProspectiveJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ProspectiveJournal.NAME:marketDb+".prospective");
+        prospectivePlan=prospectiveJournal.plan();
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
-            ()->{try{computeRegime();}catch(Exception ex){synchronized(this){if(!closed)regimeStatus="Режим: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}changed();}try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}},
+            ()->{try{computeProspective();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Prospective: "+ex.getMessage();}changed();}try{computeRegime();}catch(Exception ex){synchronized(this){if(!closed)regimeStatus="Режим: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}changed();}try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}},
             ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}},deviceBudget::sample);
+    }
+    private void computeProspective(){
+        ProspectivePlan p=prospectivePlan;if(p==null||!p.build.equals(com.enaclee.enaverse.BuildConfig.SOURCE_SHA))return;
+        long now=System.currentTimeMillis(),origin=now/MIN*MIN;
+        if(!p.window(origin,now)||prospectiveAttempt>=origin)return;
+        synchronized(this){if(closed)return;Feed f=feeds.get(p.market);if(f==null||f.instrument.view().blocksResearch(now))return;}
+        prospectiveAttempt=origin;
+        synchronized(store){
+            if(closed||Thread.currentThread().isInterrupted()||store.hasTargetWindow(p.market,origin,ProspectivePlan.HORIZON))return;
+            ReplayWindow frame=store.replayWindow(p.market,now,ProspectivePlan.LOOKBACK);
+            ProspectivePlan.Prediction prediction=p.predict(frame);
+            if(prediction!=null&&!closed&&!Thread.currentThread().isInterrupted())prospectiveJournal.commit(prediction);
+        }
     }
     public synchronized void requestRegime(String id){
         String next=id!=null&&feeds.containsKey(id)?id:"";
@@ -294,5 +311,6 @@ public final class Engine implements AutoCloseable {
         synchronized(this){store.close();}
         synchronized(ledger){ledger.close();}
         synchronized(regimeJournal){regimeJournal.close();}
+        synchronized(prospectiveJournal){prospectiveJournal.close();}
     }
 }

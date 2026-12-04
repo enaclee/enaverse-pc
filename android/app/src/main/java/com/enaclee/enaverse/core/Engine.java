@@ -68,7 +68,10 @@ public final class Engine implements AutoCloseable {
         if(hypothesisScheduler==null||closed||Thread.currentThread().isInterrupted())return;
         final String market;synchronized(this){market=scalpId.isEmpty()?regimeId:scalpId;}
         // No Engine monitor held during SQLite snapshot or numerical work.
-        hypothesisScheduler.tick(market,deviceBudget.sample(),System.currentTimeMillis());
+        long now=System.currentTimeMillis();String build=com.enaclee.enaverse.BuildConfig.SOURCE_SHA;
+        // A registered prospective cohort has scheduling priority, even before its first slot.
+        if(prospectivePlan!=null&&build.equals(prospectivePlan.build)&&now<prospectivePlan.end||actualPlan!=null&&build.equals(actualPlan.build)&&now<actualPlan.end)return;
+        hypothesisScheduler.tick(market,deviceBudget.sample(),now);
     }
     private void computeProspective(){
         ProspectivePlan p=prospectivePlan;if(p==null||!p.build.equals(com.enaclee.enaverse.BuildConfig.SOURCE_SHA))return;

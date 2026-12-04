@@ -42,12 +42,18 @@ public final class ResearchGraph {
             edge(edges,feature,hypothesis,"REQUIRED_FEATURE");edge(edges,hypothesis,experiment,"EVALUATED_IN");edge(edges,experiment,evidence,"PRODUCED");
             if("FIT".equals(a.getJSONObject("payload").getString("state"))){
                 String model="model:"+a.getString("sha256");node(nodes,model,Kind.MODEL,"RESEARCH_ARTIFACT_ONLY",at);edge(edges,evidence,model,"EVALUATES");
+                if(r.getInt("issued")>0){
+                    String forecast="forecast:"+job+":"+t.id();node(nodes,forecast,Kind.FORECAST,"HISTORICAL_RESEARCH_GROUP",at);
+                    nodes.getJSONObject(nodes.length()-1).put("slot_reference","slots[].decisions[id="+t.id()+"]").put("n",r.getInt("issued"));edge(edges,model,forecast,"ISSUED_RESEARCH");
+                    if(r.getInt("scored")>0){String outcome="outcome:"+job+":"+t.id();node(nodes,outcome,Kind.OUTCOME,"HISTORICAL_OBSERVED_GROUP",at);
+                        nodes.getJSONObject(nodes.length()-1).put("slot_reference","slots[].state=SCORED, matching issued template").put("n",r.getInt("scored"));edge(edges,forecast,outcome,"OBSERVED");edge(edges,outcome,evidence,"SCORED_IN");}
+                }
             }
-            if("NEEDS_RETEST".equals(state)){retests.put(t.id());edge(edges,evidence,hypothesis,"NEEDS_RETEST");}
+            if("NEEDS_RETEST".equals(state)&& (parent==null||parent.isEmpty())){retests.put(t.id());edge(edges,evidence,hypothesis,"NEEDS_RETEST");}
             else if("NOT_REPLICATED".equals(state)||"TRAIN_SIGN_NOT_SUPPORTED".equals(state))edge(edges,evidence,hypothesis,"COUNTEREVIDENCE");
         }
         // Actual forecast/outcome nodes are not fabricated for historical candidate fits.
-        return new org.json.JSONObject().put("version","typed-hypothesis-graph-v1").put("nodes",nodes).put("edges",edges).put("needs_retest",retests).put("forecast_outcome_scope","No live forecasts issued by this experiment");
+        return new org.json.JSONObject().put("version","typed-hypothesis-graph-v1").put("nodes",nodes).put("edges",edges).put("needs_retest",retests).put("forecast_outcome_scope","Historical research forecast/outcome groups reference actual slots; no live forecasts issued");
     }
     public String report(){StringBuilder s=new StringBuilder("Граф доказательств: ").append(nodes).append(" узлов, ").append(links.size()).append(" связей, ").append(retests).append(" повторных проверок");for(Link e:links)if(e.relation==Relation.NEEDS_RETEST)s.append("\nПовторная проверка: ").append(e.from).append(" · ").append(e.state);return s.toString();}
 }

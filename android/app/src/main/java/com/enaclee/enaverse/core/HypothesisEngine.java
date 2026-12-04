@@ -7,7 +7,7 @@ import com.enaclee.enaverse.core.CandidateGenerator.Template;
 /** Deterministic bounded research worker. The outer window is not a sealed independent TEST.
  * Every registered template receives a result, including missing sources and negative evidence. */
 public final class HypothesisEngine{
-    public static final String VERSION="hypothesis-engine-v2";
+    public static final String VERSION="hypothesis-engine-v3";
     public static final int LOOKBACK=31,MAX_ORIGINS=768,MAX_TRAIN=2048,MIN_OUTER=100;
     private static final double LAMBDA=.1,REDUNDANT=.95;
     private HypothesisEngine(){}
@@ -53,7 +53,7 @@ public final class HypothesisEngine{
             .put("lookback",d.lookback).put("delay_ms",d.decisionDelayMs).put("embargo",d.embargo).put("templates",CandidateGenerator.catalog()).put("lambda",LAMBDA).put("max_train",MAX_TRAIN).put("max_outer",MAX_ORIGINS)
             .put("minimum_train",100).put("minimum_outer",MIN_OUTER).put("minimum_blocks",6).put("redundancy_abs_r",REDUNDANT)
             .put("selection","fixed 13 trials, TRAIN-only variance/support/coefficient sign/redundancy; no outer selection, all trials retained")
-            .put("comparison","same timestamps: persistence, TRAIN median, own-return or past-RMS one-feature ridge, augmented ridge; peer zero vs all lags on matched peer rows")
+            .put("comparison","same timestamps: persistence, TRAIN median, own-return or past-RMS one-feature ridge, augmented ridge; peer zero vs all lags on matched peer rows, one descriptive TRAIN-only lag choice, outer block stability")
             .put("statistics",ValidationStatistics.VERSION).put("multiplicity","13 registered templates; adjusted block diagnostics, no cross-run FDR or promotion")
             .put("acceptance","development evidence only; positive results require new nonoverlapping replication; no TEST, no arbitrary code or orders");
     }
@@ -82,7 +82,8 @@ public final class HypothesisEngine{
         f.vol=Math.sqrt((v5+v25)/30);f.f[Template.VOL_EXP.ordinal()]=Math.sqrt(v5/5)-Math.sqrt(v25/25);
         if(volume>0)f.f[Template.VOLUME.ordinal()]=Math.signum(f.base)*Math.log1p(b[0].v/volume);
         f.f[Template.RESIDUAL.ordinal()]=log(b[0].c,b[3].c)-f.base;
-        if(d.lookback>=530){
+        long regimeStart=d.partition(o)==ResearchDataset.Partition.TRAIN?d.start:d.trainEnd+d.embargo*MIN;
+        if(o-530*MIN>=regimeStart){
             RegimeDetector.State a=regime(d,rows,o,identity),z=regime(d,rows,o-5*MIN,identity);
             if(usable(a)&&usable(z))f.f[Template.REGIME_TRANS.ordinal()]=direction(a)-direction(z);
         }
@@ -185,7 +186,13 @@ public final class HypothesisEngine{
         Template[] ts=Template.values();Fit[] fits=new Fit[ts.length];Loss[] losses=new Loss[ts.length];JSONArray artifacts=new JSONArray();for(int i=0;i<ts.length;i++){cancel();fits[i]=new Fit(ts[i],train);losses[i]=new Loss();JSONObject payload=fits[i].json().put("template",ts[i].id()).put("dataset_sha",in.hash).put("horizon",d.horizon).put("cutoff",d.trainEnd);artifacts.put(ModelArtifactCodec.seal(payload));}
         // Novelty matrix uses matched TRAIN rows only. Redundant templates are not separate promoted models.
         JSONArray novelty=new JSONArray();for(int i=0;i<ts.length;i++)for(int j=i+1;j<ts.length;j++){Corr c=new Corr();for(Sample s:train)if(Double.isFinite(s.x(ts[i]))&&Double.isFinite(s.x(ts[j])))c.add(s.x(ts[i]),s.x(ts[j]));double r=c.r();if(Double.isFinite(r))novelty.put(new JSONObject().put("a",ts[i].id()).put("b",ts[j].id()).put("n",c.n).put("r",r).put("redundant",Math.abs(r)>=REDUNDANT));}
-        JSONArray slots=new JSONArray();int scheduled=0;int[] matchedLagN=new int[4];double[] matchedLagAbs=new double[4];int matched=0;
+        double[] trainLagAbs=new double[4];int trainMatched=0,selectedLag=-1;
+        for(Sample sample:train){
+            double[][] p=new double[4][];boolean all=true;for(int i=0;i<4;i++){p[i]=fits[Template.PEER_ZERO.ordinal()+i].predict(sample.f);all&=p[i]!=null;}
+            if(all){trainMatched++;for(int i=0;i<4;i++)trainLagAbs[i]+=Math.abs(sample.y.ret-p[i][3]);}
+        }
+        if(trainMatched>=100){selectedLag=0;for(int i=1;i<4;i++)if(trainLagAbs[i]<trainLagAbs[selectedLag])selectedLag=i;}
+        JSONArray slots=new JSONArray();int scheduled=0;int[] matchedLagN=new int[4];double[] matchedLagAbs=new double[4];int matched=0;Map<Long,double[]> lagBlocks=new TreeMap<>();
         for(long o=grid(d.trainEnd,stride);o<d.validationEnd;o+=stride){
             cancel();if(d.partition(o)!=ResearchDataset.Partition.VALIDATION)continue;scheduled++;
             JSONObject slot=new JSONObject().put("origin",o);Frame f=frame(in,rows,o);if(f==null){slots.put(slot.put("state","INPUT_UNAVAILABLE"));continue;}
@@ -196,14 +203,19 @@ public final class HypothesisEngine{
             Y y=target(d,rows,f,d.frozen);if(y==null){slots.put(slot.put("state","TARGET_UNAVAILABLE"));continue;}
             for(int i=0;i<ts.length;i++)if(predictions[i]!=null)losses[i].add(o,ts[i].target==CandidateGenerator.Target.VOLATILITY?y.vol:y.ret,predictions[i]);
             boolean all=true;for(int i=0;i<4;i++)all&=predictions[Template.PEER_ZERO.ordinal()+i]!=null;
-            if(all){matched++;for(int i=0;i<4;i++){matchedLagN[i]++;matchedLagAbs[i]+=Math.abs(y.ret-predictions[Template.PEER_ZERO.ordinal()+i][3]);}}
+            if(all){matched++;double[] block=lagBlocks.computeIfAbsent(o/(180*MIN),k->new double[5]);block[4]++;
+                for(int i=0;i<4;i++){double loss=Math.abs(y.ret-predictions[Template.PEER_ZERO.ordinal()+i][3]);matchedLagN[i]++;matchedLagAbs[i]+=loss;block[i]+=loss;}}
             slots.put(slot.put("state","SCORED").put("return_bps",y.ret).put("volatility_bps",y.vol).put("target_available",y.available));
         }
         JSONObject results=new JSONObject();JSONArray lags=new JSONArray();for(int i=0;i<ts.length;i++)results.put(ts[i].id(),losses[i].json(ts[i],scheduled,fits[i].state));
-        for(int i=0;i<4;i++)lags.put(new JSONObject().put("lag_minutes_before_latest",i).put("matched_n",matchedLagN[i]).put("mae",avg(matchedLagAbs[i],matched)));
+        for(int i=0;i<4;i++){
+            int wins=0;JSONArray stability=new JSONArray();for(Map.Entry<Long,double[]> e:lagBlocks.entrySet()){double[] v=e.getValue();double delta=(v[0]-v[i])/v[4];if(delta>0)wins++;stability.put(new JSONObject().put("utc_3h_block",e.getKey()).put("n",(int)v[4]).put("mae_improvement_vs_zero_lag",delta));}
+            lags.put(new JSONObject().put("lag_minutes_before_latest",i).put("train_matched_n",trainMatched).put("train_in_sample_mae",avg(trainLagAbs[i],trainMatched)).put("selected_on_train",selectedLag==i)
+                .put("matched_n",matchedLagN[i]).put("mae",avg(matchedLagAbs[i],matched)).put("positive_outer_blocks_vs_zero_lag",wins).put("outer_block_stability",stability));
+        }
         return new JSONObject().put("protocol",protocol).put("scheduled",scheduled).put("slots",slots).put("train_stride_minutes",trainStride/MIN).put("outer_stride_minutes",stride/MIN)
-            .put("artifacts",artifacts).put("results",results).put("novelty_train",novelty).put("matched_lead_lag",lags)
-            .put("limits","All outputs are development evidence. No causal inference or model promotion. Peer is fixed, lag orientation peer-past to selected-future; own return conditions local factor, no full market factor residualization. Flow timestamp plus one-minute safety margin is not proven durable. Regime uses raw states only with lookback >=530. No book history substitution; no TEST.");
+            .put("artifacts",artifacts).put("results",results).put("novelty_train",novelty).put("matched_lead_lag",lags).put("selected_lag_train_only",selectedLag<0?JSONObject.NULL:selectedLag)
+            .put("limits","All outputs are development evidence. No causal inference or model promotion. Peer is fixed, lag orientation peer-past to selected-future; own return conditions local factor, no full market factor residualization. Flow timestamp plus one-minute safety margin is not proven durable. Regime uses raw states only with 530 eligible in-partition M1 bars; no simulated confirmed state. No book history substitution; no TEST.");
     }
     public static String report(JSONObject out)throws JSONException{
         StringBuilder s=new StringBuilder("L09 · Поиск закономерностей\nОкон: ").append(out.getInt("scheduled")).append(" · 13 фиксированных гипотез");

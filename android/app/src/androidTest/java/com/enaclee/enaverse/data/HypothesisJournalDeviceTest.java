@@ -26,7 +26,7 @@ public class HypothesisJournalDeviceTest{
             try(HypothesisJournal j=new HypothesisJournal(c,name)){
                 HypothesisJournal.Pending p=j.pending("linear:BTCUSDT");assertNotNull(p);HypothesisEngine.Input b=HypothesisEngine.Input.single(fixture(t+5760*MIN),"b".repeat(64));
                 try{j.runAt(b,true,p.created);fail();}catch(java.io.IOException e){assertTrue(e.getMessage().contains("COOLDOWN"));}
-                String r=j.runAt(b,true,p.created+HypothesisJournal.COOLDOWN+1);assertTrue(r.contains("Job "));assertTrue(j.history(b.own.market).contains("COMPLETED"));
+                String r=j.runAt(b,true,p.created+HypothesisJournal.COOLDOWN+1);assertTrue(r.contains("Job "));assertTrue(j.history(b.own.market).contains("COMPLETED"));assertTrue(r.contains("Повторная проверка:"));assertNull(j.pending(b.own.market));
             }
         }finally{c.deleteDatabase(name);}
     }

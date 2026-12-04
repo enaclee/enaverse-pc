@@ -215,3 +215,5 @@ L08 explanation follow-up: model-specific feature/contribution/analog records, a
 L09 candidate: CandidateGenerator finite 13 templates; HypothesisEngine actual causal matched feature experiments and train novelty, HypothesisJournal persistent bounded job/results/retest graph, HypothesisWorker actual verified snapshot caller, stopped-maintenance UI. Local reserved TEST guard; no arbitrary code or promotion. CI pending. L08 CI126 passed.
 
 L09 scheduler candidate: actual queued retest in existing research lane on normal resource budget, selected market only, fresh verified archive, fixed poll/cooldown; no auto initial discovery or new threads. Legacy graph bridging pending.
+
+L09 final hardening: one-generation replication, same-template and coefficient-sign comparison, actual historical forecast/outcome group lineage, prospective priority, optional 530-M1 raw regime context and train-only matched lag choice with block stability. Combined CI pending.

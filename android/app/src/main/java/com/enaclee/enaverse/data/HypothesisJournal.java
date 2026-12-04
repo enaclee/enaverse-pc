@@ -65,7 +65,7 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
             if(job.request!=null){ContentValues u=new ContentValues();u.put("state",failure==null?"COMPLETED":"FAILED");db.update("retests",u,"id=? AND state='RUNNING'",new String[]{job.request});}
             if(failure==null){
                 JSONArray needs=result.getJSONObject("graph").getJSONArray("needs_retest");
-                if(needs.length()>0){
+                if(needs.length()>0&&job.parent==null){
                     ResearchDataset ds=in.own;String scope=scope(in);String id=hash(job.id+":retest");String state=scalar(db,"SELECT count(*) FROM retests")>=MAX_QUEUE?"QUEUE_QUOTA":"PENDING";
                     if("PENDING".equals(state)){
                         ContentValues q=new ContentValues();q.put("id",id);q.put("parent",job.id);q.put("market",ds.market);q.put("scope",scope);q.put("horizon",ds.horizon);q.put("after_end",ds.validationEnd);q.put("created",now);q.put("reason","NEEDS_RETEST:"+needs.toString());q.put("state",state);db.insertOrThrow("retests",null,q);
@@ -75,7 +75,23 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }
-    /** Called only by stopped maintenance (one worker). Fresh verified archive supplied by caller. */
+    /** Compare only the hypotheses that triggered the parent retest. Never chain more automatic jobs. */
+    private JSONObject replication(Job job,JSONObject output)throws Exception{
+        JSONObject out=new JSONObject();if(job.parent==null)return out;
+        JSONObject previous=result(job.parent),current=output.getJSONObject("results"),prior=previous.getJSONObject("results");JSONArray requested=previous.getJSONObject("graph").getJSONArray("needs_retest");
+        for(int i=0;i<requested.length();i++){
+            String id=requested.getString(i);JSONObject a=prior.getJSONObject(id),b=current.getJSONObject(id);
+            String state=b.getString("state");boolean comparable="NEEDS_RETEST".equals(state);
+            // Unconstrained templates must also keep the sign of their fitted feature coefficient.
+            int index=-1;CandidateGenerator.Template[] ts=CandidateGenerator.Template.values();for(int k=0;k<ts.length;k++)if(ts[k].id().equals(id))index=k;
+            if(index<0)throw new IOException("Retest template mismatch");
+            double old=previous.getJSONArray("artifacts").getJSONObject(index).getJSONObject("payload").getDouble("feature_beta"),next=output.getJSONArray("artifacts").getJSONObject(index).getJSONObject("payload").getDouble("feature_beta");
+            String status=comparable&&Math.signum(old)==Math.signum(next)?"REPLICATED_DEVELOPMENT":comparable?"SIGN_CHANGED":state;
+            out.put(id,new JSONObject().put("state",status).put("parent_state",a.getString("state")).put("current_state",state).put("parent_skill",a.get("incremental_skill")).put("current_skill",b.get("incremental_skill")).put("parent_beta",old).put("current_beta",next).put("promotion_allowed",false));
+        }
+        return out;
+    }
+    /** Called by stopped maintenance or existing bounded research lane. Fresh verified archive supplied by caller. */
     public synchronized String run(HypothesisEngine.Input in,boolean retest)throws Exception{return runAt(in,retest,System.currentTimeMillis());}
     // Package-private clock injection for deterministic device tests; production uses wall clock.
     synchronized String runAt(HypothesisEngine.Input in,boolean retest,long now)throws Exception{
@@ -85,10 +101,11 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
             JSONObject output=HypothesisEngine.evaluate(in);
             JSONObject expected=new JSONObject(protocol.toString());expected.remove("build");
             if(!expected.toString().equals(output.getJSONObject("protocol").toString())||output.getInt("scheduled")!=output.getJSONArray("slots").length())throw new IOException("Protocol or denominator mismatch");
+            output.put("replication",replication(job,output));
             output.put("graph",ResearchGraph.hypothesisRegistry(job.id,job.parent,output,now)).put("job_id",job.id).put("parent_job",job.parent==null?JSONObject.NULL:job.parent).put("build",BuildConfig.SOURCE_SHA);
             finish(job,in,output,Math.max(now,System.currentTimeMillis()),null);
             output=result(job.id);
-            return HypothesisEngine.report(output)+"\n\nJob "+job.id+"\nГраф: "+output.getJSONObject("graph").getJSONArray("nodes").length()+" узлов; повторная проверка: "+output.getJSONObject("graph").getJSONArray("needs_retest");
+            return HypothesisEngine.report(output)+"\n\nJob "+job.id+"\nГраф: "+output.getJSONObject("graph").getJSONArray("nodes").length()+" узлов; повторная проверка: "+output.getJSONObject("graph").getJSONArray("needs_retest")+(job.parent==null?"":"\nПовторная проверка: "+output.getJSONObject("replication"));
         }catch(Exception e){try{finish(job,in,null,Math.max(now,System.currentTimeMillis()),e);}catch(Exception ignored){e.addSuppressed(ignored);}throw e;}
     }
     /** Explicit process-restart recovery: preserve abandoned jobs, never silently rerun. */

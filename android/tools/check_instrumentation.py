@@ -26,7 +26,7 @@ REQUIRED = {
     "RegressionFamilyDeviceTest": {"fixedOptimizersAndAblationAreCausal"},
     "RegimeForecastDeviceTest": {"actualRegimeForecastCausalFitAndTestMutation"},
     "ScalpV2DeviceTest": {"actualMatchedAnalogExperimentAndFutureMutation"},
-    "ModelLibraryDeviceTest": {"deterministicArtifactCausalFitAndOod", "libraryDagDoesNotUseTestAndRetainsDenominator"},
+    "ModelLibraryDeviceTest": {"deterministicArtifactCausalFitAndOod", "libraryDagDoesNotUseTestAndRetainsDenominator", "trainOnlyOnDeviceExcludesTestAndRefusesEmpty"},
     "FrozenHoldoutDeviceTest": {"testPricesCannotAlterFitAndOverlappingTrialIsConsumed"},
     "WalkForwardDeviceTest": {"testPartitionMutationCannotChangeWalkForwardAndTrainIsPurged"},
     "ActualCohortDeviceTest": {"allSlotsRetainedAndSealSurvivesReopen", "cannotSealOrReplaceFuturePlan", "migrationRetainsOriginalSchedule"},

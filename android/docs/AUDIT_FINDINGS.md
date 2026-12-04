@@ -39,8 +39,8 @@ All 37 findings carried forward; not all are reproduced defects. Full audit and 
 | A06 | P1 | L00/L13 | Installed SHA vs candidate; reviewable patches | IN_PROGRESS — installed identity DEVICE_VERIFIED run 59; source selection still later |
 | U01 | P1 | L12 | Five workspaces | NOT_STARTED |
 | U02 | P1 | L12 | Evidence UX and accessibility | NOT_STARTED |
-| P01 | P2 | L00/L14 | PC/Android scope | IN_PROGRESS — scope documented, PC workflow later |
-| P02 | P2 | L14 | Portable research runner/model package | NOT_STARTED |
+| P01 | P2 | L00/L14 | Android-only scope | OWNER_SCOPE_CHANGED — desktop canceled |
+| P02 | P2 | L14 | Local artifact reproducibility | IN_PROGRESS — desktop transport canceled |
 
 ## 2026-12-04 continuation cross-check (8ca9903, CI147)
 Historical statuses above are retained; they are not current closure claims. M03: L07 matched analog/OOD research implementation exists; independent evidence pending. M06: L09 retests + L10 lifecycle/drift implemented in research scope, actual forward proof pending. M08: L08 calibration experiments implemented, production calibration blocked. I01–I03: L11 queue/telemetry/resource scheduling implemented, full writer/physical stress open. U01: workspace navigation emulator verified #146/#147. U02: evidence UI partially implemented, full accessibility/abstention acceptance open. A03: retrieval groundwork candidate; multi-chat/schema migration not started. See CONTINUATION_MAP.md and per-layer acceptance for current limitations.

@@ -111,8 +111,6 @@ jobs:
           ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
           ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
         run: bash tools/gradle_ci.sh :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Test and package optional offline PC research CLI
-        run: bash android/tools/gradle_ci.sh -p research-pc test installDist
       - name: Check native APK ABI and alignment
         run: |
           python3 android/tools/check_native_apk.py android/app/build/outputs/apk/debug/app-debug.apk
@@ -151,8 +149,6 @@ jobs:
           path: |
             android/app/build/test-results/
             android/app/build/reports/
-            research-pc/build/test-results/
-            research-pc/build/reports/
           if-no-files-found: warn
       - name: Publish test APK artifact
         if: steps.signing.outputs.signed != 'true'

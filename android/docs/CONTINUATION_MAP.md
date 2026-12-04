@@ -2,7 +2,7 @@
 Срез исходников: 8ca990380ca13479a4ce93b6981947565c4a2d1d, android-l12-workspaces-candidate. CI #147 green: https://github.com/enaclee/enaverse-pc/actions/runs/47347110823. Дерево: 281 tracked blob, без truncation. Это инвентаризация дерева и статическая сверка ключевых вызывающих модулей, не построчный аудит всех 281 файлов и не доказательство рыночной точности.
 
 ## Что создаём
-ENACORE — единая адаптивная количественная система для анализа публичных рынков, ENAVERSE — её пользовательский интерфейс. Не торговый робот. Нет исполнения ордеров, биржевых секретов, автоматических позиций. Исследовательский replay, тесты прогнозов и гипотезы разрешены. Android Java/C++ JNI, одно APK, русский монохром; PC отдельно и опционально. Корневые README/PROJECT_MEMORY описывают старый PC demo, не заменяют android/PROJECT_MEMORY.md. Не переносить legacy paper.py и MT5 в Android. Не менять main/android-v7.
+ENACORE — единая адаптивная количественная система для анализа публичных рынков, ENAVERSE — её пользовательский интерфейс. Не торговый робот. Нет исполнения ордеров, биржевых секретов, автоматических позиций. Исследовательский replay, тесты прогнозов и гипотезы разрешены. Android Java/C++ JNI, одно APK, русский монохром; ПК-продукта нет; только Android. Корневые README/PROJECT_MEMORY описывают старый PC demo, не заменяют android/PROJECT_MEMORY.md. Не переносить legacy paper.py и MT5 в Android. Не менять main/android-v7.
 
 ## С чего начать каждый новый чат
 1. Список веток и HEAD, последний CI именно этого SHA, наличие более новых candidate. Не предполагать, что основная ветка самая новая.
@@ -26,7 +26,7 @@ ENACORE — единая адаптивная количественная си�
 | L11 ресурсы | Engine -> AgentCoordinator (two periodic lanes), ResearchTaskGraph, StageMonitor, DeviceBudget, LatencyWindow; NativeKnn JNI -> app/src/main/cpp/native_knn.cpp | bounded queue, telemetry, optional deferral; no independent agent process per market; no proven ARM speedup |
 | L12 UX | MainActivity -> Engine/View + Store history; ui/Workspace, MarketPresentation, MarketChart, ChartSeries; data/ObservationNotes | Market/CScalp/Research/History; notes local not model evidence; chart interval != forecast horizon |
 | L13 | CANCELLED by owner 2026-12-04 | no built-in chat/auth/LLM/tools; external development only |
-| L14–L15 | root Python PC demo legacy separate; android/data/AppUpdater and .github/workflows | later portable research/verified extra feeds and signed release; no release on development branch |
+| L14–L15 | root Python PC demo legacy separate; android/data/AppUpdater and .github/workflows | local Android research/verified extra feeds and signed release; no release on development branch |
 
 ## Важные ограничения и текущий backlog
 - Market.defaults содержит 17 стартовых инструментов: шесть crypto (BTC ETH SOL XRP DOGE HYPE) x spot/linear + пять gold proxies/contracts. Семь targets (six linear crypto + linear:XAUUSDT); XAUT/PAXG reference, not CFD. Наличие в каталоге не означает live listing; датированные инструменты динамические. Все активные потоки общие, CScalp heavy research selected own/peer only; не изображать как все модели для всех потоков.
@@ -45,3 +45,5 @@ Follow-up: L12 now exposes observed status history via Engine.attemptHistory / M
 Owner scope revision: candidate f17bf65 removes chat and corrects CI149 Java duplicate variable. Preserve neutral archiveRows and its mandatory pagination test. Do not follow historical L13 tasks. New CI pending.
 
 L14 preparation: Android DatasetArchive verified .end export -> local file -> optional research-pc CLI (same Java core sources), no second model formula or PC network server. See L14_ACCEPTANCE.md. Capture/extra feeds, signed model packages, independent proof and device parity open. L13 remains canceled.
+
+Owner override: Android-only; research-pc removed. Historical PC checkpoint above superseded. L14.1 SAF local export; L14.2 local TRAIN/VALIDATION; L14.3 source review; L14.4 local artifact/lifecycle verification; L14.5 Android reproducibility. No desktop model transport. CI host builds Android only.

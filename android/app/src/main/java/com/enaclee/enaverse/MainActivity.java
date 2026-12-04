@@ -610,7 +610,7 @@ public final class MainActivity extends Activity {
     }
     private void chooseDatasetExport(String name){
         if(pendingDatasetName!=null)return;
-        new AlertDialog.Builder(this).setTitle("Экспорт на ПК").setMessage("Локальная копия неизменяемого датасета .end с проверкой SHA-256. Содержит публичные рыночные данные, включая зарезервированный TEST. Не публикуй файл: право на распространение не подтверждено. Приложение не подключается к ПК.")
+        new AlertDialog.Builder(this).setTitle("Сохранить датасет").setMessage("Локальная копия неизменяемого датасета .end с проверкой SHA-256. Содержит публичные рыночные данные, включая зарезервированный TEST. Не публикуй файл: право на распространение не подтверждено. Исследования выполняются в приложении.")
             .setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->{
                 pendingDatasetName=name;
                 try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name),EXPORT_DATASET);}

@@ -18,3 +18,5 @@ Alpha06: CScalp M1, separate scenario panel, fractional pinch and price-axis sca
 
 ## Current scope (2026-12-04)
 Android is a standalone analytical application. No built-in AI chat, login or source-editing tools; L13 canceled. External development is via GitHub. All ENACORE agents, model research, calibration, history, archive exports and diagnostics remain. See docs/MASTER_PLAN.md and docs/PROJECT_STATE.md.
+
+**Current product scope:** Android only, one APK. No desktop client, PC worker, CLI, or external compute/model transport. Local dataset export is optional storage only. Existing historical PC branches are not development targets.

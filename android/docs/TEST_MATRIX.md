@@ -186,3 +186,5 @@ Post-removal: StoreDeviceTest migrated to archiveRows without changing its asser
 L14.1–2: DatasetArchiveTest.exportVerifiedRetainsExactIdentityAndRejectsDamage verifies actual binary roundtrip, checksum mismatch, wrong identity, traversal and source preservation. Standalone research-pc Gradle test exercises exact shared Java source reader/replay/evaluate, corrupted data and TEST replay refusal. CI builds independent worker; physical device parity still pending.
 
 L14 train-only: PC ResearchCliTest asserts actual matured TRAIN fit, exact membership boundary, TEST mutation invariance of training SHA/coefs, dataset SHA changes, insufficient samples produce null artifact, build identity format. No signed import or market evidence. CI pending.
+
+Owner override: previous PC tests are retired with the worker. Required Android ModelLibraryDeviceTest.trainOnlyOnDeviceExcludesTestAndRefusesEmpty verifies real shared trainOnly implementation, exact training membership/embargo and TEST mutation invariance, insufficient samples null. Prior Android archive export test retained. CI pending.

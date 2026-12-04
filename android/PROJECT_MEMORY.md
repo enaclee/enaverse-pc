@@ -20,3 +20,5 @@ Alpha06 final: separate CScalp prospective research journal schema4 (backward ba
 
 
 2026-12-04 OWNER OVERRIDE: remove built-in Android AI assistant entirely, including chat, authentication, runtime tools, developer patch mode, chat-memory UI and backup. L13 canceled permanently unless owner explicitly changes scope. External ChatGPT for development only. Retain all ENACORE quantitative agents, research memory, hypotheses, calibration, models, market/evidence archives and read-only diagnostics. Existing chat DB and exports are not automatically destroyed; only obsolete local auth material is cleared on upgrade. PC legacy branches untouched. Continue L12 acceptance -> L14 -> L15.
+
+2026-12-04 OWNER OVERRIDE (latest): ANDROID ONLY. No desktop application, PC research worker, CLI, cross-device model transport or remote computation. Remove newly added research-pc module and CI steps. Keep local dataset SAF export and on-device research, calibration, learning, agents and model lifecycle. Existing historical PC branches/files remain untouched as archival baseline, not a product or development target. L14 now Android-only; do not restore PC work. L13 remains canceled.

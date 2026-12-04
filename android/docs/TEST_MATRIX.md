@@ -148,3 +148,5 @@ L08 required CalibrationDeviceTest interval rank/temperature, future-label rejec
 Required FamilyIntervalAuditDeviceTest proves later-outcome mutation cannot change early expansion, later coverage changes, insufficient sample all-horizon refusal. CI pending.
 
 Required HypothesisEngineDeviceTest planted volume effect / null outer, TEST mutation and missing sources; HypothesisJournalDeviceTest durable dedup, reopen, cooldown and actual new-window retest. CI pending.
+
+HypothesisSchedulerTest validates monotonic polling/cooldown guard; actual persisted retest exercised by HypothesisJournalDeviceTest. Physical automatic cadence not tested yet.

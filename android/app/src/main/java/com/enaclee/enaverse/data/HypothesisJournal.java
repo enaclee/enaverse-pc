@@ -41,7 +41,7 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
             if(retest){
                 try(Cursor c=db.rawQuery("SELECT id,parent,reason,after_end,created FROM retests WHERE state='PENDING' AND market=? AND scope=? AND horizon=? ORDER BY created LIMIT 1",new String[]{ds.market,scope,Integer.toString(ds.horizon)})){
                     if(!c.moveToFirst())throw new IOException("No pending retest for this scope/horizon");
-                    if(ds.trainEnd<c.getLong(3)||now-c.getLong(4)<COOLDOWN)throw new IOException("RETEST_WAITING_FOR_NEW_WINDOW_OR_COOLDOWN");
+                    if(ds.trainEnd<c.getLong(3)||now<c.getLong(4)||now-c.getLong(4)<COOLDOWN)throw new IOException("RETEST_WAITING_FOR_NEW_WINDOW_OR_COOLDOWN");
                     request=c.getString(0);parent=c.getString(1);reason=c.getString(2);
                 }
             }else if(scalar(db,"SELECT count(*) FROM retests WHERE state='PENDING' AND market=? AND scope=? AND horizon=?",ds.market,scope,Integer.toString(ds.horizon))>0)throw new IOException("Pending retest: run retest, not another discovery");

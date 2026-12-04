@@ -168,3 +168,5 @@ L11 IngressQueueTest verifies overflow quarantine, unaffected channel order, nex
 Required PerformanceFixtureDeviceTest burst/slow-consumer loss accounting, native parity on fixed workload, queue bounded concurrency and shutdown. Timing logged, no hardware-independent pass threshold. Physical ARM and full replay stress outstanding.
 
 ResearchTaskGraphTest verifies actual ordered invocation, optional resource deferral and dependent memory skip after research error. CI device benchmark log retained. CI pending.
+
+Required WorkspaceDeviceTest actual MainActivity navigation, preserved chart instance, offline state labels, actual filtered SQLite journal and unknown/conflict fixture. UiAutomation screenshots market-offline/research/history required in device-test artifact. CI pending.

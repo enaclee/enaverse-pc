@@ -239,3 +239,5 @@ L11 ingestion generation/epoch hardening, gap-aware capture replay, immutable sn
 L11 adds device benchmark fixture, existing periodic lane latency, economy optional-research deferral, startup/PSS/disk/OS timeout telemetry. No native hot-path migration or unsupported hardware SLO. CI pending.
 
 L11: actual fixed research task graph, gap-signal race hardening, conflict revision guard and benchmark log export. CI pending.
+
+L11 CI141 passed; physical profiling and full single writer split deferred by user priority. L12 workspaces, real market facts, independent CScalp summary horizon, audited publication history page/export and verified searchable research index. Actual UI fixture and screenshot archive pending CI.

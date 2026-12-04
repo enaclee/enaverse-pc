@@ -16,3 +16,6 @@ expected_sha="${GITHUB_SHA:?Expected checked-out commit is required}"
 [[ "$expected_sha" =~ ^[0-9a-f]{40}$ ]]
 adb shell am instrument -w -r -e expected_sha "$expected_sha" com.enaclee.enaverse.test/androidx.test.runner.AndroidJUnitRunner | tee "$reports/instrumentation.log"
 python3 android/tools/check_instrumentation.py "$reports/instrumentation.log" --json "$reports/summary.json"
+mkdir -p "$reports/workspace-screens"
+adb pull /sdcard/Android/data/com.enaclee.enaverse/files/workspace-screens/. "$reports/workspace-screens/"
+for screen in market-offline research history; do test -s "$reports/workspace-screens/$screen.png"; done

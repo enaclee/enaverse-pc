@@ -18,6 +18,7 @@ REQUIRED = {
     "com.enaclee.enaverse.data.HypothesisJournalDeviceTest": {"durableDuplicateAndRetestExecution"},
     "LifecycleStudyDeviceTest": {"fixedFitMaturedLabelsAndTestIsolation", "futureWindowAndInsufficientEvidence", "controlledDriftAndDelayedLabels", "researchChampionGateRejectsWeakOrUnmatchedEvidence"},
     "com.enaclee.enaverse.data.ModelLifecycleDeviceTest": {"restartAndBlockedPromotionRace", "interruptedTrainingPreservesReservation", "actualPointerCasAndRollbackFixture"},
+    "WorkspaceDeviceTest": {"actualWorkspacesKeepChartAndOfflineStates", "filteredJournalPreservesUnknownAndConflict"},
     "PerformanceFixtureDeviceTest": {"burstSlowConsumerAndNativeParity", "concurrentBoundedQueueShutdown"},
     "CalibrationDeviceTest": {"intervalRankAndTemperatureHeldOut", "actualCalibrationDagExplanationAndTestIsolation"},
     "ModelArtifactScopeDeviceTest": {"typedScopeAndArtifactMismatchAreRejected"},

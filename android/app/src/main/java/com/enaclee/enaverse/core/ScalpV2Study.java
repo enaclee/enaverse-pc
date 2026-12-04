@@ -7,7 +7,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * Fixed outer VALIDATION, K selected inside TRAIN; no TEST, no live publication.
  * All four candidates train on the SAME rows (peer required even for own ablation). */
 public final class ScalpV2Study {
-    public static final String VERSION="cscalp-v2-matched-development-v3";
+    public static final String VERSION="cscalp-v2-matched-development-v4";
     public static final int MAX_TRAIN=512,MIN_TRAIN=100,MIN_TUNE=30,MAX_ORIGINS=32;
     private static final int[] KS={16,32};
     private static final double[] GROUP_WEIGHTS={1,.5,2};
@@ -204,14 +204,14 @@ public final class ScalpV2Study {
                     predictions[i]=prediction.path;List<Neighbor> n=prediction.neighbors;JSONArray points=new JSONArray(),neighbors=new JSONArray();
                     for(double[] p:predictions[i])points.put(arr(p));
                     for(Neighbor a:n)neighbors.put(new JSONObject().put("origin",a.s.origin).put("distance",a.d));
-                    candidate.put("state","ISSUED").put("quantiles",points).put("neighbors",neighbors);
+                    candidate.put("state","ISSUED").put("quantiles",points).put("neighbors",neighbors).put("explanation_type","weighted or equal empirical analog quantiles; distances and timestamps are evidence, not causality");
                     for(Loss l:separate[i])l.issued++;
                 }else{candidate.put("state","OOD_OR_LOW_DENSITY");all=false;}
                 candidates.put(candidate);
             }
             if(all)for(Loss[] a:common)for(Loss l:a)l.issued++;
             slot.put("state","EVALUATED").put("features",arr(f)).put("candidates",candidates);JSONArray targets=new JSONArray();
-            double anchor=own.get(o-MIN).bar.c;
+            double anchor=own.get(o-MIN).bar.c;slot.put("anchor",anchor);
             for(int h=1;h<=5;h++){
                 ResearchDataset.Row y=ds.target(o,h);JSONObject target=new JSONObject().put("h",h);
                 if(y==null){targets.put(target.put("state","TARGET_UNAVAILABLE"));continue;}

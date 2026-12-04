@@ -41,7 +41,7 @@ public final class FamilyIntervalAudit{
     private static Point point(JSONObject slot,Family f,int model,int h)throws JSONException{
         long o=slot.getLong("origin"),available=0;double y=Double.NaN;double[] q=null;String reason=slot.getString("state"),artifact="";JSONObject e=new JSONObject();
         if(f==Family.REGRESSION){
-            if(slot.has("predictions")){q=quantiles(slot.getJSONArray("predictions").getJSONArray(model+2));artifact=slot.getString("fit_sha");}
+            if(slot.has("predictions")){q=quantiles(slot.getJSONArray("predictions").getJSONArray(model+2));artifact=slot.getString("fit_sha");if(slot.has("explanation"))e.put("explanation",slot.getJSONObject("explanation"));}
             if("SCORED".equals(reason)){available=slot.getLong("target_available");y=slot.getDouble("actual");}
         }else if(slot.has("candidates")){
             JSONObject c=slot.getJSONArray("candidates").getJSONObject(f==Family.REGIME?model+2:model);reason=c.getString("state");

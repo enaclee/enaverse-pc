@@ -209,3 +209,5 @@ L08.1–2 candidate pure interval and temperature calibration primitives, fail-c
 L08 integrated candidate: fixed TRAIN/calibration/VALIDATION separation, held-out nonnegative interval expansion, separate softmax temperature calibration, paired coverage/width/score and probability reliability metrics, explicit decision reasons with immutable per-slot evidence, exact Ridge contribution and source hashes. Actual stopped-maintenance menu. Legacy intervals labelled empirical, not calibrated; live decision integration and other-family explanations still open. No model promotion. CI pending.
 
 L08 family interval audit: early-validation calibration, later validation evaluation for actual L07 regime/regression/scalp; paired raw/expanded interval metrics, per-family/horizon abstentions; preserves original base artifacts and analog evidence. Base model refit policy may change; no promotion. CI pending.
+
+L08 explanation follow-up: model-specific feature/contribution/analog records, actual gate parameters and classifier logits archived; existing report protocol versions bumped. CI122 compiler failure corrected; no live changes. Final CI pending.

@@ -6,7 +6,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
 /** Separate volatility and range-hit tasks, not return-direction models.
  * Fixed engineering threshold and causal complete M1 inputs; no probability calibration claim. */
 public final class VolatilityRangeStudy{
-    public static final String VERSION="volatility-range-development-v2";
+    public static final String VERSION="volatility-range-development-v3";
     public static final int LOOKBACK=31,MIN_TRAIN=100,MAX_TRAIN=2048,MAX_OUTER=256;
     private static final double HIT=10,LAMBDA=.1;
     private VolatilityRangeStudy(){}
@@ -106,7 +106,7 @@ public final class VolatilityRangeStudy{
             JSONObject s=new JSONObject().put("origin",o);X x=input(d,rows,o);
             if(x==null){slots.put(s.put("state","INPUT_UNAVAILABLE"));continue;}if(fit==null){slots.put(s.put("state","INSUFFICIENT_TRAIN"));continue;}
             double[] p=fit.predict(x);if(p==null){slots.put(s.put("state","OOD_OR_NUMERIC"));continue;}issued++;
-            s.put("fit_sha",fit.digest).put("vol_predictions",new JSONArray().put(p[0]).put(p[1]).put(p[2])).put("range_hit_prediction",(int)p[4]).put("majority_prediction",(int)p[3]);
+            s.put("fit_sha",fit.digest).put("explanation",new JSONObject().put("anchor",x.anchor).put("past_rms_bps",x.vol).put("last_range_bps",x.range).put("normalized_features",arr(fit.features(x))).put("interpretation","volatility uses log1p scale; binary classifier uses logit, not calibrated probability")).put("vol_predictions",new JSONArray().put(p[0]).put(p[1]).put(p[2])).put("range_hit_prediction",(int)p[4]).put("majority_prediction",(int)p[3]);
             Y y=target(d,rows,x,d.frozen);if(y==null){slots.put(s.put("state","TARGET_UNAVAILABLE"));continue;}
             n++;for(int i=0;i<3;i++){double e=p[i]-y.vol;abs[i]+=Math.abs(e);sq[i]+=e*e;}c[y.hit][(int)p[4]]++;b[y.hit][(int)p[3]]++;
             slots.put(s.put("state","SCORED").put("actual_vol",y.vol).put("actual_hit",y.hit).put("target_available",y.available));

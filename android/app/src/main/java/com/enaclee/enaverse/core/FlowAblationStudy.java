@@ -7,7 +7,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * before transaction commit, so one extra minute is required; exact durability is unknown.
  * Same matched inputs and outcomes for price-only and price+flow. No synthetic OFI. */
 public final class FlowAblationStudy{
-    public static final String VERSION="flow-imbalance-ablation-v2";
+    public static final String VERSION="flow-imbalance-ablation-v3";
     public static final int MAX_FLOW=5000,MAX_OUTER=512,MIN_TRAIN=100,MAX_TRAIN=2048;
     private static final double LAMBDA=.1;
     private FlowAblationStudy(){}
@@ -87,6 +87,11 @@ public final class FlowAblationStudy{
         }
         public JSONObject serialize()throws JSONException{return new JSONObject(artifact.toString());}
         public String sha256(){return digest;}
+        JSONObject explain(X x)throws JSONException{
+            double p=(x.price-pMean)/pScale,f=(x.flow-fMean)/fScale;
+            return new JSONObject().put("fit_sha",digest).put("anchor",x.anchor).put("price_return_bps",x.price).put("trade_imbalance",x.flow).put("intercept_bps",yMean)
+                .put("price_only_contribution_bps",b1*p).put("price_plus_flow_price_contribution_bps",b2*p).put("flow_contribution_bps",bf*f).put("interpretation","fitted linear contribution, not causal influence");
+        }
         public double[] predict(X x){
             if(!scope.accepts(x.o))return null;
             double p=(x.price-pMean)/pScale,f=(x.flow-fMean)/fScale;if(Math.abs(p)>8||Math.abs(f)>8)return null;
@@ -117,7 +122,7 @@ public final class FlowAblationStudy{
             s.put("flow_minute",x.minute).put("recorded_available_at",x.available).put("price_return",x.price).put("imbalance",x.flow);
             if(fit==null){slots.put(s.put("state","INSUFFICIENT_TRAIN"));continue;}
             double[] p=fit.predict(x);if(p==null){slots.put(s.put("state","OOD_OR_NUMERIC"));continue;}issued++;
-            JSONArray a=new JSONArray();for(double v:p)a.put(v);s.put("fit_sha",fit.digest).put("predictions",a);
+            JSONArray a=new JSONArray();for(double v:p)a.put(v);s.put("fit_sha",fit.digest).put("predictions",a).put("explanation",fit.explain(x));
             ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);if(!eligible(y,d.frozen)){slots.put(s.put("state","TARGET_UNAVAILABLE"));continue;}
             double actual=log(y.bar.c,x.anchor);if(!ModelAdapter.bounded(actual)){slots.put(s.put("state","TARGET_NUMERIC_RANGE"));continue;}
             n++;for(int i=0;i<p.length;i++){stats[i].add(o,actual,p[i]);double e=p[i]-actual;abs[i]+=Math.abs(e);sq[i]+=e*e;}

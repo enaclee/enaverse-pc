@@ -6,7 +6,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
 /** L08. Fixed base fit, disjoint chronological calibration, then untouched VALIDATION.
  * No use of TEST and no live authorization. Calibration does not establish model skill. */
 public final class CalibrationStudy{
-    public static final String VERSION="ridge-calibration-development-v1";
+    public static final String VERSION="ridge-calibration-development-v2";
     private static final int LOOKBACK=6,MAX_OUTER=512,MAX_CAL=4096,MAX_TRAIN=4096;
     private static final double MAX_CAL_WIDTH_FACTOR=4;
     private CalibrationStudy(){}
@@ -66,7 +66,7 @@ public final class CalibrationStudy{
         if(d.lookback<LOOKBACK||hash==null||!hash.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Calibration requires lookback >=6");
         return new JSONObject().put("version",VERSION).put("dataset_sha",hash).put("market",d.market).put("horizon",d.horizon).put("fit_end",split(d)).put("calibration_end",d.trainEnd).put("validation_end",d.validationEnd)
             .put("delay_ms",d.decisionDelayMs).put("embargo",d.embargo).put("fit","fixed Ridge v1; first 70% of TRAIN only; last 30% independent calibration, purge and embargo at boundaries")
-            .put("interval",IntervalCalibration.VERSION).put("temperature",ProbabilityCalibration.VERSION).put("classifier","separate fixed three-class softmax; neutral +/-1 bp")
+            .put("gate",ForecastDecisionGate.VERSION).put("interval",IntervalCalibration.VERSION).put("temperature",ProbabilityCalibration.VERSION).put("classifier","separate fixed three-class softmax; neutral +/-1 bp")
             .put("min_fit",ModelAdapter.MIN_TRAIN).put("min_calibration",IntervalCalibration.MIN).put("min_hour_blocks",6).put("min_direction_class",ProbabilityCalibration.MIN_CLASS)
             .put("max_calibration_width_factor",MAX_CAL_WIDTH_FACTOR).put("min_calibration_coverage",.5).put("max_train",MAX_TRAIN).put("max_calibration",MAX_CAL).put("max_outer",MAX_OUTER)
             .put("selection","no TEST, no refit or tuning on VALIDATION, no live publication; 80% pointwise target not guarantee");
@@ -113,7 +113,7 @@ public final class CalibrationStudy{
             Frame f=frame(d,rows,o);double[] raw=f==null||model==null?null:q(model.predict(f.x)),expanded=raw==null||interval==null?null:interval.apply(raw);
             double[] logits=f==null||cls==null||temp==null?null:cls.predict(f.x),p=logits==null?null:temp.apply(logits);
             ForecastDecisionGate.Input gate=new ForecastDecisionGate.Input();gate.origin=o;gate.decision=o+d.decisionDelayMs;gate.completed=gate.decision;gate.horizon=d.horizon;
-            gate.latestAvailability=f==null?0:f.latest;gate.dataQuality=f!=null;gate.requiredFeatures=f!=null;gate.train=train.size();gate.calibration=cal.size();gate.regimeSupported=true;
+            gate.anchor=f==null?Double.NaN:f.anchor;gate.latestAvailability=f==null?0:f.latest;gate.dataQuality=f!=null;gate.requiredFeatures=f!=null;gate.train=train.size();gate.calibration=cal.size();gate.regimeSupported=true;
             gate.ood=f!=null&&model!=null&&raw==null;gate.calibrationHealthy=widthHealthy&&calScheduled>0&&cal.size()>=.5*calScheduled;gate.quantiles=expanded;gate.probabilities=p;
             // Do not access target before making a decision. Replay has no historical quote/spread and no actual wall-clock inference measurement.
             JSONObject decision=ForecastDecisionGate.evidence(gate),slot=new JSONObject().put("origin",o).put("gate",decision);
@@ -124,7 +124,7 @@ public final class CalibrationStudy{
             JSONObject explanation=model.explanation(f.x).put("source_sha",f.hash).put("anchor",f.anchor).put("latest_available",f.latest).put("interval_expansion_bps",interval.expansion).put("calibration_sha",interval.sourceSha)
                 .put("uncertainty","held-out expansion; not proven coverage").put("counterevidence","unvalidated candidate; no historical spread/live context; regime shift and dependent residuals may invalidate coverage");
             slot.put("explanation",explanation);if(firstExplanation==null)firstExplanation=explanation;
-            if(p!=null){probIssued++;slot.put("raw_probabilities",arr(ProbabilityCalibration.softmax(logits,1))).put("temperature_probabilities",arr(p));}
+            if(p!=null){probIssued++;slot.put("raw_probabilities",arr(ProbabilityCalibration.softmax(logits,1))).put("temperature_probabilities",arr(p)).put("direction_logits",arr(logits)).put("classifier_sha",cls.artifact.getString("sha256"));}
             else slot.put("probability_state","INSUFFICIENT_CALIBRATION_OR_OOD");
             ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
             if(!eligible(y,d.frozen)){slots.put(slot.put("state","TARGET_UNAVAILABLE"));continue;}

@@ -6,7 +6,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
 /** Fixed research-only convex regression family. Separate return and direction tasks.
  * Train-only scaling, bounded optimizer, no hyperparameter search, no TEST or live publication. */
 public final class RegressionFamilyStudy{
-    public static final String VERSION="regression-family-development-v2";
+    public static final String VERSION="regression-family-development-v3";
     private static final int LOOKBACK=31,MAX_TRAIN=2048,MIN_TRAIN=100,MAX_OUTER=256,ITER=240;
     private static final double LAMBDA=.1,LR=.08,OOD=8;
     private static final String[] NAMES={"ridge-fixed","huber-fixed","quantile-fixed","ridge-plus-volatility"};
@@ -109,6 +109,16 @@ public final class RegressionFamilyStudy{
         public JSONObject serialize()throws JSONException{return new JSONObject(artifact.toString());}
         public String sha256(){return digest;}
         boolean accepts(X x){return scope.accepts(x.o)&&base.accepts(x)&&vol.accepts(x);}
+        JSONObject explain(X x)throws JSONException{
+            JSONArray all=new JSONArray();
+            for(int i=0;i<4;i++){
+                double[] z=(i==3?vol:base).z(x);JSONArray contributions=new JSONArray();
+                for(int j=1;j<z.length;j++)contributions.put(base.yScale*beta[i][i==2?1:0][j]*z[j]);
+                double intercept=base.yCenter+base.yScale*beta[i][i==2?1:0][0];
+                all.put(new JSONObject().put("model",NAMES[i]).put("intercept_bps",intercept).put("median_residual_bps",i==2?0:base.yScale*residual[i][1]).put("contribution_bps",contributions));
+            }
+            return new JSONObject().put("fit_sha",digest).put("feature_values",arr(x.f)).put("return_contributions",all).put("direction_logits",arr(new double[]{dot(direction[0],base.z(x)),dot(direction[1],base.z(x)),dot(direction[2],base.z(x))})).put("interpretation","additive fitted contributions, not causality");
+        }
         public double[][] predict(X x){if(!accepts(x))return null;double[][] out=new double[4][];for(int i=0;i<4;i++)out[i]=predict(i,x);return out;}
         double[] predict(int k,X x){
             Scale scale=k==3?vol:base;double[] z=scale.z(x),p=new double[3];
@@ -159,7 +169,7 @@ public final class RegressionFamilyStudy{
             issued++;for(Loss l:loss)l.issued++;
             int cls=argmax(softmax(fit.direction,fit.base.z(x))),majority=argmax(new double[]{fit.classes[0],fit.classes[1],fit.classes[2]});
             JSONArray predictions=new JSONArray();for(double[] a:p)predictions.put(arr(a));
-            s.put("fit_sha",fit.digest).put("predictions",predictions).put("direction_class",cls).put("majority_class",majority);
+            s.put("fit_sha",fit.digest).put("explanation",fit.explain(x)).put("anchor",x.anchor).put("predictions",predictions).put("direction_class",cls).put("majority_class",majority);
             ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);if(!eligible(y,d.frozen)){slots.put(s.put("state","TARGET_UNAVAILABLE"));continue;}
             double actual=log(y.bar.c,x.anchor);if(!ModelAdapter.bounded(actual)){slots.put(s.put("state","TARGET_NUMERIC_RANGE"));continue;}
             for(int i=0;i<p.length;i++)loss[i].add(o,actual,p[i],fit.median[1]);

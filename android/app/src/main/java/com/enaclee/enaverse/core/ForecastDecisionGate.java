@@ -4,7 +4,7 @@ import org.json.*;
 /** Fail-closed decision policy. Research decisions are NEVER live publication authorizations.
  * Legacy journal guards remain independent until validated models are promoted. */
 public final class ForecastDecisionGate{
-    public static final String VERSION="forecast-decision-gate-v1";
+    public static final String VERSION="forecast-decision-gate-v2";
     public enum Mode{RESEARCH,LIVE}
     public enum Reason{RESEARCH_ISSUED,LIVE_ELIGIBLE,INVALID_CLOCK,TARGET_ALREADY_KNOWN,LATE_RESULT,DATA_QUALITY,INPUT_NOT_AVAILABLE,MISSING_REQUIRED_FEATURE,MODEL_NOT_VALIDATED,INSUFFICIENT_SAMPLE,REGIME_UNSUPPORTED,OOD,CALIBRATION_UNAVAILABLE,INVALID_QUANTILES,INVALID_PROBABILITIES,MARKET_CONTEXT_UNKNOWN,STALE_QUOTE,ANCHOR_DRIFT,SPREAD_TOO_WIDE,MODEL_CONFLICT}
     private ForecastDecisionGate(){}
@@ -54,11 +54,15 @@ public final class ForecastDecisionGate{
         return Collections.unmodifiableList(out);
     }
     public static boolean issued(List<Reason> r){return r.size()==1&&(r.get(0)==Reason.RESEARCH_ISSUED||r.get(0)==Reason.LIVE_ELIGIBLE);}
+    private static Object number(double d){return Double.isFinite(d)?d:JSONObject.NULL;}
+    private static Object vector(double[] a)throws JSONException{
+        if(a==null)return JSONObject.NULL;JSONArray v=new JSONArray();for(double d:a)v.put(number(d));return v;
+    }
     public static JSONObject evidence(Input x)throws JSONException{
         JSONArray r=new JSONArray();List<Reason> reasons=reasons(x);for(Reason a:reasons)r.put(a.name());
         return new JSONObject().put("version",VERSION).put("mode",x.mode.name()).put("origin",x.origin).put("decision",x.decision).put("completed",x.completed).put("latest_available",x.latestAvailability).put("target_known_at",x.targetKnownAt)
             .put("horizon",x.horizon).put("train",x.train).put("calibration",x.calibration).put("data_quality",x.dataQuality).put("required_features",x.requiredFeatures)
             .put("regime_supported",x.regimeSupported).put("ood",x.ood).put("calibration_health",x.calibrationHealthy).put("validated",x.validated).put("conflicting",x.conflicting)
-            .put("market_context_known",x.contextKnown).put("reasons",r).put("issued",issued(reasons)).put("live_authorized",x.mode==Mode.LIVE&&issued(reasons));
+            .put("market_context_known",x.contextKnown).put("quote_at",x.quoteAt).put("anchor",number(x.anchor)).put("current_mid",number(x.currentMid)).put("spread_bps",number(x.spreadBps)).put("max_drift_bps",number(x.maxDriftBps)).put("max_spread_bps",number(x.maxSpreadBps)).put("min_train",x.minTrain).put("min_calibration",x.minCalibration).put("quantiles",vector(x.quantiles)).put("probabilities",vector(x.probabilities)).put("reasons",r).put("issued",issued(reasons)).put("live_authorized",x.mode==Mode.LIVE&&issued(reasons));
     }
 }

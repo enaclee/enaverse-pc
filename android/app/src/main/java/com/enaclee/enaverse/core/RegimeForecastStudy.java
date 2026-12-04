@@ -7,7 +7,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * raw L05 M1 or M15 state. Same strictly causal features for both, no live publication.
  * A dataset defines one horizon; no TEST scoring or parameter selection on VALIDATION. */
 public final class RegimeForecastStudy {
-    public static final String VERSION="forecast-v2-regime-development-v3";
+    public static final String VERSION="forecast-v2-regime-development-v4";
     public static final int LOOKBACK=525,MAX_POOL=2048,MAX_ORIGINS=256,MIN_TRAIN=100,MIN_GROUP=30,FOLD_MINUTES=360;
     private static final String[] NAMES={"persistence","train-median","forecast-v2-m1","forecast-v2-m15"};
     private static final double[] Q={.1,.5,.9};
@@ -148,7 +148,7 @@ public final class RegimeForecastStudy {
             }
             JSONObject slot=new JSONObject().put("origin",o).put("fit_sha",fitHash);
             Input x=input(d,rows,o);if(x==null){slots.put(slot.put("state","MATCHED_INPUT_UNAVAILABLE"));continue;}inputs++;
-            slot.put("input_sha",x.hash).put("m1",x.m1.name()).put("m15",x.m15.name());
+            slot.put("input_sha",x.hash).put("anchor",x.anchor).put("m1",x.m1.name()).put("m15",x.m15.name()).put("explanation_type","empirical quantiles conditioned on raw regime; fit_sha links training group; no additive or causal attribution");
             if(fit.global.q==null){slots.put(slot.put("state","INSUFFICIENT_TRAIN"));continue;}
             double[][] p=fit.predict(x);JSONArray candidates=new JSONArray();if(p==null){slots.put(slot.put("state","INSUFFICIENT_TRAIN"));continue;}
             for(int i=0;i<4;i++){

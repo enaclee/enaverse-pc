@@ -6,7 +6,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
 /** L07 isolated development DAG: causal features -> matured training -> model adapter ->
  * serialized artifact roundtrip -> predictions -> paired L06 statistics. TEST never evaluated. */
 public final class ModelLibraryStudy {
-    public static final String VERSION="model-library-ridge-development-v1";
+    public static final String VERSION="model-library-ridge-development-v2";
     private static final int LOOKBACK=6,FOLD_MINUTES=360,MAX_ORIGINS=512;
     private ModelLibraryStudy(){}
     private static void cancel(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Model study interrupted");}
@@ -82,7 +82,7 @@ public final class ModelLibraryStudy {
             ModelAdapter.Prediction baseline=((RidgeReturnModel.Fitted)fitted).baseline();
             if(!baseline.issued()){slots.put(slot.put("state","BASELINE_UNAVAILABLE"));continue;}
             ModelAdapter.Prediction[] predictions={ModelAdapter.Prediction.issued(0,0,0),baseline,p};issued++;
-            JSONArray values=new JSONArray();for(ModelAdapter.Prediction v:predictions)values.put(quantiles(v));slot.put("predictions",values);
+            JSONArray values=new JSONArray();for(ModelAdapter.Prediction v:predictions)values.put(quantiles(v));slot.put("predictions",values).put("explanation",((RidgeReturnModel.Fitted)fitted).explanation(x)).put("anchor",rows.get(o-MIN).bar.c);
             // No target value is supplied to predict.
             ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
             if(!eligible(y,d.frozen)){slots.put(slot.put("state","TARGET_UNAVAILABLE"));continue;}

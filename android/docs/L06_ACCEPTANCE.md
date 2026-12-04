@@ -17,3 +17,5 @@ Runs 82/83 device verified. L06.3b1 candidate: fingerprint supplied OHLCV/catalo
 Runs 84/85 passed. L06.3b2 candidate: exact ordered split/fit/scored/neighbor example origins stored in additive sidecar v2. Master plan re-read; L06 cannot be accepted until full experiment registration, actual model fixed prospective denominator, walk-forward/nested/purge/leakage tests, complete metrics/baselines, block uncertainty and multiple-trial policy, regime evidence and real-data reports or explicit blocked states. No model promotion.
 
 Runs 86/87 device verified membership. L06.3b3 candidate atomic market publication identity + v7 backup migration. No full input availability proof or model validation; complete L06 gates remain open.
+
+L06.5 candidate actual model cohort: fixed future slots, build pin, post-commit observation, score all horizons with paired persistence and explicit missing state; local immutable report. Actual Forecast/peer retrospective replay and true full as-of evidence still pending. No real cohort has run. CI pending.

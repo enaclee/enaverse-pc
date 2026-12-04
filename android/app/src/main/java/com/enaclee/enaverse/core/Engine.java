@@ -8,6 +8,7 @@ import com.enaclee.enaverse.data.ResearchLedger;
 import com.enaclee.enaverse.data.RegimeJournal;
 import com.enaclee.enaverse.data.ProspectiveJournal;
 import com.enaclee.enaverse.data.ModelAttemptJournal;
+import com.enaclee.enaverse.data.ActualModelCohort;
 import static com.enaclee.enaverse.core.Market.*;
 import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
 /** Single synchronized writer for market state. Expensive snapshot computation off the socket and UI threads. */
@@ -32,6 +33,7 @@ public final class Engine implements AutoCloseable {
     private final FeatureStore sharedFeatures=new FeatureStore();
     private final RegimeJournal regimeJournal;
     private final ModelAttemptJournal modelAttempts;
+    private final ActualModelCohort actualCohort;private final ProspectivePlan actualPlan;
     private final Map<String,Long> attemptMinutes=new HashMap<>();private final Map<String,Set<String>> attemptStates=new HashMap<>();
     private volatile String attemptStatus="Model input audit: ожидание";
     private final ProspectiveJournal prospectiveJournal;private final ProspectivePlan prospectivePlan;private long prospectiveAttempt=-1;
@@ -54,6 +56,7 @@ public final class Engine implements AutoCloseable {
         prospectiveJournal=new ProspectiveJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ProspectiveJournal.NAME:marketDb+".prospective");
         prospectivePlan=prospectiveJournal.plan();
         modelAttempts=new ModelAttemptJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ModelAttemptJournal.NAME:marketDb+".attempts");
+        actualCohort=new ActualModelCohort(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ActualModelCohort.NAME:marketDb+".actual-cohort");actualPlan=actualCohort.plan();
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
             ()->{try{computeProspective();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Prospective: "+ex.getMessage();}changed();}try{computeRegime();}catch(Exception ex){synchronized(this){if(!closed)regimeStatus="Режим: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}changed();}try{computeScalp();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="CScalp: "+ex.getMessage();}changed();}},
@@ -135,6 +138,8 @@ public final class Engine implements AutoCloseable {
     }
     private void persistAttempts(List<ModelAttemptJournal.Event> events,ModelInputIdentity input){
         if(events.isEmpty()||closed||Thread.currentThread().isInterrupted())return;
+        try{if(actualPlan!=null)synchronized(actualCohort){if(!closed)for(ModelAttemptJournal.Event e:events)actualCohort.observe(actualPlan,e,input);}}
+        catch(RuntimeException ex){attemptStatus="Actual cohort: "+ex.getClass().getSimpleName()+" (возможен пропуск)";}
         try{
             if(input==null)throw new IllegalStateException("Input identity unavailable");
             synchronized(modelAttempts){if(closed)return;modelAttempts.append(events,input);}
@@ -363,5 +368,6 @@ public final class Engine implements AutoCloseable {
         synchronized(regimeJournal){regimeJournal.close();}
         synchronized(prospectiveJournal){prospectiveJournal.close();}
         synchronized(modelAttempts){modelAttempts.close();}
+        synchronized(actualCohort){actualCohort.close();}
     }
 }

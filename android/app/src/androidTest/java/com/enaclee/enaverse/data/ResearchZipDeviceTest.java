@@ -26,12 +26,12 @@ public class ResearchZipDeviceTest{
             Book book=new Book();Market.Quote quote=book.apply(true,1,now,now,new double[][]{{100,2},{99,3}},new double[][]{{101,4}});
             OrderFlow flow=new OrderFlow();assertTrue(flow.add(t,100,2,true,"a",false,t));NavigableMap<Long,Market.Bar> bars=new TreeMap<>();bars.put(t,new Market.Bar(t,100,100,100,100,2));
             DerivativeState deriv=new DerivativeState();assertTrue(deriv.accept(true,now,now,1,100d,100d,.001,42d));
-            try(MarketObservationArchive evidence=new MarketObservationArchive(c,MarketObservationArchive.NAME)){
+            try(MarketObservationArchive evidence=new MarketObservationArchive(c,c.getDatabasePath(MarketObservationArchive.NAME).getAbsolutePath())){
                 MarketObservationArchive.Input observed=new MarketObservationArchive.Input(symbol,now,0,quote,book.levels(now,0),deriv.snapshot(now),null,flow.archiveMinutes(now,bars),false);
                 MarketObservationArchive.Result saved=evidence.append(Collections.singletonList(observed),now,"UNKNOWN");assertEquals(2,saved.inserted);
                 assertEquals(2,evidence.append(Collections.singletonList(observed),now+1,"UNKNOWN").duplicates);
                 JSONObject depth=evidence.load(symbol,MarketObservationArchive.MARKET,t,now+1,10).get(0);
-                assertEquals(now,depth.getLong("available_at_ms"));assertEquals(2,depth.getJSONObject("payload").getJSONObject("book_l50").getJSONArray("bids").length());
+                assertEquals(now,depth.getLong("archive_attempt_at_ms"));assertEquals(2,depth.getJSONObject("payload").getJSONObject("book_l50").getJSONArray("bids").length());
                 assertEquals(42d,depth.getJSONObject("payload").getJSONObject("derivatives").getJSONObject("OPEN_INTEREST").getDouble("value"),0);
                 JSONObject bins=evidence.load(symbol,MarketObservationArchive.FOOTPRINT,t,now+1,10).get(0).getJSONObject("payload");
                 assertEquals("RECONCILED",bins.getString("coverage"));assertEquals(200d,bins.getDouble("buy_quote_notional"),0);
@@ -39,7 +39,10 @@ public class ResearchZipDeviceTest{
                 MarketObservationArchive.Input absent=new MarketObservationArchive.Input(symbol,later,0,null,null,null,null,Collections.emptyList(),false);
                 MarketObservationArchive.Result expiry=evidence.append(Collections.singletonList(absent),later,"UNKNOWN");assertEquals(0,expiry.inserted);assertEquals(2,expiry.expired);
                 assertTrue(evidence.load(symbol,MarketObservationArchive.MARKET,t,now+1,10).isEmpty());
-                assertEquals(2,evidence.append(Collections.singletonList(observed),now,"UNKNOWN").inserted);
+                // New snapshot after expiry uses its own actual fixture timestamp, not a backwards write.
+                Book laterBook=new Book();Market.Quote laterQuote=laterBook.apply(true,1,later,later,new double[][]{{100,2}},new double[][]{{101,4}});
+                MarketObservationArchive.Input latest=new MarketObservationArchive.Input(symbol,later,0,laterQuote,laterBook.levels(later,0),null,null,Collections.emptyList(),false);
+                assertEquals(1,evidence.append(Collections.singletonList(latest),later,"UNKNOWN").inserted);
             }
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","INCOMPLETE_SESSION"));
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","STOPPED_SNAPSHOT"));

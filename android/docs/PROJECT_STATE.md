@@ -299,3 +299,6 @@ See field-audit-2026-12-05/R01_CHECKPOINT.md. Coverage/repair/labels/latest-sess
 
 ## Field cycle R01 — rolling observation candidate
 See field-audit-2026-12-05/R01_EVIDENCE.md. Candidate adds bounded native rolling evidence for actual sampled L50, quote/derivatives and observed footprint log bins. Existing schema7 unchanged. Initial R01 CI 47449829824 pending at preparation. Independent branch android-field-audit-r01-evidence; full CI required. Long-range archive, exact tick/continuous L2 trace, physical load and complete R01 acceptance remain open. No R02 until accepted.
+
+
+R01 first package CI 47449829824: build successful, device jobs skipped by old candidate branch filter. Fixed both emulator conditions only for two R01 candidate refs; release gate unchanged. Rolling DB candidate uses archive_attempt_at (not claimed available_at). No model uses this store.

@@ -16,6 +16,8 @@ import org.json.*;
  * Rolling descriptive evidence, separate from immutable research/model and original OHLCV stores.
  * All values originate in observed public feeds. No synthetic bins, no inferred historical book.
  * First observed record per market/kind/UTC bucket is immutable until explicit rolling retention.
+ * archive_attempt_at is captured before encoding/write; not proof of database availability.
+ * This store is descriptive chart evidence, never a point-in-time model input.
  */
 public final class MarketObservationArchive extends SQLiteOpenHelper {
     public static final String NAME="market-observations.db", MARKET="MARKET_SAMPLE", FOOTPRINT="FOOTPRINT_LOG_BIN";
@@ -23,10 +25,10 @@ public final class MarketObservationArchive extends SQLiteOpenHelper {
     private static final int MAX_ROWS=24000,MAX_COMPRESSED=8192,MAX_JSON=65536,MAX_BATCH=192;
     private static final long MAX_DATABASE=160L*1024*1024;
     private final Context app;
-    public MarketObservationArchive(Context c,String name){super(c,name,null,1);app=c.getApplicationContext();}
+    public MarketObservationArchive(Context c,String name){super(c,name,null,1);app=c;}
     @Override public void onCreate(SQLiteDatabase d){
-        d.execSQL("CREATE TABLE observations(m TEXT NOT NULL,kind TEXT NOT NULL,t INTEGER NOT NULL,observed_at INTEGER NOT NULL,available_at INTEGER NOT NULL,source_sha TEXT NOT NULL,payload BLOB NOT NULL,CHECK(t<=observed_at AND observed_at<=available_at),PRIMARY KEY(m,kind,t)) WITHOUT ROWID");
-        d.execSQL("CREATE INDEX observations_retention ON observations(available_at)");
+        d.execSQL("CREATE TABLE observations(m TEXT NOT NULL,kind TEXT NOT NULL,t INTEGER NOT NULL,observed_at INTEGER NOT NULL,archive_attempt_at INTEGER NOT NULL,source_sha TEXT NOT NULL,payload BLOB NOT NULL,CHECK(t<=observed_at AND observed_at<=archive_attempt_at),PRIMARY KEY(m,kind,t)) WITHOUT ROWID");
+        d.execSQL("CREATE INDEX observations_retention ON observations(archive_attempt_at)");
     }
     @Override public void onUpgrade(SQLiteDatabase d,int old,int next){throw new IllegalStateException("Missing observation migration "+old+"->"+next);}
     @Override public void onOpen(SQLiteDatabase d){super.onOpen(d);if(!d.isReadOnly())d.setMaximumSize(MAX_DATABASE);}
@@ -102,12 +104,12 @@ public final class MarketObservationArchive extends SQLiteOpenHelper {
         return new JSONObject(new String(raw.toByteArray(),StandardCharsets.UTF_8));
     }
     private static final class Row{final String market,kind;final long t,observed;final byte[] payload;Row(Input i,String kind,long t,JSONObject p)throws IOException{market=i.market;this.kind=kind;this.t=t;observed=i.observed;payload=encode(p);}}
-    public synchronized Result append(List<Input> inputs,long available,String source)throws Exception{
-        long started=System.nanoTime();if(inputs.size()>32||available<=0||source==null||!source.matches("(?:[0-9a-f]{40}|UNKNOWN)"))throw new IllegalArgumentException("Observation batch");
+    public synchronized Result append(List<Input> inputs,long attemptAt,String source)throws Exception{
+        long started=System.nanoTime();if(inputs.size()>32||attemptAt<=0||source==null||!source.matches("(?:[0-9a-f]{40}|UNKNOWN)"))throw new IllegalArgumentException("Observation batch");
         if(app.getFilesDir().getUsableSpace()<256L*1024*1024)throw new IOException("Observation storage below 256 MiB");
         List<Row> rows=new ArrayList<>();int dropped=0;
         for(Input i:inputs){
-            if(i.observed>available)throw new IllegalArgumentException("Observation time reversal");
+            if(i.observed>attemptAt)throw new IllegalArgumentException("Observation time reversal");
             try{JSONObject p=market(i);if(p!=null)rows.add(new Row(i,MARKET,i.observed/Market.MIN*Market.MIN,p));}catch(IOException|JSONException e){dropped++;}
             if(!i.blocked)for(OrderFlow.ArchiveMinute f:i.minutes){
                 if(f.candle.t>i.observed-2*Market.MIN||f.candle.t<i.observed-6*Market.MIN){dropped++;continue;}
@@ -118,15 +120,15 @@ public final class MarketObservationArchive extends SQLiteOpenHelper {
         SQLiteDatabase d=getWritableDatabase();int inserted=0,duplicates=0,expired=0;long bytes=0;
         d.beginTransaction();
         try{
-            expired+=d.delete("observations","available_at<?",new String[]{Long.toString(Math.max(0,available-RETAIN_MS))});
+            expired+=d.delete("observations","archive_attempt_at<?",new String[]{Long.toString(Math.max(0,attemptAt-RETAIN_MS))});
             for(Row r:rows){
-                ContentValues v=new ContentValues();v.put("m",r.market);v.put("kind",r.kind);v.put("t",r.t);v.put("observed_at",r.observed);v.put("available_at",available);v.put("source_sha",source);v.put("payload",r.payload);
+                ContentValues v=new ContentValues();v.put("m",r.market);v.put("kind",r.kind);v.put("t",r.t);v.put("observed_at",r.observed);v.put("archive_attempt_at",attemptAt);v.put("source_sha",source);v.put("payload",r.payload);
                 if(d.insertWithOnConflict("observations",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1)duplicates++;else{inserted++;bytes+=r.payload.length;}
             }
             long count=android.database.DatabaseUtils.longForQuery(d,"SELECT count(*) FROM observations",null);
             if(count>MAX_ROWS){
                 List<String[]> keys=new ArrayList<>();
-                try(Cursor c=d.rawQuery("SELECT m,kind,t FROM observations ORDER BY available_at,m,kind,t LIMIT "+(count-MAX_ROWS),null)){
+                try(Cursor c=d.rawQuery("SELECT m,kind,t FROM observations ORDER BY archive_attempt_at,m,kind,t LIMIT "+(count-MAX_ROWS),null)){
                     while(c.moveToNext())keys.add(new String[]{c.getString(0),c.getString(1),Long.toString(c.getLong(2))});
                 }
                 for(String[] key:keys)expired+=d.delete("observations","m=? AND kind=? AND t=?",key);
@@ -135,12 +137,12 @@ public final class MarketObservationArchive extends SQLiteOpenHelper {
         }finally{d.endTransaction();}
         return new Result(inserted,duplicates,dropped,expired,bytes,(System.nanoTime()-started)/1000000);
     }
-    /** Bounded read-only chart evidence; callers must preserve the observation/availability clocks. */
+    /** Bounded read-only chart evidence; preserve the observation and archive-attempt clocks. */
     public synchronized List<JSONObject> load(String market,String kind,long start,long end,int limit)throws IOException,JSONException{
         if(market==null||!market.matches("(spot|linear):[A-Z0-9-]{2,45}")||!(MARKET.equals(kind)||FOOTPRINT.equals(kind))||start<0||end<=start||end-start>RETAIN_MS||limit<1||limit>512)throw new IllegalArgumentException("Observation query");
         List<JSONObject> out=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT t,observed_at,available_at,source_sha,payload FROM observations WHERE m=? AND kind=? AND t>=? AND t<? ORDER BY t LIMIT ?",new String[]{market,kind,Long.toString(start),Long.toString(end),Integer.toString(limit)})){
-            while(c.moveToNext())out.add(new JSONObject().put("market",market).put("kind",kind).put("bucket_ms",c.getLong(0)).put("observed_at_ms",c.getLong(1)).put("available_at_ms",c.getLong(2)).put("source_sha",c.getString(3)).put("payload",decode(c.getBlob(4))));
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT t,observed_at,archive_attempt_at,source_sha,payload FROM observations WHERE m=? AND kind=? AND t>=? AND t<? ORDER BY t LIMIT ?",new String[]{market,kind,Long.toString(start),Long.toString(end),Integer.toString(limit)})){
+            while(c.moveToNext())out.add(new JSONObject().put("market",market).put("kind",kind).put("bucket_ms",c.getLong(0)).put("observed_at_ms",c.getLong(1)).put("archive_attempt_at_ms",c.getLong(2)).put("source_sha",c.getString(3)).put("payload",decode(c.getBlob(4))));
         }
         return Collections.unmodifiableList(out);
     }

@@ -1,0 +1,1520 @@
+{
+  "baseline": "a659d3116f618f27d5e5607a674fa1d3d3898757",
+  "export_source_sha": "691e67b2c42344789c61ffaa38d5f71e4e2c05a6",
+  "tree": "02a1481b080ed4398adfe300457c613838fc60af",
+  "ci": "https://github.com/enaclee/enaverse-pc/actions/runs/47395544427",
+  "files": [
+    {
+      "path": ".github/workflows/android.yml",
+      "sha": "73d40f3c69661e5944065bc5c4fb039f1d850f15",
+      "size": 15268,
+      "mode": "100644"
+    },
+    {
+      "path": "AGENTS.md",
+      "sha": "76d0a9f248c0dbb0971246dd26da4ada4647f9e3",
+      "size": 1652,
+      "mode": "100644"
+    },
+    {
+      "path": "PROJECT_MEMORY.md",
+      "sha": "01a56151e96aade343f32013ecc7b525bd89da72",
+      "size": 2032,
+      "mode": "100644"
+    },
+    {
+      "path": "README.md",
+      "sha": "33d84c180b71c90d628013e8ea207aa54574206e",
+      "size": 1872,
+      "mode": "100644"
+    },
+    {
+      "path": "android/PROJECT_MEMORY.md",
+      "sha": "71f7ab8bc85ffb79ad8368a32c86560795548440",
+      "size": 6923,
+      "mode": "100644"
+    },
+    {
+      "path": "android/README.md",
+      "sha": "dd38f99aa2b3f746029c053b0ff924bf7e10a4fb",
+      "size": 5023,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/build.gradle",
+      "sha": "694db5c966f62547d7cd4ab50c87b822882e5a1b",
+      "size": 1807,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ActualCohortDeviceTest.java",
+      "sha": "480fd2c2368ddd7206755eb8c5580ab3a03fd5a9",
+      "size": 5718,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ArchiveQueryDeviceTest.java",
+      "sha": "f7f372a363229e44684a11f063d26bc5857a355d",
+      "size": 1848,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantRemovalDeviceTest.java",
+      "sha": "e6637bea22cdb97b13817aef27bdd8c00717dcdc",
+      "size": 3287,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/AtomicProvenanceDeviceTest.java",
+      "sha": "b9357da9b3721dd15269e1110d2c66e6ef243acf",
+      "size": 4765,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/BuildIdentityDeviceTest.java",
+      "sha": "93554224af7a5c162d874bee301008de64fa3043",
+      "size": 1181,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/CalibrationDeviceTest.java",
+      "sha": "12b0bdbd4f57337fa17ee662293196107467053f",
+      "size": 3627,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/DatasetDeviceTest.java",
+      "sha": "2226f004b8d9d08f0558bde843eadebb53c8fed6",
+      "size": 2990,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/EventCaptureDeviceTest.java",
+      "sha": "aed01e3c36525c5f9b79de2091be9f2df8021e27",
+      "size": 2344,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/FamilyIntervalAuditDeviceTest.java",
+      "sha": "4ede50732e905c9a81c4fb06f7e44eb55f79e1df",
+      "size": 3155,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/FeatureDeviceTest.java",
+      "sha": "960f70ca71875cad2eb30a6e50f49cee4e816daf",
+      "size": 4015,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/FlowAblationDeviceTest.java",
+      "sha": "b2913aa00d597acd0fd4d5affbc44cb6369a1008",
+      "size": 1841,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/FrozenHoldoutDeviceTest.java",
+      "sha": "2d1e6bc542cbe283a4ee8be66456f727f93afba0",
+      "size": 3783,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/HypothesisEngineDeviceTest.java",
+      "sha": "0f9d2102ad2edfcd3425c1fa7321bd058c8998db",
+      "size": 5173,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/JournalValidationDeviceTest.java",
+      "sha": "87f5d0a8b977eafefe0d77fe306dc1af3eadc320",
+      "size": 2203,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/LifecycleStudyDeviceTest.java",
+      "sha": "0ccc7b5e03325c44fa60b8b64734cf3b75a286d8",
+      "size": 9400,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ModelArtifactScopeDeviceTest.java",
+      "sha": "e5fe0839868b8ba37f585c9795b366e0d6420f31",
+      "size": 1443,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ModelAttemptDeviceTest.java",
+      "sha": "358e293dbcb42dc0d46206005d15cbd6bf879416",
+      "size": 5066,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ModelLibraryDeviceTest.java",
+      "sha": "4de47e6e9581fa4a5e2321df67e72a994fd617cb",
+      "size": 4136,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/MultiMarketDeviceTest.java",
+      "sha": "db7152255558b6dd4b052f59f07c5afffd80a3f0",
+      "size": 1901,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/NativeDeviceTest.java",
+      "sha": "64c3124e832f30549d5934cca583ef94df0d32cc",
+      "size": 681,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/PerformanceFixtureDeviceTest.java",
+      "sha": "8a443901df0534d72b287a54078e91816ca73ee2",
+      "size": 2800,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ProspectiveDeviceTest.java",
+      "sha": "ed5ef34bbc0eae841ad6e2225dfd2cb4a28025bc",
+      "size": 5171,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/RegimeDeviceTest.java",
+      "sha": "7f361b3b91be14b32b82c841f5c3ba3f7c355ca9",
+      "size": 2474,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/RegimeForecastDeviceTest.java",
+      "sha": "7bcc0bb3e18c99e70dfe5db14e0e346ada845b72",
+      "size": 2425,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/RegressionFamilyDeviceTest.java",
+      "sha": "fb1fcecbc45063ce114322f8950151cb0c312ff1",
+      "size": 1399,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ResearchLedgerDeviceTest.java",
+      "sha": "48d3ff158d7f324c5dacc455769082041cd3ec77",
+      "size": 4460,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ResearchRegistryDeviceTest.java",
+      "sha": "3ca68a9c844e8eb1e7df1847d9f74d05021b044f",
+      "size": 2234,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/ScalpV2DeviceTest.java",
+      "sha": "f9b70a50964e84a65f30eacb88c036a632dc0b54",
+      "size": 3152,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/StoreDeviceTest.java",
+      "sha": "f3e1c76d2cbdaea92dceef36e26ca5a123bcba82",
+      "size": 27729,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/TestStrings.java",
+      "sha": "265e5bd1cc1ead6f35d33dc5065f079d82ad0759",
+      "size": 436,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/VolatilityRangeDeviceTest.java",
+      "sha": "646a2e11c644decb8091b5858f497c08920b3d9f",
+      "size": 1325,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/WalkForwardDeviceTest.java",
+      "sha": "7e4f2e592da8fcab715f45b39da179b31756c8d9",
+      "size": 1959,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/core/WorkspaceDeviceTest.java",
+      "sha": "a0c8429cde9f817acfbda368e057a6d214977516",
+      "size": 13723,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/data/HypothesisJournalDeviceTest.java",
+      "sha": "ca6891d03938b59bdb1f80290161f8f709a431bc",
+      "size": 2558,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/data/ModelLifecycleDeviceTest.java",
+      "sha": "837ff2c8a70cf0285c064d604d8cf9e0540354fd",
+      "size": 6774,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/androidTest/java/com/enaclee/enaverse/data/ResearchZipDeviceTest.java",
+      "sha": "b1737800a5aa49e5dbf2ad64095c1ae301ef15bf",
+      "size": 3482,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/AndroidManifest.xml",
+      "sha": "8fdca1e3b155d1ec891829724543de11b10bfe98",
+      "size": 1408,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/cpp/CMakeLists.txt",
+      "sha": "c282ea3762674782736b23b9b3a4703d3e3e198c",
+      "size": 292,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/cpp/native_knn.cpp",
+      "sha": "84dfbc832da20e852c7af95a1700d0f6be9b3582",
+      "size": 1931,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/AnalysisService.java",
+      "sha": "a666c4aab6d84efe280b6e13c2d18d1b8044fbc6",
+      "size": 6854,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/MainActivity.java",
+      "sha": "03e5d7857bbec74d42075c7ce150036de779c424",
+      "size": 132377,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ActualCohortPlan.java",
+      "sha": "822abfc33c4f8fe1c4f5b3aeeb9bf6cbe8139394",
+      "size": 1556,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/AgentCoordinator.java",
+      "sha": "33d774b422514daa42b981ea98038a35922fdaeb",
+      "size": 3637,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Book.java",
+      "sha": "33d0f58c110ed05d8b6e2788b80120ab55ae4371",
+      "size": 5165,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/BuildIdentity.java",
+      "sha": "ba5e70049267b3b6649a273b0faa204d9612d655",
+      "size": 858,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/CalibrationStudy.java",
+      "sha": "20f0f332dd20bb54de93a1cdd5a870757959272c",
+      "size": 17596,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/CandidateGenerator.java",
+      "sha": "ebe07543517580cd4a3d3d1fac4266b3509ce066",
+      "size": 3662,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ChampionChallenger.java",
+      "sha": "027ad3504ff584f7ec076b405e388a1da7e7a163",
+      "size": 2006,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ChartSeries.java",
+      "sha": "794ec779b5f7245046c69f0441a650bfdd9fa4c2",
+      "size": 3771,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/CrossFeatures.java",
+      "sha": "56815ad06deec3d532e41cf482b2253722191b92",
+      "size": 11776,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/CrossMarket.java",
+      "sha": "27d762fd22cbcb27d649b9b0658184ef0fbfba30",
+      "size": 3209,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/DataQuality.java",
+      "sha": "d7999716b18fbfec8a883c6dcf61c956428006e4",
+      "size": 2159,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/DerivativeState.java",
+      "sha": "b8d23ba4a520b0e8224b52f0bc8361e49f71d443",
+      "size": 4792,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/DeviceBudget.java",
+      "sha": "9e1dd4490de5dd256ef886e9e05ae27224c195ef",
+      "size": 3112,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/DriftMonitor.java",
+      "sha": "701b3cb454a27095cbbfce943fd2a73a14771668",
+      "size": 7646,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Engine.java",
+      "sha": "b2da6f340b606353b6faf6212089b2c1b5e34ea3",
+      "size": 54289,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FamilyIntervalAudit.java",
+      "sha": "e178b125c72bfb1b2a7a9b6da0641aad6f7b1e70",
+      "size": 12747,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FeatureCache.java",
+      "sha": "b798f840e8f264e9846f3dccf5c8b9bcbf060e91",
+      "size": 4102,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FeatureFrame.java",
+      "sha": "de5dab2832bb4f346f06a72850ab937d1cdb61b5",
+      "size": 7702,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FeatureStore.java",
+      "sha": "dce016461346b79b08130c51b3f654d7a96d15dc",
+      "size": 10026,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FeedRepairPolicy.java",
+      "sha": "2f3b2dc2c995455572d5f95164bc7c3ce27d17e9",
+      "size": 1349,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FeedTelemetry.java",
+      "sha": "157f64643b4737143b4909d325aa7576c1e060c7",
+      "size": 6011,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FlowAblationStudy.java",
+      "sha": "ee2326a11b0c5ff3a8a6a3671dbe964390af4a0f",
+      "size": 14551,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FlowResearch.java",
+      "sha": "0cd73fb14b6e381457995f4f053e8747247c4a4f",
+      "size": 3024,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Forecast.java",
+      "sha": "ec0e82b6e04161c95ed2cf8125ab6654ee62e57c",
+      "size": 7615,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ForecastDecisionGate.java",
+      "sha": "04a98cead9363bdd688d3992c4c9c79b1e9ccc55",
+      "size": 5874,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/FrozenHoldout.java",
+      "sha": "e2584544658447dd0dcbbaec28438e93cbf1d472",
+      "size": 13903,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/HistoricalSampleGate.java",
+      "sha": "cea32c6cf965ecced9657ca8cd2ce82451bbc5bf",
+      "size": 3208,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/HistoryPlan.java",
+      "sha": "5bef45c2fd36355624c51926d6a795c45fd85e2f",
+      "size": 1672,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/HypothesisEngine.java",
+      "sha": "fba2fde01c3330cc15f524855f09d935e8422326",
+      "size": 26564,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/HypothesisScheduler.java",
+      "sha": "7d0d77422a5aca8d988ac2d005bd98088d93f040",
+      "size": 2333,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/IndependentValidation.java",
+      "sha": "e9557b9b5f86cf08d099c1e2dd19b2a5195aca4c",
+      "size": 9216,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/IngressQueue.java",
+      "sha": "507850c79a678b6aea7aecbb06e7bddfaadbd488",
+      "size": 4068,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/InstrumentRegistry.java",
+      "sha": "48bd2a46c4c3948ca1e312a44a531137050e7c06",
+      "size": 6433,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/IntervalCalibration.java",
+      "sha": "2cf4320949ca65eac837cc5121bb3dfe9c1ecca7",
+      "size": 3180,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/JournalValidation.java",
+      "sha": "e9503b328662e2a8857ddefbe557c7adf1168240",
+      "size": 7948,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/LatencyWindow.java",
+      "sha": "19dcd272e472cf4817776c8faa950462c1146455",
+      "size": 1321,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/LeadLagStudy.java",
+      "sha": "cabec18922d0858e797703502005dd49e6999fd7",
+      "size": 3537,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/LevelStudy.java",
+      "sha": "d1cc7748632a17a91e75c28ee4e106d168c5b043",
+      "size": 2129,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/LifecycleQualification.java",
+      "sha": "32fd7570fa0e8225e37ca242a484c46972e6b212",
+      "size": 9307,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/LifecycleStudy.java",
+      "sha": "54018fae7ae46bd29c75299d22acc9683c1527e2",
+      "size": 10623,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Liquidations.java",
+      "sha": "588f1e98011053430f458e0fc6f383dd43719099",
+      "size": 1898,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Market.java",
+      "sha": "2efc29788fbe3e464d89b4ea6a8e176dda866908",
+      "size": 5285,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/MarketContext.java",
+      "sha": "e1a15229fb1db56d7d02a8aabca76124ef8d64e3",
+      "size": 4286,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/MicroFeatures.java",
+      "sha": "46b5b500b2ecdddb12e004d86b888c5e6c0e6ac4",
+      "size": 9675,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ModelAdapter.java",
+      "sha": "0b2c556b0f86cb6db2999f3ada18c4b916502f18",
+      "size": 6072,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ModelArtifactCodec.java",
+      "sha": "1a74652692fcec9f88deaf0dbb48bc8077426244",
+      "size": 2790,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ModelInputIdentity.java",
+      "sha": "cc99d8b5e272e454ab44c9c6eccd0a2091a28da7",
+      "size": 3684,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ModelLibraryStudy.java",
+      "sha": "45e9b7c916a7820b8dd7340f8374561bd2d8a679",
+      "size": 12833,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/MultiMarketStudy.java",
+      "sha": "f810b56774764355eed66753c452382b5e85ddd5",
+      "size": 14409,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/NativeKnn.java",
+      "sha": "1fbd0254dd79bbbf88169a8dee83a46c02db17ce",
+      "size": 3903,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/OrderFlow.java",
+      "sha": "e88037c7d601b6bf1e8f61c503cd27831e4f68d4",
+      "size": 7808,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/PredictionGate.java",
+      "sha": "0678bcaf68d3f0b0c7848aa823234b97319f0365",
+      "size": 825,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/PriceActivity.java",
+      "sha": "b0e55fc7255153868a530e06d4ec7a13d813621d",
+      "size": 1559,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ProbabilityCalibration.java",
+      "sha": "0b195a259f3f4f567058765ff77b98937be463d3",
+      "size": 4296,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ProspectiveEvaluation.java",
+      "sha": "d110bfe7fb1636ee2338ed3238a8edbd413028b9",
+      "size": 8998,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ProspectivePlan.java",
+      "sha": "cf79f865e306d8f48f6161eae2ea65d17483d14e",
+      "size": 1924,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/RegimeCandidates.java",
+      "sha": "fe1fede12154c505c123e39d44d03703d872b868",
+      "size": 2809,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/RegimeDetector.java",
+      "sha": "8da245b8bd1cf16cf3e555c0b47f5497903255f4",
+      "size": 16932,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/RegimeForecastStudy.java",
+      "sha": "0422260e71c4fa21ac2d1b4c0bdc353692426414",
+      "size": 16811,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/RegimeStudy.java",
+      "sha": "3f99334caf4bbb9e15277ec95e26ad58b309fae9",
+      "size": 4198,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/RegressionFamilyStudy.java",
+      "sha": "5a3c4a8e0a49b6a3babd53213555cd221da78c5c",
+      "size": 20280,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ReplayWindow.java",
+      "sha": "a5c85621957c40b9f1d15aa513dd1e201b91e029",
+      "size": 6985,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ResearchDataset.java",
+      "sha": "610a9c06ae65c1ca8ad7f64548a771fed678b7a4",
+      "size": 10979,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ResearchEvidence.java",
+      "sha": "838e87452e25bed6a2ddbbb4a1a7b516e28fe35e",
+      "size": 1334,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ResearchExperience.java",
+      "sha": "024003448abea75579b6662ee32eef3ec10711fa",
+      "size": 5086,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ResearchGraph.java",
+      "sha": "e9a59a53118dc2d0e7f5296ea28e105474f1217f",
+      "size": 6302,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ResearchStudyRegistry.java",
+      "sha": "bd42cd4e4647d78155d0f867819d5b6fbb45a99e",
+      "size": 7027,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ResearchTaskGraph.java",
+      "sha": "539a87302b9399fd08fe6055c21514061a4bcdfb",
+      "size": 3977,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/RidgeReturnModel.java",
+      "sha": "477d959aa02bad5c8bc81d951e327ee3bfd8365f",
+      "size": 10582,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ScalpStructure.java",
+      "sha": "01898808d54f40441784d83ba3b56a7aea58dcc2",
+      "size": 3549,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ScalpStudy.java",
+      "sha": "d96ab0439d03240c961fceea5b477512f7aa22a6",
+      "size": 8377,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ScalpV2Study.java",
+      "sha": "c221beafd0ec3e823af3966eb0a40b3cc01b0a1d",
+      "size": 22840,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ScenarioGuard.java",
+      "sha": "2890f70545f1a694a40d6d703b1a5f31e74c79c0",
+      "size": 1371,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/StageMonitor.java",
+      "sha": "e1b938590b33fdd18acdde49b1d18447d4939274",
+      "size": 4916,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/Structure.java",
+      "sha": "64d0c3ce045002b02a4e39e262fdc86834d03539",
+      "size": 2565,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/SubscriptionTracker.java",
+      "sha": "af6d9470fd0a5e3df329865d471e954ff4cd4d5c",
+      "size": 2174,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/TopBook.java",
+      "sha": "22e534ba755665ff641560b2f9b968842209477f",
+      "size": 1612,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/TrainingMembership.java",
+      "sha": "f7dc4e11d2224360248197f795c7f5c61f3c4410",
+      "size": 3853,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/ValidationStatistics.java",
+      "sha": "4501d76fd619ab169c2878b1f782276a65e72472",
+      "size": 5379,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/VolatilityRangeStudy.java",
+      "sha": "a28af281a209d7bb1bcdb152df1cb7e66f14a334",
+      "size": 13574,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/VolumeProfile.java",
+      "sha": "024bdb7d12c155e1f6669eaccf82082cb7c11b52",
+      "size": 2883,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/core/WalkForward.java",
+      "sha": "18628503084a65838575c326326d4d55583c0c92",
+      "size": 15801,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ActualModelCohort.java",
+      "sha": "41bb4c843282b7d18de4991e89624020b6845e44",
+      "size": 20174,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/AppUpdater.java",
+      "sha": "3f33d9d2c4891ca0232b869a04534931be392cdb",
+      "size": 8918,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/BybitFeed.java",
+      "sha": "620f2740955fa1942d74ccf56da58dfef57ec2b0",
+      "size": 29433,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/DatasetArchive.java",
+      "sha": "5eeac95a41a57cc4048cd0df4b524bc0b43c0c1b",
+      "size": 7688,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/EventCaptureReader.java",
+      "sha": "021fbd249c1ec72781045df2b8ed93dbd2d2303c",
+      "size": 10521,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/EventRecorder.java",
+      "sha": "b2c8d5004fb929677e697c0367718ade7a8bc202",
+      "size": 7180,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/EventReplay.java",
+      "sha": "84cb93e2dc98866c602003403ca2c6b6466e6c03",
+      "size": 20612,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/EvidenceBackup.java",
+      "sha": "7da60e9769a33ab1b9a9160e2c7d58a74a15b72b",
+      "size": 6785,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/HistoryPage.java",
+      "sha": "a5f945cc68666ac2d85ffd9a966c0468dc4f5fa3",
+      "size": 1961,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/HoldoutRegistry.java",
+      "sha": "d93cb7849500e3c0547f132fb526e9acede45a44",
+      "size": 12034,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/HypothesisJournal.java",
+      "sha": "6e25cd522d5844b4e66ce9ff56644e548f790d36",
+      "size": 18171,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/HypothesisWorker.java",
+      "sha": "15a6e21f9d7a6805c7d2592a9c966c90780b5855",
+      "size": 2400,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ModelAttemptJournal.java",
+      "sha": "19043731285dd1253179630b07cbf70a838fe9f5",
+      "size": 11493,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ModelLifecycle.java",
+      "sha": "5ad58982529b285f3936ff4cf79ebdb11fb024d4",
+      "size": 52682,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/MultiMarketArchive.java",
+      "sha": "6ff3f8a93b17a4604206c6dc64169bf94020bda0",
+      "size": 7351,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ObservationNotes.java",
+      "sha": "1b19a55b65eec926f6e3c29dc3c1a20cecfb33bf",
+      "size": 1986,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/PredictionProvenance.java",
+      "sha": "d0ef9888b8d74c336600b9d72eb0662c2f3e47ca",
+      "size": 6657,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ProspectiveJournal.java",
+      "sha": "ec609f7ab8b771584ad436480bfbde0c2da68b9e",
+      "size": 9793,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/RegimeJournal.java",
+      "sha": "5d6b1c6c242cf1c6285a7fc362b979efc8090719",
+      "size": 4693,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ResearchBackup.java",
+      "sha": "09a7d8efe58028b53e7d85a5bdc701b14302dbdc",
+      "size": 18956,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ResearchExperimentArchive.java",
+      "sha": "e25693bf99c277ec32f43fc67061b1731892bbc7",
+      "size": 6592,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ResearchLedger.java",
+      "sha": "3478e332b449201bb3e4ef6fd3da876187b60943",
+      "size": 2772,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ResearchMemoryAgent.java",
+      "sha": "fd401907c3a7ce173ce3f29cda38a24ecffa4ff4",
+      "size": 1132,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/ResearchZip.java",
+      "sha": "d2a147f099462c4c522e486e367b7d7de5409065",
+      "size": 7992,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/Store.java",
+      "sha": "668816587056f87032f20432a882edc58a1a1f30",
+      "size": 53524,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/data/WalkForwardArchive.java",
+      "sha": "1e7994e3669494e98ec0f79c8d797c8f2dcb116d",
+      "size": 2327,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/ui/MarketChart.java",
+      "sha": "54516c46cd483bd8a38d211907a7aee07701764b",
+      "size": 20638,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/ui/MarketPresentation.java",
+      "sha": "ee87908cbcd4a091c76023475d46ec5f31e0c08d",
+      "size": 6458,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/ui/MarketPulse.java",
+      "sha": "792153b6c73f4305cf172fdf8bcbb788d5cb0a0e",
+      "size": 2084,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/java/com/enaclee/enaverse/ui/Workspace.java",
+      "sha": "bea5fd51752085c2477457142f1a1ee054f45cd8",
+      "size": 594,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/main/res/xml/update_paths.xml",
+      "sha": "06c0cab285ebc915f8d6d97098469bf33006473d",
+      "size": 119,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ActualCohortPlanTest.java",
+      "sha": "fdb5860234d29b53f3facee9abb9aa5c3e3372db",
+      "size": 975,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/AgentHealthTest.java",
+      "sha": "87fccdcd32294d6430390522e3d6e04464d5d6f8",
+      "size": 2420,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ChampionChallengerTest.java",
+      "sha": "536ce5fd3cfb9bf00a6af7f527771c04c19f273e",
+      "size": 415,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/CoreTest.java",
+      "sha": "2602e0725e5955e77f018af0d50a16e14e8a4042",
+      "size": 10688,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/CrossCacheTest.java",
+      "sha": "99893136e488395bd47b7fecf2efd198721c0c6f",
+      "size": 1901,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/CrossFeaturesTest.java",
+      "sha": "c47b978009fd1048c6b7ccf6535b11ba9e70e3d2",
+      "size": 4152,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/DerivativeStateTest.java",
+      "sha": "cbd474a63e70d6541f1d719ce0be6821f8610734",
+      "size": 2592,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/DeviceBudgetTest.java",
+      "sha": "964cbd4e153540fc1984746b275f6cf3d3b7a080",
+      "size": 609,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ExperienceTest.java",
+      "sha": "83de6c21fb19ae5834446eaf99f925e588e0c822",
+      "size": 2278,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/FeatureStoreTest.java",
+      "sha": "97c6390b6329abdb78db2ce2be9e2ab6ad604fca",
+      "size": 3708,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/FeedRepairPolicyTest.java",
+      "sha": "61777cc642d05f4f2a10d30b3e773f204c3373f4",
+      "size": 1374,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/FeedTelemetryTest.java",
+      "sha": "7e6eceaae82e642252bd5bb1270fac0c1fe0f7f1",
+      "size": 3645,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ForecastDecisionGateTest.java",
+      "sha": "dcf66c073078be09a6690efe02841f0a4d749258",
+      "size": 3230,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/HistoricalSampleGateTest.java",
+      "sha": "b81a04af10e8fca1a227440c6ecad7cd1fb05c85",
+      "size": 1778,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/HistoryPlanTest.java",
+      "sha": "b79444c638143660631bb3aa02056f359c31f43a",
+      "size": 995,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/HypothesisSchedulerTest.java",
+      "sha": "e1f60839b30575c71a7e7874165e9743975f0a82",
+      "size": 586,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/HypothesisTest.java",
+      "sha": "07991c679cc957ec147fd68a9e85ef4e7816fcbe",
+      "size": 1583,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/IndependentValidationTest.java",
+      "sha": "d3482dbd0c47cf02a4ee69884056244a23c45f74",
+      "size": 3213,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/IngressQueueTest.java",
+      "sha": "2f7df02748508fcf00ad145a2a1402643558e20b",
+      "size": 1514,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/InstrumentRegistryTest.java",
+      "sha": "b0ca6ff84a865eae0d1a0c30a0c82157493f7a4d",
+      "size": 3494,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/JournalValidationTest.java",
+      "sha": "fe9b30527b98cfee87b4bca4003cff8555b76897",
+      "size": 2132,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/MicroFeaturesTest.java",
+      "sha": "16d042282133af4260f33ee51017ef8f72f5a668",
+      "size": 1988,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ModelInputIdentityTest.java",
+      "sha": "5f136db4b397b3cebcb8366ebb89ec68839a0b9e",
+      "size": 1476,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/NativeAgentsTest.java",
+      "sha": "ca48311cb01bfd3f497cbd6b3bb2110269a578b3",
+      "size": 1141,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/PredictionGateTest.java",
+      "sha": "383abb60c7c59f890aa6fe3b22d5b78b096f8077",
+      "size": 1967,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ProspectivePlanTest.java",
+      "sha": "3719cf5a5e0a262b1c0288687e8c7b4170c1c644",
+      "size": 1290,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/QuoteClockTest.java",
+      "sha": "da4184b48af727b0c95b0e33bccc267c32e595ea",
+      "size": 3281,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/RegimeDetectorTest.java",
+      "sha": "f7abc3831fea9ab0f9a18da2415f9e96c7afb46f",
+      "size": 5395,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/RegressionMathTest.java",
+      "sha": "f5ab335d5f5d27b6ed434c53c28bb9d15bae191a",
+      "size": 678,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ReplayWindowTest.java",
+      "sha": "710075123034ca7646bcbbc9cf901a3a63e52168",
+      "size": 2016,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ResearchTaskGraphTest.java",
+      "sha": "9f4eb621f5c5a902f3b5c5bbce39ed1702fff704",
+      "size": 3667,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ScalpTest.java",
+      "sha": "c7c25ee4ccd5b87daf4b54a4bd12662299ba5879",
+      "size": 2832,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ScenarioGuardTest.java",
+      "sha": "a6c5e31044459429c5bf626c4140f92bec31c14f",
+      "size": 2817,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/TrainingMembershipTest.java",
+      "sha": "f409bd3189c58770e04cd8afeafa94d45fba110b",
+      "size": 1019,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/UpdateSelectionTest.java",
+      "sha": "d2f77e6dd581aaf170beea703c855af4e75aee03",
+      "size": 1560,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/core/ValidationStatisticsTest.java",
+      "sha": "c93d01b72a7ed951148c3c254776957f3d7a4381",
+      "size": 1101,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/data/AppUpdaterTest.java",
+      "sha": "bf4a6a06ee463af0c04950b777e3898e630f7329",
+      "size": 1775,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/data/DatasetArchiveTest.java",
+      "sha": "4ea8570e48dc014bb500d7c6b67e0151215868d5",
+      "size": 6148,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/data/EventCaptureReaderTest.java",
+      "sha": "35d93ece833a4b88716159f5c9a234830aaec654",
+      "size": 2712,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/data/EventRecorderTest.java",
+      "sha": "e4969d602b7e6c003c10ba96be3014f8685dafa7",
+      "size": 4183,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/data/EventReplayTest.java",
+      "sha": "cdd7dff637948a653ea24676c61ab61ce37d6c8c",
+      "size": 8604,
+      "mode": "100644"
+    },
+    {
+      "path": "android/app/src/test/java/com/enaclee/enaverse/data/HistoryPageTest.java",
+      "sha": "455167196611f6b7fe5db13b3ad1ccefcbc8356c",
+      "size": 2165,
+      "mode": "100644"
+    },
+    {
+      "path": "android/build.gradle",
+      "sha": "e5ce0d95c7f5f20385cd3f1bbfe77db777662d94",
+      "size": 69,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ADR/0001-audited-baseline.md",
+      "sha": "a0363670ae391bf5b7da1939a5288b5a7b9ebc66",
+      "size": 713,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ADR/0002-ticker-field-freshness.md",
+      "sha": "edbc50e616f0f3dafed8297cf879fb82cf52d1b1",
+      "size": 633,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ADR/0003-orderbook-clocks.md",
+      "sha": "3435f24f65da1a0ffcb6fce3c1073896dacd2213",
+      "size": 720,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ADR/006-training-membership.md",
+      "sha": "895aae46948ff6b855850876012cf15a3f4bcdb8",
+      "size": 589,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ADR/007-atomic-prediction-provenance.md",
+      "sha": "030683a89476bfbc6ddbf2d3c092c9f0ccef05cc",
+      "size": 513,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ADR/008-walk-forward-development.md",
+      "sha": "45c504baf8f8d63bf6269dee864a676604d05206",
+      "size": 606,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ADR/009-actual-model-cohort.md",
+      "sha": "8ea78117dc0503c9487b863fe9acdc9c7d0db8b7",
+      "size": 652,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ADR/010-multi-market-development.md",
+      "sha": "abea581221dc1b547d61057ac8d30179028b55e7",
+      "size": 553,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ARCHITECTURE.md",
+      "sha": "42fec09571d49a8b6baa82cdf1b1d7ed62eac244",
+      "size": 6140,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/AUDIT.md",
+      "sha": "89c6642f6a88c786e5601432408661e915e6b841",
+      "size": 11077,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/AUDIT_FINDINGS.md",
+      "sha": "f1f46653df0be4cd9f39c271735ba4711751b2df",
+      "size": 5704,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/CONTINUATION_MAP.md",
+      "sha": "f1d78059be5e838cb00dc980a7a502714c3d67ef",
+      "size": 10655,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/DATA_CONTRACT.md",
+      "sha": "ed4b34a49c33afff24693dbf6d4adecde9cabbef",
+      "size": 21409,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L03_ACCEPTANCE.md",
+      "sha": "64c240a675a15d2460ef6db9a7d7f216bdf843f6",
+      "size": 3683,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L04_ACCEPTANCE.md",
+      "sha": "ec5ea98e5e8054c9ea43d9a97805d5c8eadbcb2a",
+      "size": 3696,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L05_ACCEPTANCE.md",
+      "sha": "41bc8393609747eb0ce7199f4340605d67143dda",
+      "size": 2454,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L06_ACCEPTANCE.md",
+      "sha": "5b9f63536bf03fe03df4e64381f5c7e9d2506d4f",
+      "size": 7465,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L06_HANDOFF.md",
+      "sha": "3a99bb4543ce348f0f22a0b53685830b06b7b65d",
+      "size": 1976,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L06_REAL_DATA.md",
+      "sha": "095a7e0ea67173693cdeff434ff83ea8260a69ba",
+      "size": 1262,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L07_ACCEPTANCE.md",
+      "sha": "4b6c3a3e51743578264e0270f120b93b0be692d2",
+      "size": 4559,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L07_HANDOFF.md",
+      "sha": "abf183b19876946184c0d046e97e5941e8f468d1",
+      "size": 2977,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L08_ACCEPTANCE.md",
+      "sha": "9c6b823bccccc04cd2d9ca3530bcd95bf5933280",
+      "size": 4861,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L09_ACCEPTANCE.md",
+      "sha": "b2c3dbd06ad531a9d653fd29b27a70bd9277964b",
+      "size": 3377,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L10_ACCEPTANCE.md",
+      "sha": "b003ee6e138e96bc5f2ca143877ef7aa20560246",
+      "size": 5617,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L11_ACCEPTANCE.md",
+      "sha": "b7eb404fae915b410bb6644aeb18567dbba77950",
+      "size": 4002,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L12_ACCEPTANCE.md",
+      "sha": "4eb929b1e8e642fc5fbd7146038c02794eb2db26",
+      "size": 5517,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L14_ACCEPTANCE.md",
+      "sha": "0ba76c063b57b9ffbff4b08c2281d619b1a7321e",
+      "size": 2632,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L14_SOURCE_REVIEW.md",
+      "sha": "c27a2e41ce2ba3ef58b1ed63ed4a2f00460b01be",
+      "size": 3761,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/L15_ACCEPTANCE.md",
+      "sha": "8ce4f9c671af90ce2cb9bcde29e7bdff600cd0a8",
+      "size": 4034,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/MASTER_PLAN.md",
+      "sha": "981219e3398718580084334394a9f8defe2af45a",
+      "size": 83541,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/MODEL_REGISTRY.md",
+      "sha": "5e427e6c4daee5ec354b1dc4c8e60c11857ad8aa",
+      "size": 4900,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/NATIVE_AGENTS.md",
+      "sha": "48022f985b24db9c53a85e02d6298c24bd0e6571",
+      "size": 4942,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/PROJECT_STATE.md",
+      "sha": "22ad6cf3ebbce0b748fdc5df8668c645cfbc131b",
+      "size": 72829,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/RESEARCH_ALPHA06.md",
+      "sha": "719d7a6258bd2c42bb86542a750b8c454c1ee490",
+      "size": 3596,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/ROADMAP.md",
+      "sha": "c236a50011ab9c216102a0619b87d946515f0d3f",
+      "size": 2360,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/SIGNING.md",
+      "sha": "81a12fc1a39727f62cd0b0a739339756ef7ae7b2",
+      "size": 2130,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/TEST_MATRIX.md",
+      "sha": "b7ef97b881646cf95cc71c10dbdc4194f732ce9b",
+      "size": 29449,
+      "mode": "100644"
+    },
+    {
+      "path": "android/docs/baseline-inventory.json",
+      "sha": "86fd92933caf596bd5720885e91e057977384324",
+      "size": 18315,
+      "mode": "100644"
+    },
+    {
+      "path": "android/gradle.properties",
+      "sha": "3c5e11311bd5f328c2ef0eef1cf06eda2eaf7eae",
+      "size": 76,
+      "mode": "100644"
+    },
+    {
+      "path": "android/settings.gradle",
+      "sha": "099b7e8847f0bf42fbdc49afb17b3a83af09f8e7",
+      "size": 825,
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/audit.py",
+      "sha": "3fe61abc75d2bb6b17512239cc2366694ee01421",
+      "size": 5889,
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/check_baseline.py",
+      "sha": "30565f699e9822f5f07b7d1efda4d4800c0ad042",
+      "size": 5105,
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/check_instrumentation.py",
+      "sha": "705d5930e645ef6de5ab8e6edb1471f96039073b",
+      "size": 9337,
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/check_native_apk.py",
+      "sha": "be69be78035c6f9c5d216d1d9710a37a181c0c46",
+      "size": 1086,
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/configure-signing.sh",
+      "sha": "91dd784c4c5abfd69ee4231141dfc009f84bad3c",
+      "size": 1274,
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/gradle_ci.sh",
+      "sha": "34bd7073765c840825f3094548159a9c2d655bc0",
+      "size": 839,
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/release_manifest.py",
+      "sha": "397005e4e034291b04dc4ad593092106b7b414e9",
+      "size": 1888,
+      "mode": "100644"
+    },
+    {
+      "path": "android/tools/run_device_tests.sh",
+      "sha": "fb41ddafe61e7e2a4bf15a741350a6b71670a905",
+      "size": 1662,
+      "mode": "100644"
+    }
+  ]
+}

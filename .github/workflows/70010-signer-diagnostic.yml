@@ -1,0 +1,42 @@
+name: ENAVERSE original 70010 certificate diagnostic
+on:
+  push:
+    branches: [android-field-audit-r07-pro-charts]
+    paths: ['.github/workflows/70010-signer-diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare-original-certificate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Restore exact original branch test cache without saving or creating keys
+        id: key
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ~/.android/debug.keystore
+          key: enaverse-android-v7-debug-key-v1
+      - name: Download original accepted APK
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ENAVERSE-70010-FRESH-INSTALL-TEST
+          run-id: 47541386905
+          github-token: ${{ github.token }}
+          path: original
+      - name: Compare public certificate fingerprints only
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=f7977eb40273812c82d0a8ed65296d80448da53b850b8c54a74b6bcbc1fcd3ca
+          echo "82be84f55e4733ed8261e6dfb6fca6ea5605eab411367c563eaf9b3f3d9d7779  original/ENAVERSE-70010-TEST.apk" | sha256sum -c -
+          TOOL="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          actual="$("$TOOL" verify --print-certs original/ENAVERSE-70010-TEST.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          echo "Original APK certificate: $actual"
+          [[ "$actual" == "$expected" ]]
+          [[ "${{ steps.key.outputs.cache-hit }}" == true ]] || { echo "::error::Original cache missing"; exit 1; }
+          test -s "$HOME/.android/debug.keystore"
+          cached="$(keytool -exportcert -alias androiddebugkey -keystore "$HOME/.android/debug.keystore" -storepass android | sha256sum | cut -d' ' -f1)"
+          echo "Restored keystore public certificate: $cached"
+          [[ "$actual" == "$cached" ]] || { echo "::error::Cache contains a different signing certificate. No compatible update can be built from it."; exit 1; }
+          echo "Original signer recovered; a separate in-place upgrade build is required."

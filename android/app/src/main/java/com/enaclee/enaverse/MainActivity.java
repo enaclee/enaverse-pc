@@ -198,7 +198,7 @@ public final class MainActivity extends Activity {
         chart=new MarketChart(this);chart.setTag("market-chart");chart.setContentDescription("График рынка; масштаб двумя пальцами; двойное касание — к текущей цене");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);root.addView(chart,new LinearLayout.LayoutParams(-1,dp(390)));
         root.addView(text("Два пальца — масштаб. Двойное касание — к текущей цене. CScalp автоматически работает на 1м.",12,true));
         scalpInfo=text("Ожидание свежих данных",15,false);root.addView(scalpInfo);
-        pulse=new com.enaclee.enaverse.ui.MarketPulse(this);root.addView(pulse,new LinearLayout.LayoutParams(-1,dp(118)));
+        pulse=new com.enaclee.enaverse.ui.MarketPulse(this);pulse.setTag("market-flow-panel");chart.onPanelFrame(pulse::update);root.addView(pulse,new LinearLayout.LayoutParams(-1,dp(118)));
         pulseSummary=text("Нет наблюдавшихся сделок.",13,true);root.addView(pulseSummary);
         footprint=text("",12,true);root.addView(footprint);
         Button exportHere=btn("Экспорт данных");exportHere.setOnClickListener(v->selectWorkspace(Workspace.EXPORT));root.addView(exportHere);
@@ -916,7 +916,7 @@ public final class MainActivity extends Activity {
         if(archiveStatus!=null&&service!=null)set(archiveStatus,service.archiveReport());
         Engine e=engine();if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
         if(!full){String label=service!=null&&service.active()?"Остановить анализ":"Запустить анализ";set(run,label);run.setEnabled(service!=null&&!AnalysisService.maintenance());}
-        if(e==null){if(pulse!=null)pulse.update(null,dark);set(pulseSummary,"Нет активных данных");lastView=null;set(status,service==null?"Подключение к ядру…":service.status());set(price,"—");set(quoteNote,"Анализ остановлен");set(marketFacts,"Нет активных данных");set(marketUnknown,"Запусти анализ, чтобы получить свежие наблюдения.");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}
+        if(e==null){if(pulse!=null)pulse.update(null);set(pulseSummary,"Нет активных данных");lastView=null;set(status,service==null?"Подключение к ядру…":service.status());set(price,"—");set(quoteNote,"Анализ остановлен");set(marketFacts,"Нет активных данных");set(marketUnknown,"Запусти анализ, чтобы получить свежие наблюдения.");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}
         if(!visible||isDestroyed()||chart.interacting()||!snapshotBusy.compareAndSet(false,true))return;
         final String wanted=selected;final long layout=layoutRevision;final int tf=interval;final boolean mode=scalpMode,details=showDiag&&!full&&workspace==Workspace.SETTINGS;
         snapshots.execute(()->{
@@ -953,7 +953,7 @@ public final class MainActivity extends Activity {
             set(status,overview.split("\n",2)[0]);set(price,q);set(quoteNote,name+" · "+MarketPresentation.marketQuality(v,now,android.os.SystemClock.elapsedRealtime()));
             set(marketFacts,MarketPresentation.movement(v,now));set(marketUnknown,"");
             populateSources(markets,selected);set(scalpInfo,summary);
-            if(pulse!=null)pulse.update(v,dark);set(pulseSummary,MarketPresentation.flowSummary(v,now));
+            set(pulseSummary,MarketPresentation.flowSummary(v,now));
             set(footprint,chart.selectedMinute()<0?"":candleDetail(v,true));
             lastMarketSnapshot=v.market.id+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+summary+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
             if(showDiag)set(diag,diagnostics+"\n"+chart.renderReport());

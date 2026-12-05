@@ -3,22 +3,46 @@ import android.content.Context;
 import android.graphics.*;
 import android.view.View;
 import com.enaclee.enaverse.core.*;
-/** Actual executed notional; gaps are blank, partial observations translucent. */
+/** Actual observed regular trade price*size. Shared UTC viewport with main price chart.
+ * Unobserved minute gaps remain blank; partial totals translucent. No extrapolation. */
 public final class MarketPulse extends View{
-    private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);private Engine.View data;private boolean dark;
-    public MarketPulse(Context c){super(c);setContentDescription("Поток исполнений за последние 12 минут");}
-    public void update(Engine.View d,boolean dark){this.data=d;this.dark=dark;invalidate();}
+    private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private MarketChart.PanelFrame frame;
+    public MarketPulse(Context c){super(c);setContentDescription("Наблюдавшиеся исполнения · общий диапазон со свечами");}
+    public void update(MarketChart.PanelFrame f){frame=f;postInvalidateOnAnimation();}
+    public ChartViewport.Time displayedTime(){return frame==null?null:frame.time;}
+    public String displayedMarket(){return frame==null||frame.snapshot==null?null:frame.snapshot.market.id;}
+    public long displayedSelection(){return frame==null?-1:frame.selection;}
+    private void text(Canvas c,String label,float x,float y,float size,int color){p.setColor(color);p.setTextSize(size);c.drawText(label,x,y,p);}
     @Override protected void onDraw(Canvas c){
-        super.onDraw(c);float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;int ink=dark?0xffaaaaaa:0xff666666;
-        p.setColor(ink);p.setTextSize(12*d);c.drawText("Покупки / продажи · 12 минут",4*d,14*d,p);
-        if(data==null||data.flow.isEmpty()){c.drawText("Нет данных",4*d,38*d,p);return;}
-        long end=data.flow.get(data.flow.size()-1).t,now=System.currentTimeMillis();if(now<end||now-end>=2*Market.MIN){c.drawText("Нет свежих данных",4*d,38*d,p);return;}
-        double max=0;for(OrderFlow.Candle row:data.flow)if(row.t>=end-11*Market.MIN&&row.t<=end)max=Math.max(max,Math.max(row.buy,row.sell));
-        if(!Double.isFinite(max)||max<=0){c.drawText("Нет наблюдавшихся объёмов",4*d,38*d,p);return;}
-        float top=22*d,bottom=h-8*d,zero=(top+bottom)/2,step=w/12;
-        p.setColor(ink);c.drawLine(0,zero,w,zero,p);
-        for(OrderFlow.Candle row:data.flow){long index=(row.t-(end-11*Market.MIN))/Market.MIN;if(index<0||index>=12||!Double.isFinite(row.buy)||!Double.isFinite(row.sell))continue;float x=index*step+2*d,right=(index+1)*step-2*d;
-            p.setColor(row.partial?0x7722a06b:0xff22a06b);c.drawRect(x,zero-(float)(row.buy/max)*(zero-top),right,zero,p);
-            p.setColor(row.partial?0x77d45e5e:0xffd45e5e);c.drawRect(x,zero,right,zero+(float)(row.sell/max)*(bottom-zero),p);}
+        super.onDraw(c);
+        MarketChart.PanelFrame f=frame;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;
+        int ink=f!=null&&!f.dark?0xff656565:0xffaaaaaa;
+        if(f==null||f.snapshot==null||f.time==null||f.width<=0){text(c,"Ожидание общего графика",4*d,16*d,11*d,ink);return;}
+        ChartViewport.Time tv=f.time;float ratio=w/f.width,left=tv.left*ratio,right=tv.right*ratio;
+        float top=24*d,bottom=h-10*d,zero=(top+bottom)/2;
+        if(right<=left||bottom<=top)return;
+        text(c,"Исполнения M1 · наблюдения",left,14*d,10*d,ink);
+        // Minute aggregates must not be assigned to an individual second or clipped into a false partial minute.
+        double max=0;int observed=0,partial=0;
+        for(OrderFlow.Candle row:f.snapshot.flow){
+            if(row.t<tv.start||row.t+Market.MIN>tv.end||!valid(row))continue;
+            observed++;if(row.aggregatePartial)partial++;max=Math.max(max,Math.max(row.buy,row.sell));
+        }
+        p.setColor(ink);c.drawLine(left,zero,right,zero,p);
+        if(observed==0||max<=0){text(c,"Нет полных минут с наблюдениями в окне",left,top+14*d,10*d,ink);return;}
+        c.save();c.clipRect(left,top,right,bottom);
+        for(OrderFlow.Candle row:f.snapshot.flow){
+            if(row.t<tv.start||row.t+Market.MIN>tv.end||!valid(row))continue;
+            float x=tv.x(row.t)*ratio,r=tv.x(row.t+Market.MIN)*ratio;
+            float padding=Math.min(d,(r-x)*.12f);x+=padding;r-=padding;
+            if(r<=x)continue;
+            p.setColor(row.aggregatePartial?0x7722a06b:0xff22a06b);c.drawRect(x,zero-(float)(row.buy/max)*(zero-top),r,zero,p);
+            p.setColor(row.aggregatePartial?0x77d45e5e:0xffd45e5e);c.drawRect(x,zero,r,zero+(float)(row.sell/max)*(bottom-zero),p);
+        }
+        if(f.selection>=tv.start&&f.selection<tv.end){float x=tv.x(f.selection+tv.width/2)*ratio;p.setColor(ink);c.drawLine(x,top,x,bottom,p);}
+        c.restore();
+        text(c,observed+" мин. с наблюдениями · "+partial+" неполных",left,h-1*d,9*d,ink);
     }
+    private static boolean valid(OrderFlow.Candle row){return Double.isFinite(row.buy)&&Double.isFinite(row.sell)&&row.buy>=0&&row.sell>=0&&(row.buy>0||row.sell>0);}
 }

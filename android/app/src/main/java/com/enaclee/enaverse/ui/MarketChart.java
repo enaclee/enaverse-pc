@@ -23,6 +23,13 @@ public final class MarketChart extends View{
     private float chartLeft,chartRight,axisStart,axisWidth,plotTop,plotBottom,downX,downY,lastX,lastY;
     private boolean moved,scaled,axisDrag,plotDrag;
     private Runnable selectionChanged=()->{};
+    private java.util.function.Consumer<PanelFrame> panelListener=f->{};
+    /** Single coherent reference to the actual drawn snapshot and its UTC viewport. UI-thread only. */
+    public static final class PanelFrame{
+        public final Engine.View snapshot;public final ChartViewport.Time time;public final long selection;public final int width;public final boolean dark;
+        PanelFrame(Engine.View s,ChartViewport.Time t,long selection,int width,boolean dark){snapshot=s;time=t;this.selection=selection;this.width=width;this.dark=dark;}
+    }
+    public void onPanelFrame(java.util.function.Consumer<PanelFrame> listener){panelListener=Objects.requireNonNull(listener);postInvalidateOnAnimation();}
     private final ScaleGestureDetector scale;
     private final GestureDetector taps;
     public MarketChart(Context c){super(c);setClickable(true);setContentDescription("График: два пальца — масштаб времени, шкала справа — масштаб цены, двойное касание — сброс");
@@ -80,7 +87,7 @@ public final class MarketChart extends View{
     public static String label(int sec){return sec<60?sec+"с":sec<3600?sec/60+"м":sec/3600+"ч";}
     public void update(Engine.View s,boolean d){
         dark=d;if(gestureActive&&s!=null&&snapshot!=null&&snapshot.market.id.equals(s.market.id)){pendingSnapshot=s;pendingUpdate=true;return;}
-        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){pendingUpdate=false;pendingSnapshot=null;resetViewport();}snapshot=s;postInvalidateOnAnimation();
+        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){pendingUpdate=false;pendingSnapshot=null;resetViewport();panelListener.accept(new PanelFrame(null,null,-1,getWidth(),dark));}snapshot=s;postInvalidateOnAnimation();
     }
     public void onSelection(Runnable r){selectionChanged=r;}
     public long selectedMinute(){return selectedMinute;}
@@ -110,7 +117,7 @@ public final class MarketChart extends View{
             case MotionEvent.ACTION_UP:
                 if(!moved&&!scaled&&plotDrag&&chartSpan>0&&snapshot!=null&&ev.getX()>=chartLeft&&ev.getX()<=chartRight){
                     long key=timeViewport==null?-1:timeViewport.bucket(ev.getX());
-                    selectedMinute=-1;for(ChartSeries.Candle b:snapshot.chartCandles)if(b.t==key){selectedMinute=key;break;}
+                    selectedMinute=-1;int pos=lowerBound(snapshot.chartCandles,key);if(pos<snapshot.chartCandles.size()&&snapshot.chartCandles.get(pos).t==key)selectedMinute=key;
                     performClick();
                 }finishGesture();return true;
             case MotionEvent.ACTION_CANCEL:finishGesture();return true;
@@ -143,10 +150,12 @@ public final class MarketChart extends View{
         return String.format(Locale.US,"График onDraw: n=%d · p50 %.2f мс · p95 %.2f мс · max %.2f мс (CPU, не FPS)",drawCount,sorted[(drawCount-1)/2]/1e6,sorted[(int)Math.ceil(drawCount*.95)-1]/1e6,sorted[drawCount-1]/1e6);
     }
     @Override protected void onDraw(Canvas c){
+        super.onDraw(c);
         long begin=System.nanoTime();try{drawChart(c);}finally{drawTimes[drawIndex]=Math.max(0,System.nanoTime()-begin);drawIndex=(drawIndex+1)%drawTimes.length;drawCount=Math.min(drawTimes.length,drawCount+1);}
+        panelListener.accept(new PanelFrame(snapshot,timeViewport,selectedMinute,getWidth(),dark));
     }
     private void drawChart(Canvas c){
-        super.onDraw(c);chartSpan=0;timeViewport=null;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;c.drawColor(dark?0xff0a0a0a:Color.WHITE);
+        chartSpan=0;timeViewport=null;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;c.drawColor(dark?0xff0a0a0a:Color.WHITE);
         Engine.View s=snapshot;if(s==null){text(c,"Ожидание данных",10*d,26*d,13*d,soft());return;}
         List<ChartSeries.Candle> source=s.chartCandles;if(source.isEmpty()){text(c,interval<60?"Ожидание реальных сделок":"Ожидание свечей",10*d,26*d,12*d,soft());return;}
         float left=8*d,top=22*d,bottom=h-42*d;

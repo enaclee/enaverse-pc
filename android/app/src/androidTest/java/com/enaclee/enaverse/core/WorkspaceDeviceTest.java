@@ -133,18 +133,20 @@ public class WorkspaceDeviceTest{
             engine.backfill(id,rows,now,0);Engine.View view=engine.view(id,now,60);
             assertNotNull(view);assertEquals(120,view.chartCandles.size());
             inst.runOnMainSync(()->{
-                com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(c);chart.interval(60);chart.mode(true);chart.update(view,true);
+                com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(c);chart.interval(60);chart.mode(true);
+                com.enaclee.enaverse.ui.MarketPulse panel=new com.enaclee.enaverse.ui.MarketPulse(c);chart.onPanelFrame(panel::update);chart.update(view,true);
                 drawChartFixture(chart,480,640);
                 com.enaclee.enaverse.ui.ChartViewport.Time time=chart.timeViewport();assertNotNull(time);assertEquals(id,chart.viewportMarket());
-                assertEquals(55*MIN,time.span);
+                assertEquals(55*MIN,time.span);assertSame(time,panel.displayedTime());assertEquals(id,panel.displayedMarket());
                 float x=time.x(end-10*MIN+MIN/2),y=chart.getHeight()/2f;long touch=android.os.SystemClock.uptimeMillis();
                 motion(chart,touch,touch,android.view.MotionEvent.ACTION_DOWN,x,y);motion(chart,touch,touch+30,android.view.MotionEvent.ACTION_UP,x,y);
-                assertEquals(end-10*MIN,chart.selectedMinute());
-                chart.zoom(2);drawChartFixture(chart,480,640);assertTrue(chart.timeViewport().span<time.span);assertTrue(chart.isLive());
+                assertEquals(end-10*MIN,chart.selectedMinute());drawChartFixture(chart,480,640);assertEquals(chart.selectedMinute(),panel.displayedSelection());
+                chart.zoom(2);drawChartFixture(chart,480,640);assertTrue(chart.timeViewport().span<time.span);assertTrue(chart.isLive());assertSame(chart.timeViewport(),panel.displayedTime());
                 chart.restoreManualPrice(100,4);drawChartFixture(chart,640,360);assertEquals(100,chart.priceCenter(),0);assertEquals(4,chart.priceExtent(),0);
                 assertEquals(id,chart.viewportMarket());assertTrue(chart.renderReport().contains("p95"));
                 chart.update(view,false);drawChartFixture(chart,640,360);assertEquals(4,chart.priceExtent(),0);
                 chart.resetViewport();assertTrue(chart.isLive());assertTrue(Double.isNaN(chart.priceCenter()));assertEquals(-1,chart.selectedMinute());
+                chart.update(null,true);assertNull(panel.displayedMarket());assertNull(panel.displayedTime());
             });
         }finally{for(String name:new String[]{db,evidence,db+".regime",db+".prospective",db+".attempts",db+".scenario-events",db+".actual-cohort"})c.deleteDatabase(name);}
     }

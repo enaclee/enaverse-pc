@@ -334,3 +334,5 @@ R02 cross follow-up: actual on-disk scenario schema1→2 migration fixture, loca
 R02 final 69c872e CI passed build+API26/35 (47512834284). Code/emulator verified, physical and independent predictive evaluation pending. R03 viewport candidate android-field-audit-r03-chart: native shared time/price transforms, independent manual price, adaptive separate scenario pane, label collisions, bounded visible range. See R03_VIEWPORT.md. Exact CI required, crosshair/render/gesture follow-up remains. No release.
 
 R03 chart follow-up: shared time transform/crosshair, narrow layout, gesture scope and CPU draw diagnostics, isolated loaded-chart Canvas test. Exact updated branch CI pending. No physical FPS claim. Auxiliary panel synchronization and final acceptance remain.
+
+R03 CI 47513938977 failed Android static lint WrongCall (build/JVM passed, emulators skipped). Corrected super.onDraw placement, shared actual drawn snapshot/viewport/selection with existing execution panel, added instrumentation identity assertions. Latest CI required. R03 not accepted yet.

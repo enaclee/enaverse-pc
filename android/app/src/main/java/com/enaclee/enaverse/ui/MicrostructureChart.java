@@ -14,12 +14,12 @@ public final class MicrostructureChart extends View {
     public enum Mode { FOOTPRINT, HEATMAP }
     private final Mode mode;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final SimpleDateFormat clock=new SimpleDateFormat("HH:mm",Locale.US);
+    private final SimpleDateFormat clock=new SimpleDateFormat("HH:mm",Locale.US),secondsClock=new SimpleDateFormat("HH:mm:ss",Locale.US);
     private Engine.View snapshot;
     private ChartEvidence evidence;
     private boolean dark=true;
     private long displayedSpan;
-    private double heatBars=150;private long heatAnchor=ChartViewport.LIVE,heatOldest,heatNewest;
+    private double preferredHeatBars=150,heatBars=150;private final long[] drawTimes=new long[128];private int drawIndex,drawCount;private long drawTotal;private long heatAnchor=ChartViewport.LIVE,heatOldest,heatNewest;
     private ChartViewport.Time heatTime;private ChartViewport.Price heatPrice,manualHeatPrice;
     private float heatTop,heatBottom,downX,downY,lastX,lastY;private boolean heatDrag,heatAxis,heatScaled;
     private final ScaleGestureDetector scale;private final GestureDetector taps;
@@ -50,7 +50,8 @@ public final class MicrostructureChart extends View {
         postInvalidateOnAnimation();
     }
     public long displayedSpan(){return displayedSpan;}
-    public void resetHeat(){heatBars=150;heatAnchor=ChartViewport.LIVE;heatTime=null;heatPrice=manualHeatPrice=null;postInvalidateOnAnimation();}
+    public void resetHeat(){heatBars=preferredHeatBars;heatAnchor=ChartViewport.LIVE;heatTime=null;heatPrice=manualHeatPrice=null;postInvalidateOnAnimation();}
+    public void preferredHeatWindow(int seconds){preferredHeatBars=Math.max(8,Math.min(300,seconds/2d));resetHeat();}
     public void heatWindow(int seconds){if(mode!=Mode.HEATMAP)return;heatBars=Math.max(8,Math.min(300,seconds/2d));heatAnchor=ChartViewport.LIVE;manualHeatPrice=null;postInvalidateOnAnimation();}
     public void zoomHeat(float factor){if(heatTime!=null)zoomHeatAt(factor,heatTime.right);}
     private void zoomHeatAt(float factor,float focus){
@@ -105,13 +106,25 @@ public final class MicrostructureChart extends View {
         }
     }
     private void timeLabels(Canvas c,ChartViewport.Time t,float bottom,float d,int count,boolean center){
-        for(int i=0;i<count;i++){long ts=t.start+(center?(2*i+1)*t.span/(2*count):i*t.span/(count-1));String label=t.span<=90000?new SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date(ts)):clock.format(new Date(ts));
+        for(int i=0;i<count;i++){long ts=t.start+(center?(2*i+1)*t.span/(2*count):i*t.span/(count-1));String label=t.span<=90000?secondsClock.format(new Date(ts)):clock.format(new Date(ts));
             p.setTextSize(10*d);float x=Math.max(t.left,Math.min(t.right-p.measureText(label),t.x(ts)-p.measureText(label)/2));
             text(c,label,x,bottom+13*d,10*d,soft());}
     }
     private ChartViewport.Price range(double lo,double hi){return ChartViewport.Price.auto(lo,hi,1);}
+    public org.json.JSONObject renderMetrics()throws org.json.JSONException{
+        long[] sorted=Arrays.copyOf(drawTimes,drawCount);Arrays.sort(sorted);
+        return new org.json.JSONObject().put("mode",mode.name()).put("view_draws",drawTotal).put("recent_samples",drawCount)
+            .put("p95_ns",drawCount==0?org.json.JSONObject.NULL:sorted[(int)Math.ceil(drawCount*.95)-1])
+            .put("recent_max_ns",drawCount==0?org.json.JSONObject.NULL:sorted[drawCount-1]).put("width_px",getWidth()).put("height_px",getHeight())
+            .put("scope","CPU onDraw only; not FPS");
+    }
     @Override protected void onDraw(Canvas c){
-        super.onDraw(c);float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();c.drawColor(dark?0xff0a0a0a:0xffffffff);
+        super.onDraw(c);long at=System.nanoTime();try{drawMicrostructure(c);}finally{
+            drawTimes[drawIndex]=Math.max(0,System.nanoTime()-at);drawIndex=(drawIndex+1)%drawTimes.length;drawCount=Math.min(drawTimes.length,drawCount+1);drawTotal++;
+        }
+    }
+    private void drawMicrostructure(Canvas c){
+        float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();c.drawColor(dark?0xff0a0a0a:0xffffffff);
         displayedObservations=0;displayedSpan=0;float left=7*d,right=w-65*d,top=46*d,bottom=h-22*d;
         boolean old=snapshot!=null&&snapshot.observed!=null&&System.currentTimeMillis()-snapshot.observed.at>2000;
         String heading=mode==Mode.FOOTPRINT?"Footprint · M1 · исполнения":"Heatmap · L50 · лимитная ликвидность";
@@ -134,7 +147,7 @@ public final class MicrostructureChart extends View {
             lo=Math.min(lo,k.index*m.tick);hi=Math.max(hi,k.index*m.tick);}
         if(!Market.positive(lo)||hi<lo){text(c,"Нет наблюдавшихся исполнений за 3м",left,33*d,10*d,soft());return;}
         ChartViewport.Price v=range(lo,hi);
-        int rowCount=Math.max(4,Math.min(16,(int)((bottom-top)/(15*d))));
+        int rowCount=Math.max(4,Math.min(28,(int)((bottom-top)/(15*d))));
         long group=FootprintModel.groupTicks(snapshot.tape,v.extent,bottom-top,15*d);
         FootprintModel.Frame f=FootprintModel.capturePro(snapshot.flow,evidence,snapshot.tape,t,group);
         if(f.cells.isEmpty()){text(c,"Нет сопоставимых исполнений",left,33*d,10*d,soft());return;}

@@ -23,7 +23,8 @@ public final class MarketChart extends View{
     private final long[] drawTimes=new long[128];private int drawIndex,drawCount;private long drawTotal;
     private static final int[] LABEL_SHIFTS={0,1,-1,2,-2};
     private float chartLeft,chartRight,axisStart,axisWidth,plotTop,plotBottom,downX,downY,lastX,lastY;
-    private boolean moved,scaled,axisDrag,plotDrag;
+    private boolean moved,scaled,axisDrag,plotDrag,inspectDrag;private double cursorPrice=Double.NaN;
+    private boolean boll,ema,vwap,range;private int printFilter=1;private Engine.View studySnapshot;private List<ChartStudies.Point> studies=Collections.emptyList();private List<ChartStudies.Weighted> weighted=Collections.emptyList();
     private Runnable selectionChanged=()->{};
     private java.util.function.Consumer<PanelFrame> panelListener=f->{};
     /** Single coherent reference to the actual drawn snapshot and its UTC viewport. UI-thread only. */
@@ -48,10 +49,14 @@ public final class MarketChart extends View{
         taps=new GestureDetector(c,new GestureDetector.SimpleOnGestureListener(){
             @Override public boolean onDown(MotionEvent e){return true;}
             @Override public boolean onDoubleTap(MotionEvent e){moved=true;resetViewport();selectionChanged.run();return true;}
+            @Override public void onLongPress(MotionEvent e){if(gestureActive&&plotDrag&&!moved&&!scaled){inspectDrag=true;moved=true;inspect(e.getX(),e.getY());}}
         });
     }
     public void expanded(boolean enabled){expanded=enabled;postInvalidateOnAnimation();}
     public int displayedPrints(){return displayedPrints;}
+    public void indicators(boolean b,boolean e,boolean v,boolean r){if(boll==b&&ema==e&&vwap==v&&range==r)return;boll=b;ema=e;vwap=v;range=r;studySnapshot=null;postInvalidateOnAnimation();}
+    public void printFilter(int n){printFilter=Math.max(1,Math.min(5,n));postInvalidateOnAnimation();}
+    public double cursorPrice(){return cursorPrice;}
     public void interval(int sec){if(interval!=sec){interval=sec;resetViewport();}}
     public int interval(){return interval;}
     public void mode(boolean enabled){if(scalp!=enabled){scalp=enabled;postInvalidateOnAnimation();}}
@@ -60,8 +65,8 @@ public final class MarketChart extends View{
     public long footprintGroupTicks(){return lastGroupTicks;}
     public void footprint(boolean enabled){if(enabled&&!footprintLayer&&interval==60)visibleBars=Math.min(visibleBars,getWidth()>getHeight()&&getHeight()>0?8:4);footprintLayer=enabled;postInvalidateOnAnimation();}
     public void heatmap(boolean enabled){heatmapLayer=enabled;postInvalidateOnAnimation();}
-    public void resetViewport(){anchor=Long.MAX_VALUE;selectedMinute=-1;visibleBars=footprintLayer?(getWidth()>getHeight()?8:4):(getWidth()>getHeight()?70:40);priceScale=1;manualPrice=lastPrice=null;timeViewport=null;postInvalidateOnAnimation();}
-    public void live(){anchor=Long.MAX_VALUE;selectedMinute=-1;priceScale=1;manualPrice=lastPrice=null;postInvalidateOnAnimation();selectionChanged.run();}
+    public void resetViewport(){anchor=Long.MAX_VALUE;selectedMinute=-1;cursorPrice=Double.NaN;visibleBars=footprintLayer?(getWidth()>getHeight()?8:4):(getWidth()>getHeight()?70:40);priceScale=1;manualPrice=lastPrice=null;timeViewport=null;postInvalidateOnAnimation();}
+    public void live(){anchor=Long.MAX_VALUE;selectedMinute=-1;cursorPrice=Double.NaN;priceScale=1;manualPrice=lastPrice=null;postInvalidateOnAnimation();selectionChanged.run();}
     public void zoom(float factor){zoomAt(factor,chartRight);}
     private void zoomAt(float factor,float focus){
         if(!Float.isFinite(factor)||factor<=0)return;double next=ChartViewport.bars(visibleBars/factor);
@@ -116,14 +121,15 @@ public final class MarketChart extends View{
     }
     public void onSelection(Runnable r){selectionChanged=r;}
     public long selectedMinute(){return selectedMinute;}
-    private void finishGesture(){gestureActive=false;if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);if(pendingUpdate){snapshot=pendingSnapshot;chartEvidence=pendingEvidence;pendingSnapshot=null;pendingEvidence=null;pendingUpdate=false;}postInvalidateOnAnimation();selectionChanged.run();}
+    private void finishGesture(){gestureActive=false;inspectDrag=false;if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);if(pendingUpdate){snapshot=pendingSnapshot;chartEvidence=pendingEvidence;pendingSnapshot=null;pendingEvidence=null;pendingUpdate=false;}postInvalidateOnAnimation();selectionChanged.run();}
     @Override public boolean onTouchEvent(MotionEvent ev){
-        int action=ev.getActionMasked();if(action==MotionEvent.ACTION_DOWN){gestureActive=true;downX=lastX=ev.getX();downY=lastY=ev.getY();moved=scaled=false;axisDrag=downX>=axisStart&&downX<=axisStart+axisWidth&&axisStart>0;plotDrag=downX>=chartLeft&&downX<chartRight&&downY>=plotTop&&downY<=plotBottom;if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);}
+        int action=ev.getActionMasked();if(action==MotionEvent.ACTION_DOWN){gestureActive=true;downX=lastX=ev.getX();downY=lastY=ev.getY();moved=scaled=inspectDrag=false;axisDrag=downX>=axisStart&&downX<=axisStart+axisWidth&&axisStart>0;plotDrag=downX>=chartLeft&&downX<chartRight&&downY>=plotTop&&downY<=plotBottom;if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);}
         taps.onTouchEvent(ev);scale.onTouchEvent(ev);
         switch(action){
             case MotionEvent.ACTION_DOWN:return true;
-            case MotionEvent.ACTION_POINTER_DOWN:scaled=moved=true;return true;
+            case MotionEvent.ACTION_POINTER_DOWN:scaled=moved=true;inspectDrag=false;return true;
             case MotionEvent.ACTION_MOVE:
+                if(inspectDrag&&!scaled&&ev.getPointerCount()==1){inspect(ev.getX(),ev.getY());return true;}
                 if(!scale.isInProgress()&&!scaled&&ev.getPointerCount()==1&&chartSpan>0&&snapshot!=null&&!snapshot.chartCandles.isEmpty()){
                     float x=ev.getX(),y=ev.getY(),dx=x-lastX,dy=y-lastY;
                     if(Math.abs(x-downX)>3||Math.abs(y-downY)>3)moved=true;
@@ -141,13 +147,17 @@ public final class MarketChart extends View{
                 }return true;
             case MotionEvent.ACTION_UP:
                 if(!moved&&!scaled&&plotDrag&&chartSpan>0&&snapshot!=null&&ev.getX()>=chartLeft&&ev.getX()<=chartRight){
-                    long key=timeViewport==null?-1:timeViewport.bucket(ev.getX());
-                    selectedMinute=-1;int pos=lowerBound(snapshot.chartCandles,key);if(pos<snapshot.chartCandles.size()&&snapshot.chartCandles.get(pos).t==key)selectedMinute=key;
-                    performClick();
+                    inspect(ev.getX(),ev.getY());performClick();
                 }finishGesture();return true;
             case MotionEvent.ACTION_CANCEL:finishGesture();return true;
             default:return true;
         }
+    }
+    private void inspect(float x,float y){
+        if(snapshot==null||timeViewport==null||lastPrice==null)return;
+        long key=timeViewport.bucket(Math.max(chartLeft,Math.min(chartRight-.01f,x)));int pos=lowerBound(snapshot.chartCandles,key);
+        selectedMinute=pos<snapshot.chartCandles.size()&&snapshot.chartCandles.get(pos).t==key?key:-1;
+        cursorPrice=lastPrice.value(Math.max(plotTop,Math.min(plotBottom,y)),plotTop,plotBottom);postInvalidateOnAnimation();
     }
     @Override public boolean performClick(){super.performClick();return true;}
     private int ink(){return dark?0xfff0f0f0:0xff171717;}
@@ -218,6 +228,16 @@ public final class MarketChart extends View{
         double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
         for(ChartSeries.Candle b:all){low=Math.min(low,b.l);high=Math.max(high,b.h);}
         if(live&&s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())){low=Math.min(low,s.quote.bid);high=Math.max(high,s.quote.ask);}
+        if((boll||ema||vwap||range)&&studySnapshot!=s){
+            long at=s.observed==null?now:s.observed.at;
+            studies=ChartStudies.calculate(source,width,at);weighted=vwap?ChartStudies.vwap(s.bars,at):Collections.emptyList();studySnapshot=s;
+        }
+        if(boll||ema||range)for(ChartStudies.Point a:studies)if(a.at>=start&&a.at<end){
+            if(boll&&positive(a.lower)&&positive(a.upper)){low=Math.min(low,a.lower);high=Math.max(high,a.upper);}
+            if(ema&&positive(a.ema)){low=Math.min(low,a.ema);high=Math.max(high,a.ema);}
+            if(range&&positive(a.rangeLow)&&positive(a.rangeHigh)){low=Math.min(low,a.rangeLow);high=Math.max(high,a.rangeHigh);}
+        }
+        if(vwap)for(ChartStudies.Weighted a:weighted)if(a.at>=start&&a.at<end&&positive(a.value)){low=Math.min(low,a.value);high=Math.max(high,a.value);}
         ChartViewport.Price pv=manualPrice==null?ChartViewport.Price.auto(low,high,priceScale):manualPrice;
         lastPrice=pv;final double floor=pv.floor(),extent=pv.extent;
         java.util.function.DoubleFunction<Float> y=v->pv.y(v,top,bottom);
@@ -236,6 +256,7 @@ public final class MarketChart extends View{
             c.restore();
         }
         c.save();c.clipRect(left,top,split,bottom);
+        drawStudies(c,tv,pv,top,bottom,d);
         HeatmapModel.Frame heat=heatmapLayer?heatmap(s,tv):null;
         if(heat!=null&&heat.state==HeatmapModel.State.AVAILABLE)drawHeatmap(c,heat,tv,pv,top,bottom,d);
         if(windowProfile!=null){
@@ -273,7 +294,7 @@ public final class MarketChart extends View{
         if(selectedMinute>=start&&selectedMinute<end){
             int selected=lowerBound(source,selectedMinute);
             if(selected<source.size()&&source.get(selected).t==selectedMinute){
-                ChartSeries.Candle chosen=source.get(selected);float xx=x.apply(selectedMinute+width/2),yy=y.apply(chosen.c);
+                ChartSeries.Candle chosen=source.get(selected);float xx=x.apply(selectedMinute+width/2),yy=y.apply(Double.isFinite(cursorPrice)?cursorPrice:chosen.c);
                 p.setColor(0x225689ce);c.drawRect(x.apply(selectedMinute),top,x.apply(selectedMinute+width),bottom,p);
                 line(c,xx,top,xx,bottom,soft(),1,true);
                 if(yy>=top&&yy<=bottom)line(c,left,yy,split,yy,soft(),1,true);
@@ -283,7 +304,7 @@ public final class MarketChart extends View{
             for(int i=s.flow.size()-1;i>=0&&displayedPrints<30;i--){
                 OrderFlow.Candle row=s.flow.get(i);if(row.t+MIN<=start||row.t>=end)continue;
                 int perMinute=0;for(OrderFlow.Marker m:row.markers){
-                    if(m.time<start||m.time>=end||m.time>now||!positive(m.threshold)||!positive(m.notional))continue;
+                    if(m.time<start||m.time>=end||m.time>now||!positive(m.threshold)||!positive(m.notional)||m.notional<m.threshold*printFilter)continue;
                     float xx=x.apply(m.time),yy=y.apply(m.price);if(yy<top||yy>bottom)continue;
                     int col=m.buy?green:red;float r=(float)Math.min(7*d,(2.2+Math.log1p(m.notional/m.threshold)*1.4)*d);
                     p.setColor((col&0xffffff)|0x99000000);c.drawCircle(xx,yy,r,p);
@@ -323,6 +344,12 @@ public final class MarketChart extends View{
         if(profileLayer){String status=windowProfile==null?"Профиль: нет сделок / окно до 120м":"Профиль price×qty · "+windowProfile.observed+"/"+windowProfile.expected+"м · "+windowProfile.partial+" неполн.";overlay(c,status,left+2*d,bottom-16*d,9*d,soft(),left,split,top,bottom,d);}
         if(heat!=null){String status=heat.state==HeatmapModel.State.AVAILABLE?"L50 · "+heat.samples.size()+"/"+heat.observed+" сним. · "+heat.live+" сессия":heat.state==HeatmapModel.State.ZOOM_IN?"L50: окно до 120 минут":"L50: нет сохранённых снимков";overlay(c,status,left+2*d,top+13*d,9*d,soft(),left,split,top,bottom,d);}
         if((heatmapLayer||footprintLayer)&&chartEvidence!=null&&!"OK".equals(chartEvidence.status))overlay(c,"Архив: "+chartEvidence.status,left+2*d,top+27*d,9*d,soft(),left,split,top,bottom,d);
+        if(selectedMinute>=start&&selectedMinute<end&&positive(cursorPrice)){
+            float cy=y.apply(cursorPrice);
+            if(cy>=top&&cy<=bottom&&(!Float.isFinite(liveY)||Math.abs(cy-liveY)>27*d)){
+                p.setColor(dark?0xff393939:0xffe4e4e4);c.drawRect(priceAxis,cy-8*d,right,cy+8*d,p);text(c,fmt(cursorPrice),priceAxis+3*d,cy+3*d,9*d,ink());
+            }
+        }
         if(Float.isFinite(liveY)){
             float yy=Math.max(top+8*d,Math.min(bottom-8*d,liveY));
             if(liveY>=top&&liveY<=bottom)line(c,left,liveY,split,liveY,soft(),1,true);
@@ -357,10 +384,48 @@ public final class MarketChart extends View{
         int ticks=split-left>280*d?4:3;float previousRight=left-10*d;
         for(int i=0;i<ticks;i++){long t=start+span*i/(ticks-1);String label=time.format(new Date(t));p.setTextSize(10*d);float tw=p.measureText(label),xx=Math.max(left,Math.min(split-tw,x.apply(t)-tw/2));if(xx>=previousRight+4*d){text(c,label,xx,bottom+13*d,10*d,soft());previousRight=xx+tw;}}
         text(c,label(interval)+" · "+(live?(fresh?"Сейчас":"Нет свежих данных"):"История")+" · "+all.size()+" свечей",left,h-9*d,10*d,soft());
+        String legend=(boll?"BOLL(20,2) ":"")+(ema?"EMA20 ":"")+(vwap?"VWAP≈20м ":"")+(range?"Диапазон 10 свечей":"");
+        if(!legend.isEmpty()){
+            long wanted=selectedMinute>=start&&selectedMinute<end?selectedMinute:all.get(all.size()-1).t;
+            ChartStudies.Point value=null;for(ChartStudies.Point point:studies)if(point.at==wanted){value=point;break;}
+            String detail=legend;
+            if(value!=null){
+                detail=(boll?"BOLL "+(Double.isFinite(value.mean)?fmt(value.mean)+" / "+fmt(value.upper)+" / "+fmt(value.lower):"—")+"  ":"")
+                    +(ema?"EMA "+(Double.isFinite(value.ema)?fmt(value.ema):"—")+"  ":"")+(vwap?"VWAP≈20м  ":"")
+                    +(range?"RNG "+(Double.isFinite(value.rangeLow)?fmt(value.rangeLow)+"–"+fmt(value.rangeHigh):"—"):"");
+            }
+            p.setTextSize(9*d);text(c,p.measureText(detail)<split-left?detail:legend,left,top-4*d,9*d,soft());
+        }
         if(validatedForecastDisplay()&&!panel&&scalp&&interval==60&&live&&scenarioLayer){
             String state=current?"Панель: мало места":s.scenarioState==ScenarioGuard.State.CONFLICT||s.scenarioState==ScenarioGuard.State.SESSION_RESET||s.scenarioState==ScenarioGuard.State.SELECTION_CHANGED?"Сценарий снят":s.scenarioState==ScenarioGuard.State.EXPIRED?"Сценарий устарел":"Сценарий недоступен";
             text(c,state,left,top-6*d,10*d,soft());
         }
+    }
+    private void drawStudies(Canvas c,ChartViewport.Time tv,ChartViewport.Price pv,float top,float bottom,float d){
+        if(!boll&&!ema&&!vwap&&!range)return;
+        long width=tv.width;int bandColor=dark?0xff76adc7:0xff477d9a;
+        ChartStudies.Point prev=null;
+        for(ChartStudies.Point a:studies){
+            if(a.at<tv.start-width){prev=a;continue;}if(a.at>=tv.end)break;
+            if(prev!=null&&a.at-prev.at==width){
+                float x0=tv.x(prev.at+width/2),x1=tv.x(a.at+width/2);
+                if(boll&&Double.isFinite(prev.upper)&&Double.isFinite(a.upper)){
+                    float u0=pv.y(prev.upper,top,bottom),u1=pv.y(a.upper,top,bottom),l0=pv.y(prev.lower,top,bottom),l1=pv.y(a.lower,top,bottom);
+                    band.reset();band.moveTo(x0,u0);band.lineTo(x1,u1);band.lineTo(x1,l1);band.lineTo(x0,l0);band.close();p.setColor(0x2076adc7);c.drawPath(band,p);
+                    line(c,x0,u0,x1,u1,bandColor,d,false);line(c,x0,l0,x1,l1,bandColor,d,false);line(c,x0,pv.y(prev.mean,top,bottom),x1,pv.y(a.mean,top,bottom),0xffc7a651,d,false);
+                }
+                if(ema&&Double.isFinite(prev.ema)&&Double.isFinite(a.ema))line(c,x0,pv.y(prev.ema,top,bottom),x1,pv.y(a.ema,top,bottom),0xffb77bd0,d,false);
+                if(range&&Double.isFinite(prev.rangeHigh)&&Double.isFinite(a.rangeHigh)){
+                    line(c,x0,pv.y(prev.rangeHigh,top,bottom),x1,pv.y(a.rangeHigh,top,bottom),0xffbb8470,d,true);
+                    line(c,x0,pv.y(prev.rangeLow,top,bottom),x1,pv.y(a.rangeLow,top,bottom),0xff63a78a,d,true);
+                }
+            }prev=a;
+        }
+        if(vwap){ChartStudies.Weighted prior=null;for(ChartStudies.Weighted a:weighted){
+            if(a.at>tv.end)break;
+            if(prior!=null&&a.at>=tv.start&&a.at-prior.at==MIN)line(c,tv.x(prior.at),pv.y(prior.value,top,bottom),tv.x(a.at),pv.y(a.value,top,bottom),0xffc4a254,d*1.2f,false);
+            prior=a;
+        }}
     }
     private void drawCandlePopup(Canvas c,ChartSeries.Candle b,Engine.View s,ChartViewport.Time tv,float top,float bottom,float d){
         ArrayList<String> rows=new ArrayList<>();
@@ -371,8 +436,17 @@ public final class MarketChart extends View{
             Market.Bar bar=null;for(Market.Bar a:s.bars)if(a.t==b.t){bar=a;break;}
             if(bar==null&&s.forming!=null&&s.forming.t==b.t)bar=s.forming;
             if(bar!=null)rows.add("Объём (base) "+compact(bar.v));
-            for(OrderFlow.Candle f:s.flow)if(f.t==b.t){rows.add("Δ "+compact(f.delta())+(f.aggregatePartial?" · неполн.":""));break;}
+            boolean hasFlow=false;
+            for(OrderFlow.Candle f:s.flow)if(f.t==b.t){
+                rows.add("Buy "+compact(f.buy)+" / Sell "+compact(f.sell));
+                rows.add("Δ "+compact(f.delta())+" · "+f.count+" сделок"+(f.aggregatePartial?" · неполн.":""));hasFlow=true;break;
+            }
+            if(!hasFlow&&chartEvidence!=null)for(com.enaclee.enaverse.data.ChartEvidence.Minute f:chartEvidence.minutes)if(f.t==b.t){
+                rows.add("Buy "+compact(f.buy)+" / Sell "+compact(f.sell));rows.add("Δ "+compact(f.buy-f.sell)+(f.aggregatePartial?" · неполн.":" · архив"));hasFlow=true;break;
+            }
+            if(!hasFlow)rows.add("Исполнения: нет данных");
         }
+        if(positive(cursorPrice))rows.add("Курсор "+fmt(cursorPrice));
         float size=10*d,lh=13*d;p.setTextSize(size);float boxW=0;for(String line:rows)boxW=Math.max(boxW,p.measureText(line));
         boxW+=12*d;float boxH=rows.size()*lh+8*d;
         if(boxW>tv.right-tv.left||boxH>bottom-top)return;
@@ -425,6 +499,6 @@ public final class MarketChart extends View{
             }
         }
     }
-    private static String compact(double n){return n>=1000000?String.format(Locale.US,"%.1fM",n/1000000):n>=1000?String.format(Locale.US,"%.1fk",n/1000):String.format(Locale.US,"%.2f",n);}
+    private static String compact(double n){if(n<0)return "−"+compact(-n);return n>=1000000?String.format(Locale.US,"%.1fM",n/1000000):n>=1000?String.format(Locale.US,"%.1fk",n/1000):String.format(Locale.US,"%.2f",n);}
     private void level(Canvas c,float left,float right,float y,int color,float top,float bottom){if(Float.isFinite(y)&&y>=top&&y<=bottom)line(c,left,y,right,y,color,1,true);}
 }

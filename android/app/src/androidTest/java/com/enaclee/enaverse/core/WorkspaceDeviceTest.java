@@ -142,7 +142,9 @@ public class WorkspaceDeviceTest{
             long printAt=end-MIN+3000;
             for(int j=0;j<128;j++)assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,printAt+j,100,.1,true,"small-"+j,false,now));
             assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,printAt+128,100,10,true,"large-print",false,now));
+            assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,printAt+129,100,.8,false,"medium-print",false,now));
             Engine.View prints=engine.view(id,now,60);assertTrue(prints.flow.get(0).markers.stream().anyMatch(m->m.notional==1000&&m.price==100&&m.buy&&m.time==printAt+128));
+            assertTrue(prints.flow.get(0).markers.stream().anyMatch(m->m.notional==80&&!m.buy&&m.threshold*5>m.notional));
             inst.runOnMainSync(()->{
                 com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(c);chart.interval(60);chart.mode(true);
                 com.enaclee.enaverse.ui.MarketPulse panel=new com.enaclee.enaverse.ui.MarketPulse(c);chart.onPanelFrame(panel::update);chart.update(view,true);
@@ -151,7 +153,7 @@ public class WorkspaceDeviceTest{
                 assertEquals(55*MIN,time.span);assertSame(time,panel.displayedTime());assertEquals(id,panel.displayedMarket());assertExecutionColors(panel,480,180);
                 float x=time.x(end-10*MIN+MIN/2),y=chart.getHeight()/2f;long touch=android.os.SystemClock.uptimeMillis();
                 motion(chart,touch,touch,android.view.MotionEvent.ACTION_DOWN,x,y);motion(chart,touch,touch+30,android.view.MotionEvent.ACTION_UP,x,y);
-                assertEquals(end-10*MIN,chart.selectedMinute());drawChartFixture(chart,480,640);assertEquals(chart.selectedMinute(),panel.displayedSelection());
+                assertEquals(end-10*MIN,chart.selectedMinute());assertTrue(Double.isFinite(chart.cursorPrice()));drawChartFixture(chart,480,640);assertEquals(chart.selectedMinute(),panel.displayedSelection());
                 chart.zoom(2);drawChartFixture(chart,480,640);assertTrue(chart.timeViewport().span<time.span);assertTrue(chart.isLive());assertSame(chart.timeViewport(),panel.displayedTime());
                 chart.restoreManualPrice(100,4);drawChartFixture(chart,640,360);assertEquals(100,chart.priceCenter(),0);assertEquals(4,chart.priceExtent(),0);
                 assertEquals(id,chart.viewportMarket());assertTrue(chart.renderReport().contains("p95"));
@@ -173,14 +175,16 @@ public class WorkspaceDeviceTest{
                         try{independent.draw(new android.graphics.Canvas(small));assertEquals(MIN,independent.displayedSpan());
                             independent.zoomHeat(2);independent.draw(new android.graphics.Canvas(small));assertEquals(30_000,independent.displayedSpan());
                             independent.resetHeat();independent.draw(new android.graphics.Canvas(small));assertEquals(5*MIN,independent.displayedSpan());
+                            independent.preferredHeatWindow(180);independent.draw(new android.graphics.Canvas(small));assertEquals(3*MIN,independent.displayedSpan());
                         }finally{small.recycle();}
                     }
                     independent.update(null,true,null);assertNull(independent.displayedMarket());assertEquals(0,independent.displayedObservations());
                 }
                 chart.footprint(false);chart.heatmap(false);chart.resetViewport();chart.expanded(true);chart.layers(true,false,false,false);chart.update(prints,true);
-                drawChartFixture(chart,640,360);assertTrue("Observed large execution must be drawn",chart.displayedPrints()>0);
-                chart.layers(false,false,false,false);drawChartFixture(chart,640,360);assertEquals(0,chart.displayedPrints());
-                chart.resetViewport();assertTrue(chart.isLive());assertTrue(Double.isNaN(chart.priceCenter()));assertEquals(-1,chart.selectedMinute());
+                chart.indicators(true,true,true,true);drawChartFixture(chart,640,360);assertEquals("Two retained large executions",2,chart.displayedPrints());
+                chart.printFilter(5);drawChartFixture(chart,640,360);assertEquals("Filter uses recorded adaptive threshold",1,chart.displayedPrints());
+                chart.indicators(false,false,false,false);chart.layers(false,false,false,false);drawChartFixture(chart,640,360);assertEquals(0,chart.displayedPrints());
+                chart.resetViewport();assertTrue(chart.isLive());assertTrue(Double.isNaN(chart.priceCenter()));assertTrue(Double.isNaN(chart.cursorPrice()));assertEquals(-1,chart.selectedMinute());
                 chart.update(null,true);assertNull(panel.displayedMarket());assertNull(panel.displayedTime());
             });
         }finally{for(String name:new String[]{db,evidence,db+".regime",db+".prospective",db+".attempts",db+".scenario-events",db+".actual-cohort"})c.deleteDatabase(name);}

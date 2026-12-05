@@ -15,10 +15,16 @@ def snap(name):
     save(name+".png",adb("exec-out","screencap","-p"))
 def dump(name):
     last=None
-    for _ in range(4):
+    for _ in range(2 if name=="02-active" else 4):
         try:
-            adb("shell","uiautomator","dump","/sdcard/enaverse-smoke.xml",timeout=20)
-            raw=adb("exec-out","cat","/sdcard/enaverse-smoke.xml");save(name+".xml",raw)
+            remote="/sdcard/enaverse-smoke-"+str(time.monotonic_ns())+".xml"
+            try:
+                result=adb("shell","uiautomator","dump","--compressed",remote,timeout=20)
+                if b"ERROR" in result or b"dumped" not in result: raise RuntimeError(result.decode(errors="replace"))
+                raw=adb("exec-out","cat",remote);save(name+".xml",raw)
+            finally:
+                try: adb("shell","rm","-f",remote)
+                except Exception: pass
             return ET.fromstring(raw)
         except Exception as e: last=e;time.sleep(2)
     raise RuntimeError("UI dump failed: "+str(last))
@@ -28,7 +34,8 @@ def tap(label,name):
         if (n.get("text","").strip().casefold()==label.casefold() or n.get("content-desc","").strip().casefold()==label.casefold()) and n.get("enabled")=="true":
             xy=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
             if len(xy)==4 and xy[2]>xy[0] and xy[3]>xy[1]:
-                adb("shell","input","tap",str((xy[0]+xy[2])//2),str((xy[1]+xy[3])//2));return
+                point=((xy[0]+xy[2])//2,(xy[1]+xy[3])//2)
+                adb("shell","input","tap",str(point[0]),str(point[1]));return point
     raise RuntimeError("Enabled control not found: "+label)
 def quality():
     raw=adb("exec-out","run-as",P,"cat","files/market-quality-last.json")
@@ -48,7 +55,8 @@ try:
     except Exception: pass # API26 has no notification runtime permission.
     adb("shell","am","start","-W","-n",P+"/.MainActivity")
     time.sleep(8);snap("01-offline")
-    tap("Запустить анализ","01-offline")
+    start_button=tap("Запустить анализ","01-offline")
+    report["start_button"]=start_button
     start=time.monotonic();last_capture=-1
     while time.monotonic()-start<155:
         time.sleep(10)
@@ -62,7 +70,26 @@ try:
             print("Checkpoint unavailable:",e,flush=True)
         if not adb("shell","pidof",P).strip(): raise RuntimeError("Application process disappeared")
     snap("02-active")
-    tap("Остановить анализ","02-active")
+    # Android UIAutomator waits for an idle accessibility tree; live redraws can
+    # prevent this. Never consume a stale XML. The fixed market-header toggle
+    # remains at the same location; verify foreground and active service before
+    # using the start button's center. USER_STOP checkpoint is still mandatory.
+    try:
+        report["stop_button"]=tap("Остановить анализ","02-active")
+        report["stop_method"]="fresh_accessibility_tree"
+    except RuntimeError as err:
+        report["accessibility_stop_error"]=str(err)
+        focused=adb("shell","dumpsys","activity","activities").decode(errors="replace")
+        services=adb("shell","dumpsys","activity","services",P).decode(errors="replace")
+        save("before-stop-activities.txt",focused.encode());save("before-stop-services.txt",services.encode())
+        if not any(P+"/" in line and "MainActivity" in line and ("mResumedActivity" in line or "topResumedActivity" in line or "ResumedActivity" in line) for line in focused.splitlines()):
+            raise RuntimeError("Cannot safely locate foreground MainActivity")
+        if "AnalysisService" not in services or not re.search(r"isForeground=true|foregroundId=701|foregroundId=0x2bd",services):
+            raise RuntimeError("Foreground analysis service not confirmed")
+        snap("02-before-coordinate-stop")
+        adb("shell","input","tap",str(start_button[0]),str(start_button[1]))
+        report["stop_method"]="same_header_toggle_coordinate_verified_foreground"
+        report["stop_button"]=start_button
     final=None
     for _ in range(18):
         time.sleep(3)
@@ -85,6 +112,14 @@ try:
     if not any(x["fresh_quotes"]>0 for x in active) or report["final"]["applied_public_messages"]<=0 or report["final"]["trade_rows"]<=0:
         report["result"]="NETWORK_OR_MARKET_DATA_UNCONFIRMED";raise RuntimeError("No proof of real quote/trade ingress; possible exchange/runner restriction")
     if report["final"]["bars_60m"]<=0: raise RuntimeError("No observed closed bars")
+    report["websocket_lifecycle"]="PASS"
+    rows=final.get("markets",[])
+    report["rest_restrictions"]=[{"market":r.get("market"),"status":r.get("rest_status")} for r in rows if re.search(r"HTTP (403|429|451)",str(r.get("rest_status","")))]
+    report["instrument_metadata_found"]=sum(r.get("instrument",{}).get("fetch")=="FOUND" for r in rows)
+    report["rest_history_pages"]=sum((r.get("history_archive") or {}).get("successful_network_pages",0) for r in rows)
+    if report["rest_restrictions"] or report["instrument_metadata_found"]==0 or report["rest_history_pages"]==0:
+        report["result"]="WS_LIFECYCLE_PASS_REST_UNVERIFIED"
+        raise RuntimeError("Real WS and stop passed; REST history/specification evidence missing or restricted. Full active acceptance not passed.")
     report["result"]="PASS_ACTIVE_SMOKE"
 except Exception as e:
     if report["result"]=="INCOMPLETE":report["result"]="FAIL"

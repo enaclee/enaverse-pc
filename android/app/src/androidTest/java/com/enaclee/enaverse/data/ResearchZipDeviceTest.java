@@ -45,8 +45,18 @@ public class ResearchZipDeviceTest{
                 MarketObservationArchive.Input latest=new MarketObservationArchive.Input(symbol,later,0,laterQuote,laterBook.levels(later,0),null,null,Collections.emptyList(),false);
                 assertEquals(1,evidence.append(Collections.singletonList(latest),later,"UNKNOWN").inserted);
             }
-            try(ScenarioEventJournal journal=new ScenarioEventJournal(app,c.getDatabasePath(ScenarioEventJournal.NAME).getAbsolutePath())){
-                String session=UUID.randomUUID().toString();
+            String session=UUID.randomUUID().toString();
+            File scenarioDb=c.getDatabasePath(ScenarioEventJournal.NAME);
+            // Exact prior schema v1, created on disk before SQLiteOpenHelper upgrades it.
+            try(SQLiteDatabase old=SQLiteDatabase.openOrCreateDatabase(scenarioDb,null)){
+                old.execSQL("CREATE TABLE scenario_events(session TEXT NOT NULL,seq INTEGER NOT NULL,build TEXT NOT NULL,m TEXT NOT NULL,generation INTEGER NOT NULL,origin INTEGER NOT NULL,observed INTEGER NOT NULL,kind TEXT NOT NULL,reason TEXT NOT NULL,journaled INTEGER NOT NULL,bid REAL,ask REAL,PRIMARY KEY(session,seq)) WITHOUT ROWID");
+                old.execSQL("CREATE INDEX scenario_market_origin ON scenario_events(m,origin,observed)");
+                old.execSQL("INSERT INTO scenario_events(session,seq,build,m,generation,origin,observed,kind,reason,journaled,bid,ask) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",new Object[]{session,1,com.enaclee.enaverse.BuildConfig.SOURCE_SHA,symbol,1,t,now,"INVALIDATED","QUOTE_CONFLICT",0,100,101});
+                old.setVersion(1);
+            }
+            try(ScenarioEventJournal journal=new ScenarioEventJournal(app,scenarioDb.getAbsolutePath())){
+                assertEquals(2,journal.getReadableDatabase().getVersion());
+                assertEquals(1,android.database.DatabaseUtils.longForQuery(journal.getReadableDatabase(),"SELECT count(*) FROM scenario_events WHERE seq=1 AND horizon_evidence IS NULL AND reason='QUOTE_CONFLICT'",null));
                 ScenarioEventJournal.Event event=new ScenarioEventJournal.Event(session,1,symbol,1,t,now,"INVALIDATED","QUOTE_CONFLICT",false,100,101);
                 journal.append(Collections.singletonList(event));journal.append(Collections.singletonList(event));
                 try{journal.append(Collections.singletonList(new ScenarioEventJournal.Event(session,1,symbol,1,t,now,"INVALIDATED","SESSION_RESET",false,100,101)));fail("Identity collision accepted");}catch(IllegalStateException expectedCollision){}

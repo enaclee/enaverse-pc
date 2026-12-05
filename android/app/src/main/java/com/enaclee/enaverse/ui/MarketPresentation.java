@@ -54,7 +54,17 @@ public final class MarketPresentation{
         if(x==null)return "Межрыночные наблюдения: нет данных.";
         LiveCrossContext.Pair p=x.pair;StringBuilder s=new StringBuilder("Spot / perpetual · ").append(p.spot).append(" / ").append(p.perpetual);
         if(p.status==LiveCrossContext.PairStatus.AVAILABLE)s.append("\nБазис mid: ").append(String.format(Locale.US,"%+.2f б.п.",p.basisBps)).append(" · разница времени ").append(p.quoteSkewMs).append(" мс");
-        else s.append("\nБазис недоступен: ").append(p.status.name());
+        else{
+            String reason;
+            switch(p.status){
+                case MISSING_PAIR:reason="нет точной пары spot/perpetual";break;
+                case METADATA_UNCONFIRMED:reason="не подтверждены спецификации или поток прерван";break;
+                case INCOMPATIBLE_SPEC:reason="разные спецификации контрактов";break;
+                case QUOTE_NOT_ALIGNED:reason="котировки не синхронизированы";break;
+                default:reason="нет свежих котировок";
+            }
+            s.append("\nБазис недоступен: ").append(reason);
+        }
         if(Double.isFinite(p.spotReturn3)&&Double.isFinite(p.perpetualReturn3))s.append("\nЗакрытые 3м: spot ").append(String.format(Locale.US,"%+.2f",p.spotReturn3)).append(" / perpetual ").append(String.format(Locale.US,"%+.2f б.п.",p.perpetualReturn3));
         s.append("\nШирина рынка: ").append(x.breadthObserved).append('/').append(x.breadthExpected).append(" других активов · рост ").append(x.up).append(" / снижение ").append(x.down).append(" / без изменения ").append(x.flat);
         if(!Double.isFinite(x.breadth))s.append(" · недостаточно пар");

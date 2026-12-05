@@ -43,14 +43,14 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
     private long lastChartMetricsElapsed=-1;
-    private Engine.View lastView;private com.enaclee.enaverse.data.ChartEvidence lastChartEvidence;private boolean scalpMode=false;private boolean[] layers={true,true,true,true};private boolean showPulsePortrait=true,showPulseFull=false,showFootprintLayer=false,showHeatmapLayer=false,showDeltaMode=false;private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
+    private Engine.View lastView;private com.enaclee.enaverse.data.ChartEvidence lastChartEvidence;private boolean scalpMode=false;private boolean[] layers={false,false,false,false};private boolean showPulsePortrait=true,showPulseFull=false,showFootprintLayer=false,showHeatmapLayer=false,showDeltaMode=false;private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
     private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
     private boolean dark=true,full=false,showDiag=false,showCross=false,showFoot=false,showResearch=false;
     private String selected="linear:BTCUSDT",sourceKey="";
     private Workspace workspace=Workspace.MARKET;
     private final EnumMap<Workspace,LinearLayout> panels=new EnumMap<>(Workspace.class);
     private final EnumMap<Workspace,Button> navigation=new EnumMap<>(Workspace.class);
-    private LinearLayout chartPanel;private ScrollView workspaceScroll;private TextView workspaceTitle,marketFacts,marketUnknown,historyIntro;
+    private LinearLayout chartPanel,marketHeader;private Button zipButton;private TextView exportNote;private ScrollView workspaceScroll;private TextView workspaceTitle,marketFacts,marketUnknown,historyIntro;
     private int modelHorizon=5;private long layoutRevision;private boolean historyBusy;private String pendingHistoryFile;private static final int EXPORT_HISTORY=718;
     private int interval=60;private long savedAnchor=Long.MAX_VALUE,savedSelection=-1;private int savedBars=55;private double savedPriceScale=1,savedPriceCenter=Double.NaN,savedPriceExtent=Double.NaN;
     private LinearLayout root,assetRow,sourceRow,intervalRow;private TextView status,price,quoteNote,forecast,structure,profile,flow,deriv,frames,footprint,cross,diag,research,fullInfo;private Button run,theme,diagToggle,crossToggle,footToggle,researchToggle;private MarketChart chart;
@@ -60,7 +60,8 @@ public final class MainActivity extends Activity {
         @Override public void onServiceDisconnected(ComponentName n){detach();service=null;render();}
     };
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
-    @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);showPulsePortrait=getPreferences(MODE_PRIVATE).getBoolean("pulsePortrait",true);showPulseFull=getPreferences(MODE_PRIVATE).getBoolean("pulseFull",false);showFootprintLayer=getPreferences(MODE_PRIVATE).getBoolean("footprintLayer",false);showHeatmapLayer=getPreferences(MODE_PRIVATE).getBoolean("heatmapLayer",false);showDeltaMode=getPreferences(MODE_PRIVATE).getBoolean("deltaMode",false);try{analyticsMode=com.enaclee.enaverse.ui.AnalyticsPanel.Mode.valueOf(getPreferences(MODE_PRIVATE).getString("analyticsMode","NONE"));}catch(IllegalArgumentException ex){analyticsMode=com.enaclee.enaverse.ui.AnalyticsPanel.Mode.NONE;}selected=getPreferences(MODE_PRIVATE).getString("market","linear:BTCUSDT");interval=getPreferences(MODE_PRIVATE).getInt("interval",60);if(!ChartSeries.valid(interval))interval=60;scalpMode=getPreferences(MODE_PRIVATE).getBoolean("cscalp",false)&&interval==60;
+    @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);showPulsePortrait=getPreferences(MODE_PRIVATE).getBoolean("pulsePortrait",false);showPulseFull=getPreferences(MODE_PRIVATE).getBoolean("pulseFull",false);showFootprintLayer=getPreferences(MODE_PRIVATE).getBoolean("footprintLayer",false);showHeatmapLayer=getPreferences(MODE_PRIVATE).getBoolean("heatmapLayer",false);showDeltaMode=getPreferences(MODE_PRIVATE).getBoolean("deltaMode",false);try{analyticsMode=com.enaclee.enaverse.ui.AnalyticsPanel.Mode.valueOf(getPreferences(MODE_PRIVATE).getString("analyticsMode","NONE"));}catch(IllegalArgumentException ex){analyticsMode=com.enaclee.enaverse.ui.AnalyticsPanel.Mode.NONE;}selected=getPreferences(MODE_PRIVATE).getString("market","linear:BTCUSDT");interval=getPreferences(MODE_PRIVATE).getInt("interval",60);if(!ChartSeries.valid(interval))interval=60;scalpMode=getPreferences(MODE_PRIVATE).getBoolean("cscalp",false)&&interval==60;
+        if(!getPreferences(MODE_PRIVATE).getBoolean("focused_ui_v1",false)){showPulsePortrait=false;showPulseFull=false;showFootprintLayer=false;showHeatmapLayer=false;showDeltaMode=false;analyticsMode=com.enaclee.enaverse.ui.AnalyticsPanel.Mode.NONE;getPreferences(MODE_PRIVATE).edit().putBoolean("focused_ui_v1",true).putBoolean("pulsePortrait",false).putBoolean("pulseFull",false).putBoolean("footprintLayer",false).putBoolean("heatmapLayer",false).putBoolean("deltaMode",false).putString("analyticsMode","NONE").apply();}
         workspace=Workspace.restore(getPreferences(MODE_PRIVATE).getString("workspace",scalpMode?"SCALP":"MARKET"));
         if(b!=null){workspace=Workspace.restore(b.getString("workspace",workspace.name()));modelHorizon=Math.max(1,Math.min(5,b.getInt("modelHorizon",5)));historyMarket=b.getString("historyMarket","");pendingHistoryFile=b.getString("pendingHistoryFile");pendingCaptureName=b.getString("pendingCaptureName");pendingDatasetName=b.getString("pendingDatasetName");pendingZipMarket=b.getString("pendingZipMarket");selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedPriceCenter=b.getDouble("priceCenter",Double.NaN);savedPriceExtent=b.getDouble("priceExtent",Double.NaN);savedSelection=b.getLong("selection",-1);}
         final Context app=getApplicationContext();snapshots.execute(()->retireLegacyLogin(app));
@@ -157,37 +158,39 @@ public final class MainActivity extends Activity {
     private void toggleFull(){saveViewport();full=!full;if(!full){workspace=Workspace.MARKET;getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace.name()).apply();}setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);build();render();}
     private void choose(String id){if(!selected.equals(id)){selected=id;getPreferences(MODE_PRIVATE).edit().putString("market",id).apply();lastView=null;chart.update(null,dark);chart.resetViewport();applyWorkspace();if(engine()==null)populateSources(Market.defaults(),id);render();}}
     private void setInterval(int sec){interval=sec;scalpMode=sec==60;getPreferences(MODE_PRIVATE).edit().putInt("interval",sec).putBoolean("cscalp",scalpMode).apply();lastView=null;chart.update(null,dark);chart.interval(sec);syncChartMode();for(Map.Entry<Integer,Button> item:intervals.entrySet())style(item.getValue(),item.getKey()==sec);render();}
-    private void syncChartMode(){if(chart!=null){chart.mode(scalpMode);chart.layers(layers[0],layers[1],layers[2],layers[3]);chart.footprint(showFootprintLayer);chart.heatmap(showHeatmapLayer);}}
+    private void syncChartMode(){if(chart!=null){chart.mode(scalpMode);boolean clusters=showFootprintLayer&&interval==60;chart.layers(false,!clusters&&!showHeatmapLayer&&layers[1],!clusters&&!showHeatmapLayer&&!layers[1]&&layers[2],false);chart.footprint(clusters);chart.heatmap(!clusters&&showHeatmapLayer);}}
+    private int chartMode(){return showFootprintLayer&&interval==60?1:showHeatmapLayer?2:layers[1]?3:layers[2]?4:0;}
     private void layerDialog(){
-        boolean[] chosen=Arrays.copyOf(layers,8);chosen[4]=full?showPulseFull:showPulsePortrait;chosen[5]=showFootprintLayer;chosen[6]=showHeatmapLayer;chosen[7]=showDeltaMode;
-        new AlertDialog.Builder(this).setTitle("Слои графика").setMultiChoiceItems(new String[]{"Крупные исполнения","Профиль объёма","Структура и уровни","Правая зона сценариев","Панель исполнений M1","Footprint · ценовые зоны M1","Liquidity Heatmap · снимки L50","Delta / CVD вместо покупок и продаж"},chosen,(d,i,on)->chosen[i]=on).setNegativeButton("Отмена",null).setPositiveButton("Применить",(d,w)->{
-            layers=Arrays.copyOf(chosen,4);
-            if(full)showPulseFull=chosen[4];else showPulsePortrait=chosen[4];
-            showFootprintLayer=chosen[5];showHeatmapLayer=chosen[6];showDeltaMode=chosen[7];if(showDeltaMode){if(full)showPulseFull=true;else showPulsePortrait=true;chosen[4]=true;}getPreferences(MODE_PRIVATE).edit().putBoolean("pulsePortrait",showPulsePortrait).putBoolean("pulseFull",showPulseFull).putBoolean("footprintLayer",showFootprintLayer).putBoolean("heatmapLayer",showHeatmapLayer).putBoolean("deltaMode",showDeltaMode).apply();
-            syncChartMode();if(pulse!=null){pulse.deltaMode(showDeltaMode);applyPanelVisibility();}
-            chart.postInvalidateOnAnimation();render();
-        }).show();
+        new AlertDialog.Builder(this).setTitle("Режим графика").setSingleChoiceItems(new String[]{"Свечи","Footprint · M1","Liquidity Heatmap","Volume Profile","Свечи + уровни"},chartMode(),(dialog,index)->{
+            showFootprintLayer=index==1;showHeatmapLayer=index==2;layers=new boolean[]{false,index==3,index==4,false};
+            getPreferences(MODE_PRIVATE).edit().putBoolean("footprintLayer",showFootprintLayer).putBoolean("heatmapLayer",showHeatmapLayer).apply();
+            if(index==1&&interval!=60)setInterval(60);chart.resetViewport();layoutRevision++;syncChartMode();dialog.dismiss();render();
+        }).setNegativeButton("Отмена",null).show();
     }
     private void addExecutionPanel(LinearLayout parent){
         pulse=new com.enaclee.enaverse.ui.MarketPulse(this);pulse.setTag("market-flow-panel");pulse.deltaMode(showDeltaMode);
-        parent.addView(pulse,new LinearLayout.LayoutParams(-1,dp(full?74:118)));
-        analytics=new com.enaclee.enaverse.ui.AnalyticsPanel(this);parent.addView(analytics,new LinearLayout.LayoutParams(-1,dp(full?90:126)));
-        chart.onPanelFrame(frame->{pulse.update(frame);analytics.update(frame);});applyPanelVisibility();
+        parent.addView(pulse,new LinearLayout.LayoutParams(-1,dp(full?100:156)));
+        analytics=new com.enaclee.enaverse.ui.AnalyticsPanel(this);parent.addView(analytics,new LinearLayout.LayoutParams(-1,dp(full?100:156)));
+        chart.onPanelFrame(frame->{if(pulse.getVisibility()==View.VISIBLE)pulse.update(frame);if(analytics.getVisibility()==View.VISIBLE)analytics.update(frame);});applyPanelVisibility();
     }
     private void applyPanelVisibility(){
-        boolean show=(full?showPulseFull:showPulsePortrait)&&(!full||analyticsMode==com.enaclee.enaverse.ui.AnalyticsPanel.Mode.NONE);
+        boolean show=(full?showPulseFull:showPulsePortrait)&&analyticsMode==com.enaclee.enaverse.ui.AnalyticsPanel.Mode.NONE;
         if(pulse!=null)pulse.setVisibility(show?View.VISIBLE:View.GONE);
         if(analytics!=null)analytics.mode(analyticsMode);
     }
     private void chooseAnalytics(){
         com.enaclee.enaverse.ui.AnalyticsPanel.Mode[] options=com.enaclee.enaverse.ui.AnalyticsPanel.Mode.values();
-        new AlertDialog.Builder(this).setTitle("Аналитическая панель").setSingleChoiceItems(new String[]{"Выключена","Open Interest","Spot / Perpetual Basis","Momentum / Volatility","Forecast Distribution"},analyticsMode.ordinal(),(dialog,index)->{
-            analyticsMode=options[index];getPreferences(MODE_PRIVATE).edit().putString("analyticsMode",analyticsMode.name()).apply();applyPanelVisibility();chart.postInvalidateOnAnimation();dialog.dismiss();render();
+        int selectedPanel=analyticsMode==com.enaclee.enaverse.ui.AnalyticsPanel.Mode.NONE?((full?showPulseFull:showPulsePortrait)?1:0):analyticsMode.ordinal()+1;
+        new AlertDialog.Builder(this).setTitle("Дополнительная панель").setSingleChoiceItems(new String[]{"Без панели","Delta / CVD","Open Interest","Spot / Perpetual","Momentum / Volatility","Качество прогноза"},selectedPanel,(dialog,index)->{
+            analyticsMode=index<=1?options[0]:options[index-1];showDeltaMode=index==1;
+            if(full)showPulseFull=index==1;else showPulsePortrait=index==1;
+            getPreferences(MODE_PRIVATE).edit().putString("analyticsMode",analyticsMode.name()).putBoolean("pulsePortrait",showPulsePortrait).putBoolean("pulseFull",showPulseFull).putBoolean("deltaMode",showDeltaMode).apply();
+            if(pulse!=null)pulse.deltaMode(showDeltaMode);layoutRevision++;applyPanelVisibility();chart.postInvalidateOnAnimation();dialog.dismiss();render();
         }).setNegativeButton("Отмена",null).show();
     }
     private void toolbar(LinearLayout parent){
         intervalRow=horizontal();intervals.clear();for(int sec:ChartSeries.INTERVALS){Button b=btn(MarketChart.label(sec));intervals.put(sec,b);style(b,sec==interval);b.setOnClickListener(v->setInterval(sec));addButton(intervalRow,b);}horizontalScroll(parent,intervalRow);
-        LinearLayout row=horizontal();Button layer=btn("Слои"),indicator=btn("Аналитика"),minus=btn("−"),plus=btn("+"),screen=btn(full?"Выйти":"На весь экран");indicator.setOnClickListener(v->chooseAnalytics());
+        LinearLayout row=horizontal();Button layer=btn("График"),indicator=btn("Панель"),minus=btn("−"),plus=btn("+"),screen=btn(full?"Выйти":"На весь экран");indicator.setOnClickListener(v->chooseAnalytics());
         layer.setOnClickListener(v->layerDialog());minus.setOnClickListener(v->chart.zoom(.75f));plus.setOnClickListener(v->chart.zoom(1.33f));screen.setOnClickListener(v->toggleFull());
         addButton(row,layer);addButton(row,indicator);addButton(row,minus);addButton(row,plus);addButton(row,screen);horizontalScroll(parent,row);
     }
@@ -211,83 +214,33 @@ public final class MainActivity extends Activity {
             button.setOnClickListener(v->selectWorkspace(w));nav.addView(button,new LinearLayout.LayoutParams(0,-2,1));
         }shell.addView(nav);
         shell.requestApplyInsets();
-        root=content;
+        root=content;marketHeader=column();content.addView(marketHeader);root=marketHeader;
         LinearLayout state=horizontal();root.addView(state);status=text("Подключение…",12,true);state.addView(status,new LinearLayout.LayoutParams(0,-2,1));
         run=btn("Запустить анализ");run.setOnClickListener(v->{if(service!=null&&service.active())stopSession();else startSession();});state.addView(run);
         assetRow=horizontal();for(String a:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE","GOLD")){Button b=btn(a);assets.put(a,b);b.setOnClickListener(v->choose("linear:"+(a.equals("GOLD")?"XAUUSDT":a+"USDT")));addButton(assetRow,b);}horizontalScroll(root,assetRow);
-        sourceRow=horizontal();horizontalScroll(root,sourceRow);
+        sourceRow=horizontal();horizontalScroll(root,sourceRow);root=content;
         chartPanel=column();chartPanel.setTag("panel-CHART");content.addView(chartPanel);root=chartPanel;
-        LinearLayout quote=card("Рынок");price=text("—",26,false);price.setTypeface(null,Typeface.BOLD);quote.addView(price);quoteNote=text("Нет свежей котировки",13,true);quote.addView(quoteNote);
+        LinearLayout quote=horizontal();price=text("—",24,false);price.setTypeface(null,Typeface.BOLD);quote.addView(price,new LinearLayout.LayoutParams(0,-2,1));quoteNote=text("Нет котировки",12,true);quote.addView(quoteNote);root.addView(quote);
         marketFacts=text("Ожидание данных",14,false);marketUnknown=text("",12,true);
-        LinearLayout tools=horizontal();Button compare=btn("Сравнить рынки"),note=btn("Заметка");compare.setOnClickListener(v->compareMarkets());note.setOnClickListener(v->captureObservation());addButton(tools,compare);addButton(tools,note);horizontalScroll(quote,tools);
         toolbar(root);
-        chart=new MarketChart(this);chart.setTag("market-chart");chart.setContentDescription("График рынка; масштаб двумя пальцами; двойное касание — к текущей цене");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);root.addView(chart,new LinearLayout.LayoutParams(-1,dp(390)));
-        root.addView(text("Два пальца — масштаб. Двойное касание — к текущей цене. CScalp автоматически работает на 1м.",12,true));
+        chart=new MarketChart(this);chart.setTag("market-chart");chart.setContentDescription("График рынка; масштаб двумя пальцами; двойное касание — к текущей цене");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);root.addView(chart,new LinearLayout.LayoutParams(-1,dp(430)));
+
         addExecutionPanel(root);
         scalpInfo=text("Ожидание свежих данных",15,false);root.addView(scalpInfo);
         LinearLayout facts=card("Наблюдаемое состояние");facts.addView(marketFacts);facts.addView(marketUnknown);
         pulseSummary=text("Нет наблюдавшихся сделок.",13,true);root.addView(pulseSummary);
         footprint=text("",12,true);root.addView(footprint);
-        Button exportHere=btn("Экспорт данных");exportHere.setOnClickListener(v->selectWorkspace(Workspace.EXPORT));root.addView(exportHere);
+
         root=panel(content,Workspace.EXPORT);
         LinearLayout export=card("Экспорт для проверки");
-        export.addView(text("Один ZIP: история, прогнозы, модели, проверки, датасеты и журналы по папкам. Только существующие локальные данные. Для целостности архива анализ должен быть остановлен.",13,true));
-        Button zip=btn("Сохранить ZIP");zip.setContentDescription("Сохранить ZIP");zip.setOnClickListener(v->chooseZip());export.addView(zip);
-        Button historyTools=btn("История и запись событий");historyTools.setContentDescription("История и запись событий");historyTools.setOnClickListener(v->selectWorkspace(Workspace.HISTORY));export.addView(historyTools);
-        Button researchTools=btn("Дополнительные исследования");researchTools.setContentDescription("Дополнительные исследования");researchTools.setOnClickListener(v->selectWorkspace(Workspace.RESEARCH));export.addView(researchTools);
+        exportNote=text("Все сохранённые рыночные данные и диагностика одним архивом. Анализ автоматически остановится.",13,true);export.addView(exportNote);
+        zipButton=btn("Сохранить ZIP");zipButton.setContentDescription("Сохранить ZIP");zipButton.setOnClickListener(v->chooseZip());export.addView(zipButton);
         root=panel(content,Workspace.SETTINGS);
         theme=btn(dark?"Светлая тема":"Тёмная тема");theme.setOnClickListener(v->{saveViewport();dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();build();render();});root.addView(theme);
         LinearLayout updates=card("Обновление приложения");
         updateStatus=text("Установлено: "+AppUpdater.installedName(this),13,true);updates.addView(updateStatus);
         updateButton=btn("Проверить обновления");updateButton.setOnClickListener(v->checkUpdate());updates.addView(updateButton);
         maintenanceStatus=text("",12,true);root.addView(maintenanceStatus);
-        root=panel(content,Workspace.HISTORY);
-        LinearLayout historyCard=card("Журнал прогнозов");historyIntro=text("Выбери рынок и открой журнал. Исторический экран и будущие проверки не смешиваются.",13,true);historyCard.addView(historyIntro);
-        Button historyOpen=btn("Открыть журнал · фильтры");historyOpen.setOnClickListener(v->historyDialog());historyCard.addView(historyOpen);
-        Button statusHistory=btn("Причины отсутствия прогноза");statusHistory.setOnClickListener(v->attemptHistoryDialog());historyCard.addView(statusHistory);
-        Button archiveMarket=btn("Рынок из локального архива");archiveMarket.setOnClickListener(v->archiveMarkets(""));historyCard.addView(archiveMarket);
-        Button notes=btn("Сохранённые наблюдения");notes.setOnClickListener(v->showObservations());historyCard.addView(notes);
-        Button gap=btn("Качество истории · 7 суток");gap.setOnClickListener(v->historyQuality());historyCard.addView(gap);
-        Button historyAudit=btn("Проверка исходов и baseline · live-выбор");historyAudit.setOnClickListener(v->journalAudit());historyCard.addView(historyAudit);
-        Button historyForward=btn("Будущие проверки · live-выбор");historyForward.setOnClickListener(v->actualCohortDialog());historyCard.addView(historyForward);
-        LinearLayout captureCard=card("Запись рыночных событий");
-        captureStatus=text("Запись выключена. Выбери рынок и останови анализ перед запуском записи.",12,true);captureCard.addView(captureStatus);
-        Button captureButton=btn("Запустить анализ с записью выбранного рынка");captureButton.setOnClickListener(v->{
-            if(service==null||service.active()||AnalysisService.maintenance()){set(captureStatus,"Сначала останови анализ.");return;}
-            final String id=selected;new AlertDialog.Builder(this).setTitle("Запись "+id).setMessage("Только публичные WebSocket-события этого рынка. До 32 МиБ за сессию, до 128 МиБ суммарно. При заполнении запись остановится, анализ продолжится. Старые файлы не удаляются. Проверка и экспорт доступны в архиве событий после остановки анализа.").setNegativeButton("Отмена",null).setPositiveButton("Запустить",(d,w)->startSession(id)).show();
-        });captureCard.addView(captureButton);
-        Button captureArchive=btn("Архив событий · проверка и экспорт");captureArchive.setOnClickListener(v->chooseCapture());captureCard.addView(captureArchive);
-        root=panel(content,Workspace.RESEARCH);
-        LinearLayout index=card("Исследовательская память");index.addView(text("Проверенные результаты, причины отказа, кандидаты и следующие проверки. Не торговые сигналы.",13,true));
-        Button results=btn("Журнал гипотез и моделей");results.setOnClickListener(v->researchIndex());index.addView(results);
-        Button latest=btn("Последнее исследование · доказательства");latest.setOnClickListener(v->runHypothesis(null,5,1));index.addView(latest);
-        LinearLayout datasets=card("Датасеты и методы проверки");
-        datasets.addView(text("Фиксированные M1-выборки текущего рынка. Строгая доступность, без обучения и без подмены пропусков.",12,true));
-        archiveStatus=text("Расширенная история не активна",12,true);datasets.addView(archiveStatus);
-        Button archive=btn("Загрузить / продолжить 90 суток M1");archive.setOnClickListener(v->{
-            if(service==null||service.active()||AnalysisService.maintenance()){set(archiveStatus,"Сначала останови анализ.");return;}
-            String id=selected;new AlertDialog.Builder(this).setTitle("История "+id).setMessage("Один выбранный рынок, фиксированный диапазон до 90 суток. До шести страниц за REST цикл (15 минут). Курсор сохраняется после записи; при остановке можно продолжить. Пропуски не заполняются, доступность данных задним числом не меняется.").setNegativeButton("Отмена",null).setPositiveButton("Запустить",(d,w)->startSession(null,id)).show();
-        });datasets.addView(archive);
-        Button freeze=btn("Зафиксировать датасет");freeze.setOnClickListener(v->chooseDataset());datasets.addView(freeze);
-        Button prospective=btn("Будущая проверка · 24 часа");prospective.setOnClickListener(v->prospectiveDialog());datasets.addView(prospective);
-        Button prospectiveResult=btn("Зафиксировать итог / экспорт");prospectiveResult.setOnClickListener(v->prospectiveResult());datasets.addView(prospectiveResult);
-        Button actual=btn("Forecast / CScalp · будущая проверка");actual.setOnClickListener(v->actualCohortDialog());datasets.addView(actual);
-        Button journalAudit=btn("Проверить Forecast / CScalp · 7 суток");journalAudit.setOnClickListener(v->journalAudit());datasets.addView(journalAudit);
-        Button multi=btn("Многорыночная проверка · 3 суток");multi.setOnClickListener(v->multiMarketDialog(0));datasets.addView(multi);
-        Button scalpV2=btn("L07 · CScalp v2 / Own и Peer");scalpV2.setOnClickListener(v->multiMarketDialog(1));datasets.addView(scalpV2);
-        Button scalpCal=btn("L08 · CScalp / проверка интервалов");scalpCal.setOnClickListener(v->multiMarketDialog(2));datasets.addView(scalpCal);
-        Button flowStudy=btn("L07 · Поток исполнений / ablation");flowStudy.setOnClickListener(v->flowAblationDialog());datasets.addView(flowStudy);
-        Button modelCatalog=btn("L07 · Реестр моделей и ограничения");modelCatalog.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Реестр моделей").setMessage(com.enaclee.enaverse.core.ResearchStudyRegistry.report()).setPositiveButton("Закрыть",null).show());datasets.addView(modelCatalog);
-        Button hypotheses=btn("L09 · Поиск закономерностей");hypotheses.setOnClickListener(v->hypothesisDialog());datasets.addView(hypotheses);
-        Button lifecycle=btn("L10 · Жизненный цикл моделей");lifecycle.setOnClickListener(v->lifecycleDialog());datasets.addView(lifecycle);
-        Button attempts=btn("Происхождение прогнозов · 7 суток");attempts.setOnClickListener(v->attemptReport());datasets.addView(attempts);
-        Button integrity=btn("Целостность исследований / лимиты");integrity.setOnClickListener(v->researchIntegrity());datasets.addView(integrity);
-        Button browse=btn("Проверить сохранённый датасет");browse.setOnClickListener(v->browseDatasets());datasets.addView(browse);
-        // Keep every existing action, but hide the advanced methods until requested.
-        LinearLayout methods=column();while(datasets.getChildCount()>2){View child=datasets.getChildAt(2);datasets.removeViewAt(2);methods.addView(child);}methods.setVisibility(View.GONE);Button methodsToggle=btn("Методы и запуск исследований");methodsToggle.setOnClickListener(v->{boolean open=methods.getVisibility()!=View.VISIBLE;methods.setVisibility(open?View.VISIBLE:View.GONE);methodsToggle.setText(open?"Свернуть методы":"Методы и запуск исследований");});datasets.addView(methodsToggle);datasets.addView(methods);
-        LinearLayout featureCard=card("Общие признаки · L04");
-        featureCard.addView(text("Исследовательские значения с формулами, источниками и временем доступности. Не торговый сигнал.",12,true));
-        Button featureButton=btn("Рассчитать признаки выбранного рынка");featureButton.setOnClickListener(v->showFeatures(featureButton));featureCard.addView(featureButton);
         root=panels.get(Workspace.SETTINGS);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);
         Button about=btn("О приложении");about.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("О приложении").setMessage(BuildIdentity.report()).setPositiveButton("Закрыть",null).show());diagnostics.addView(about);
@@ -326,13 +279,14 @@ public final class MainActivity extends Activity {
     private void applyWorkspace(){
         syncBack();
         if(full)return;workspaceTitle.setText(workspace==Workspace.HISTORY||workspace==Workspace.RESEARCH?"Экспорт":workspace.label);
+        if(marketHeader!=null)marketHeader.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         if(chartPanel!=null)chartPanel.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         for(Map.Entry<Workspace,LinearLayout> e:panels.entrySet())e.getValue().setVisibility(e.getKey()==workspace?View.VISIBLE:View.GONE);
         for(Map.Entry<Workspace,Button> e:navigation.entrySet())style(e.getValue(),e.getKey()==workspace||e.getKey()==Workspace.EXPORT&&(workspace==Workspace.HISTORY||workspace==Workspace.RESEARCH));
         if(historyIntro!=null)set(historyIntro,archiveSelection()+"\nОпубликованные точки и наблюдаемые причины отсутствия прогноза — раздельно.");
     }
     private void selectWorkspace(Workspace w){
-        workspace=w;layoutRevision++;
+        workspace=w==Workspace.HISTORY||w==Workspace.RESEARCH?Workspace.EXPORT:w;layoutRevision++;
         scalpMode=interval==60;
         getPreferences(MODE_PRIVATE).edit().putString("workspace",w.name()).putBoolean("cscalp",scalpMode).apply();syncChartMode();applyWorkspace();if(workspaceScroll!=null)workspaceScroll.scrollTo(0,0);render();
     }
@@ -871,7 +825,8 @@ public final class MainActivity extends Activity {
         if(!ok)set(captureStatus,"Останови анализ и повтори экспорт.");
     }
     private void chooseZip(){
-        if(service==null||service.active()||AnalysisService.maintenance()){Toast.makeText(this,"Останови анализ перед экспортом.",Toast.LENGTH_LONG).show();return;}
+        if(service==null||AnalysisService.maintenance()){Toast.makeText(this,"Ядро занято или ещё подключается.",Toast.LENGTH_LONG).show();return;}
+        if(Build.VERSION.SDK_INT>=29){writeZip(null,selected,0);return;}
         pendingZipMarket=selected;
         Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ENAVERSE-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".zip");
         try{startActivityForResult(i,EXPORT_ZIP);}catch(ActivityNotFoundException ex){pendingZipMarket=null;Toast.makeText(this,"Выбор папки недоступен",Toast.LENGTH_LONG).show();}
@@ -879,9 +834,9 @@ public final class MainActivity extends Activity {
     private void writeZip(Uri uri,String market,int attempt){
         if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->writeZip(uri,market,attempt+1),150);return;}
         if(isDestroyed())return;final Context app=getApplicationContext();final String snapshot=lastMarketSnapshot.startsWith(market+"\n")?lastMarketSnapshot:"Нет сохранённого снимка выбранного рынка.";
-        final String[] report={null};boolean ok=AnalysisService.maintain(service,()->report[0]=com.enaclee.enaverse.data.ResearchZip.export(app,uri,market,snapshot),error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"ZIP сохранён и проверен":"Экспорт не подтверждён").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
-        if(!ok)Toast.makeText(this,"Останови анализ и повтори экспорт.",Toast.LENGTH_LONG).show();
-        else Toast.makeText(this,"Формирование архива…",Toast.LENGTH_LONG).show();
+        final String[] report={null};boolean ok=AnalysisService.stopAndMaintain(service,()->report[0]=uri==null?com.enaclee.enaverse.data.ResearchZip.exportDownloads(app,market,snapshot):com.enaclee.enaverse.data.ResearchZip.export(app,uri,market,snapshot),error->{if(!isDestroyed()){set(exportNote,error==null?"ZIP сохранён и проверен. Анализ остановлен.":"Не удалось сохранить ZIP: "+error);if(zipButton!=null)zipButton.setEnabled(true);new AlertDialog.Builder(this).setTitle(error==null?"ZIP сохранён":"Ошибка экспорта").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();render();}});
+        if(!ok)Toast.makeText(this,"Ядро занято, повтори после завершения операции.",Toast.LENGTH_LONG).show();
+        else{set(exportNote,"Останавливаем анализ и сохраняем ZIP…");if(zipButton!=null)zipButton.setEnabled(false);}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);if(request==EXPORT_ZIP){String market=pendingZipMarket;pendingZipMarket=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&market!=null)writeZip(data.getData(),market,0);return;}if(request==EXPORT_DATASET){String name=pendingDatasetName;pendingDatasetName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportDataset(data.getData(),name);return;}if(request==EXPORT_HISTORY){String name=pendingHistoryFile;pendingHistoryFile=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeHistory(data.getData(),name);else if(name!=null&&name.matches("history-page-[0-9]+\\.json"))new File(getCacheDir(),name).delete();return;}if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}if(request==712){if(getPackageManager().canRequestPackageInstalls())installUpdate();else updateMessage("Разрешение не предоставлено");return;}
@@ -890,7 +845,7 @@ public final class MainActivity extends Activity {
     private void startSession(String captureMarket){startSession(captureMarket,null);}
     private void startSession(String captureMarket,String archiveMarket){if(!visible||AnalysisService.maintenance()||service!=null&&service.active())return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{Intent i=new Intent(this,AnalysisService.class);if(captureMarket!=null)i.putExtra(AnalysisService.CAPTURE_MARKET,captureMarket);if(archiveMarket!=null)i.putExtra(AnalysisService.ARCHIVE_MARKET,archiveMarket);startForegroundService(i);set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
     private void stopSession(){startService(new Intent(this,AnalysisService.class).setAction(AnalysisService.STOP));}
-    private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},350);}
+    private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},650);}
     private static String f(double d){return Double.isFinite(d)?String.format(Locale.US,"%.6g",d):"—";}
     private static String pc(double d){return Double.isFinite(d)?String.format(Locale.US,"%.1f%%",100*d):"—";}
     private static String price(double d){return !Double.isFinite(d)?"—":String.format(Locale.US,d>=100?"%,.2f":d>=1?"%.4f":"%.6f",d);}
@@ -951,6 +906,8 @@ public final class MainActivity extends Activity {
         if(archiveStatus!=null&&service!=null)set(archiveStatus,service.archiveReport());
         Engine e=engine();if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
         if(!full){String label=service!=null&&service.active()?"Остановить анализ":"Запустить анализ";set(run,label);run.setEnabled(service!=null&&!AnalysisService.maintenance());}
+        if(zipButton!=null)zipButton.setEnabled(service!=null&&!AnalysisService.maintenance());
+        if(!full&&!workspace.chart()&&!(workspace==Workspace.SETTINGS&&showDiag))return;
         if(e==null){if(pulse!=null)pulse.update(null);if(analytics!=null)analytics.update(null);set(pulseSummary,"Нет активных данных");lastView=null;set(status,service==null?"Подключение к ядру…":service.status());set(price,"—");set(quoteNote,"Анализ остановлен");set(marketFacts,"Нет активных данных");set(marketUnknown,"Запусти анализ, чтобы получить свежие наблюдения.");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}
         if(!visible||isDestroyed()||chart.interacting()||!snapshotBusy.compareAndSet(false,true))return;
         final String wanted=selected;final long layout=layoutRevision;final int tf=interval;final boolean mode=scalpMode,details=showDiag&&!full&&workspace==Workspace.SETTINGS,archiveLayers=layers[1]||showFootprintLayer||showHeatmapLayer||(full?showPulseFull:showPulsePortrait)||analyticsMode==com.enaclee.enaverse.ui.AnalyticsPanel.Mode.OI||analyticsMode==com.enaclee.enaverse.ui.AnalyticsPanel.Mode.BASIS,pairArchive=analyticsMode==com.enaclee.enaverse.ui.AnalyticsPanel.Mode.BASIS;
@@ -985,14 +942,14 @@ public final class MainActivity extends Activity {
             String q=v.quote==null?(v.bars.isEmpty()?"—":price(v.bars.get(v.bars.size()-1).c)):price(v.quote.mid());
             chart.update(v,dark,evidence);if(chart.interacting())return;
             long elapsed=android.os.SystemClock.elapsedRealtime();Engine activeEngine=engine();if(activeEngine!=null&&(lastChartMetricsElapsed<0||elapsed-lastChartMetricsElapsed>=10000)){lastChartMetricsElapsed=elapsed;activeEngine.chartPerformance(chart.renderMetrics());}
-            String summary=interval==60?MarketPresentation.scenario(v,now):"CScalp — на графике 1м. Здесь показаны наблюдаемые цены.";
+            String summary=MarketPresentation.brief(v,now);
             if(full){set(price,name+"   "+q);set(fullInfo,chart.selectedMinute()<0?summary:candleDetail(v,true));return;}
-            set(status,overview.split("\n",2)[0]);set(price,q);set(quoteNote,name+" · "+MarketPresentation.marketQuality(v,now,android.os.SystemClock.elapsedRealtime()));
-            set(marketFacts,MarketPresentation.movement(v,now));set(marketUnknown,"");
+            set(status,overview.split("\n",2)[0]);set(price,q);set(quoteNote,v.quote==null?"Последнее закрытие":"Свежая котировка");
+            set(marketFacts,MarketPresentation.contextBrief(v));set(marketUnknown,"");
             populateSources(markets,selected);set(scalpInfo,summary);
-            set(pulseSummary,MarketPresentation.flowSummary(v,now));
-            set(footprint,chart.selectedMinute()<0?"":candleDetail(v,false));
-            lastMarketSnapshot=v.market.id+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+summary+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
+            set(pulseSummary,"");
+            set(footprint,chart.selectedMinute()<0?"":candleDetail(v,true));
+            lastMarketSnapshot=v.market.id+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+MarketPresentation.scenario(v,now)+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
             if(showDiag)set(diag,diagnostics+"\n"+chart.renderReport());
         }catch(Exception ex){if(full)set(fullInfo,"Ошибка отображения: "+ex.getClass().getSimpleName());else set(status,"Ошибка отображения: "+ex.getClass().getSimpleName());}
     }

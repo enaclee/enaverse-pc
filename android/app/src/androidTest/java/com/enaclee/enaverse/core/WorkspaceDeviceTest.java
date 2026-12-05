@@ -80,16 +80,13 @@ public class WorkspaceDeviceTest{
             });
             screenshot(inst,"market-chart-offline");
             inst.runOnMainSync(()->{scrollParent(chart).scrollTo(0,0);View research=find(root,"Экспорт");assertNotNull(research);research.performClick();assertFalse(chart.isShown());assertTrue(root.findViewWithTag("panel-EXPORT").isShown());});
-            inst.runOnMainSync(()->{assertTrue(find(root,"Сохранить ZIP").isShown());assertNull(find(root,"CScalp"));assertNull(find(root,"Исследования"));assertNull(find(root,"История"));find(root,"Дополнительные исследования").performClick();assertTrue(root.findViewWithTag("panel-RESEARCH").isShown());});
-            screenshot(inst,"research");
-            inst.runOnMainSync(()->{find(root,"Экспорт").performClick();find(root,"История и запись событий").performClick();assertTrue(root.findViewWithTag("panel-HISTORY").isShown());assertFalse(root.findViewWithTag("panel-RESEARCH").isShown());});
-            screenshot(inst,"history");
-            inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
-            inst.runOnMainSync(()->assertTrue(root.findViewWithTag("panel-EXPORT").isShown()));
-            // Real Android Back event returns to the market rather than closing the activity.
+            inst.runOnMainSync(()->{assertTrue(find(root,"Сохранить ZIP").isShown());assertNull(find(root,"Дополнительные исследования"));assertNull(find(root,"История и запись событий"));assertNull(root.findViewWithTag("panel-RESEARCH"));assertNull(root.findViewWithTag("panel-HISTORY"));});
+            screenshot(inst,"export");
+            // Real Android Back returns to market.
             inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
             inst.runOnMainSync(()->{assertFalse(activity.isFinishing());assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-EXPORT").isShown());});
-            inst.runOnMainSync(()->{find(root,"Настройки").performClick();assertTrue(root.findViewWithTag("panel-SETTINGS").isShown());find(root,"Рынок").performClick();assertSame(chart,root.findViewWithTag("market-chart"));assertTrue(chart.isShown());});
+            inst.runOnMainSync(()->{find(root,"Настройки").performClick();assertTrue(root.findViewWithTag("panel-SETTINGS").isShown());});screenshot(inst,"settings");
+            inst.runOnMainSync(()->{find(root,"Рынок").performClick();assertSame(chart,root.findViewWithTag("market-chart"));assertTrue(chart.isShown());});
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
         assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));
     }

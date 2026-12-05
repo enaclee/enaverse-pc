@@ -23,6 +23,13 @@ public final class AnalysisService extends Service {
         if(maintenance||service==null||service.active())return false;maintenance=true;
         worker.execute(()->{String error=null;try{task.run();}catch(Exception e){error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}final String result=error;new Handler(Looper.getMainLooper()).post(()->{maintenance=false;done.accept(result);});});return true;
     }
+    /** UI thread: stop first, then queue export behind every start/teardown on the same worker.
+     * User action explicitly requests a stopped snapshot; do not silently restart analysis. */
+    public static boolean stopAndMaintain(AnalysisService service,Maintenance task,java.util.function.Consumer<String> done){
+        if(maintenance||service==null||service.destroyed)return false;
+        if(service.active()){lastTermination="USER_EXPORT";service.halt();}
+        return maintain(service,task,done);
+    }
     private final LocalBinder binder=new LocalBinder();
     public static final String CAPTURE_MARKET="capture_market",ARCHIVE_MARKET="archive_market";
     public String archiveReport(){BybitFeed f=feed;return f==null?"Расширенная история не активна; курсор сохраняется локально":f.archiveReport();}

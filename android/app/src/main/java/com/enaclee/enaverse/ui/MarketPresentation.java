@@ -23,6 +23,24 @@ public final class MarketPresentation{
     public static String evidence(boolean available,boolean journaled){
         return !available?"Нет доступного сценария":journaled?"Экспериментальный прогноз в журнале · независимая проверка не подтверждена":"Исторические аналоги · не опубликованный прогноз";
     }
+    /** Compact observational context. Historical analogs and unqualified forecasts never become a direction signal. */
+    public static String brief(Engine.View v,long now){
+        if(v==null||v.quote==null)return "Нет свежей котировки";
+        String impulse="Импульс: нет данных";
+        if(v.observed!=null)for(LiveMarketState.Window w:v.observed.windows)if(w.seconds==15&&w.direction!=LiveMarketState.Direction.UNAVAILABLE){
+            impulse="15с: "+(w.direction==LiveMarketState.Direction.UP?"рост":w.direction==LiveMarketState.Direction.DOWN?"снижение":"в пределах спреда")+" "+String.format(Locale.US,"%+.2f%%",w.changeBps/100);
+            if(w.tradeObserved&&w.buyNotional+w.sellNotional>0)impulse+=" · Δ "+String.format(Locale.US,"%+.0f%%",100*(w.buyNotional-w.sellNotional)/(w.buyNotional+w.sellNotional));break;
+        }
+        return impulse+"\nПрогноз: независимое качество не подтверждено";
+    }
+    public static String contextBrief(Engine.View v){
+        if(v==null)return "Нет наблюдений";
+        StringBuilder s=new StringBuilder();for(MarketContext.ClosedFrame f:v.closedFrames){
+            if(s.length()>0)s.append("   ");s.append(f.minutes==60?"H1":"M"+f.minutes).append(" ");
+            s.append(f.direction==MarketContext.Direction.UNAVAILABLE?"—":String.format(Locale.US,"%+.2f%%",f.changeBps/100));
+        }
+        return s.toString();
+    }
     public static String scenario(Engine.View v,long now){
         if(v==null||v.quote==null||!v.barsFresh(now))return "Нет свежих данных для сценария.";
         if(v.scenarioState==ScenarioGuard.State.SELECTION_CHANGED)return "Сценарий закрыт при смене инструмента. Ожидается новая закрытая минута.";

@@ -71,6 +71,27 @@ public final class ResearchZip{
             out.putNextEntry(new ZipEntry("manifest.json"));out.write(manifest.toString(2).getBytes(StandardCharsets.UTF_8));out.closeEntry();
         }
     }
+    /** Scoped-storage Downloads, pending until the existing byte-for-byte verification succeeds. */
+    @android.annotation.TargetApi(29)
+    public static String exportDownloads(Context c,String market,String snapshot)throws Exception{
+        if(android.os.Build.VERSION.SDK_INT<29)throw new IOException("Требуется выбор файла");
+        String name="ENAVERSE-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss-SSS",Locale.US).format(new Date())+".zip";
+        android.content.ContentValues values=new android.content.ContentValues();
+        values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,name);
+        values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"application/zip");
+        values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,android.os.Environment.DIRECTORY_DOWNLOADS);
+        values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);
+        android.content.ContentResolver resolver=c.getContentResolver();
+        Uri uri=resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+        if(uri==null)throw new IOException("Не удалось создать ZIP в загрузках");
+        boolean published=false;
+        try{
+            String verified=export(c,uri,market,snapshot);
+            values.clear();values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);
+            if(resolver.update(uri,values,null,null)!=1)throw new IOException("Не удалось опубликовать проверенный ZIP");
+            published=true;return "Загрузки / "+name+"\n"+verified;
+        }finally{if(!published)try{resolver.delete(uri,null,null);}catch(RuntimeException ignored){}}
+    }
     public static String export(Context c,Uri uri,String market,String snapshot)throws Exception{
         if(c.getCacheDir().getUsableSpace()<128L*1024*1024)throw new IOException("Недостаточно места");
         File tmp=File.createTempFile("research-export-",".zip",c.getCacheDir());

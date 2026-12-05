@@ -28,8 +28,8 @@ public final class MarketChart extends View{
     private java.util.function.Consumer<PanelFrame> panelListener=f->{};
     /** Single coherent reference to the actual drawn snapshot and its UTC viewport. UI-thread only. */
     public static final class PanelFrame{
-        public final Engine.View snapshot;public final ChartViewport.Time time;public final long selection;public final int width;public final boolean dark;
-        PanelFrame(Engine.View s,ChartViewport.Time t,long selection,int width,boolean dark){snapshot=s;time=t;this.selection=selection;this.width=width;this.dark=dark;}
+        public final Engine.View snapshot;public final ChartViewport.Time time;public final long selection;public final int width;public final boolean dark;public final com.enaclee.enaverse.data.ChartEvidence evidence;
+        PanelFrame(Engine.View s,ChartViewport.Time t,long selection,int width,boolean dark,com.enaclee.enaverse.data.ChartEvidence evidence){snapshot=s;time=t;this.selection=selection;this.width=width;this.dark=dark;this.evidence=evidence;}
     }
     public void onPanelFrame(java.util.function.Consumer<PanelFrame> listener){panelListener=Objects.requireNonNull(listener);postInvalidateOnAnimation();}
     private final ScaleGestureDetector scale;
@@ -93,7 +93,7 @@ public final class MarketChart extends View{
     public void update(Engine.View s,boolean d,com.enaclee.enaverse.data.ChartEvidence evidence){
         if(evidence!=null&&(s==null||!s.market.id.equals(evidence.market)))evidence=null;
         dark=d;if(gestureActive&&s!=null&&snapshot!=null&&snapshot.market.id.equals(s.market.id)){pendingSnapshot=s;pendingEvidence=evidence;pendingUpdate=true;return;}
-        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){pendingUpdate=false;pendingSnapshot=null;pendingEvidence=null;resetViewport();panelListener.accept(new PanelFrame(null,null,-1,getWidth(),dark));}snapshot=s;chartEvidence=evidence;postInvalidateOnAnimation();
+        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){pendingUpdate=false;pendingSnapshot=null;pendingEvidence=null;resetViewport();panelListener.accept(new PanelFrame(null,null,-1,getWidth(),dark,null));}snapshot=s;chartEvidence=evidence;postInvalidateOnAnimation();
     }
     public void onSelection(Runnable r){selectionChanged=r;}
     public long selectedMinute(){return selectedMinute;}
@@ -158,7 +158,7 @@ public final class MarketChart extends View{
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
         long begin=System.nanoTime();try{drawChart(c);}finally{drawTimes[drawIndex]=Math.max(0,System.nanoTime()-begin);drawIndex=(drawIndex+1)%drawTimes.length;drawCount=Math.min(drawTimes.length,drawCount+1);}
-        panelListener.accept(new PanelFrame(snapshot,timeViewport,selectedMinute,getWidth(),dark));
+        panelListener.accept(new PanelFrame(snapshot,timeViewport,selectedMinute,getWidth(),dark,chartEvidence));
     }
     private void drawChart(Canvas c){
         chartSpan=0;timeViewport=null;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;c.drawColor(dark?0xff0a0a0a:Color.WHITE);

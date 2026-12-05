@@ -12,11 +12,16 @@ android {
         def sourceSha = System.getenv('ENA_SOURCE_SHA') ?: 'UNKNOWN'
         if (!(sourceSha == 'UNKNOWN' || sourceSha ==~ /[0-9a-f]{40}/)) throw new GradleException('Invalid ENA_SOURCE_SHA')
         buildConfigField 'String', 'SOURCE_SHA', '"' + sourceSha + '"'
-        versionCode 70010
-        versionName '7.0.0-alpha10-native-dev'
+        versionCode 70011
+        versionName '7.0.0-alpha11-native-dev'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    if (System.getenv('ENA_DEBUG_KEYSTORE')) {
+        signingConfigs {
+            debug { storeFile file(System.getenv('ENA_DEBUG_KEYSTORE')); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' }
+        }
+    }
     if (System.getenv('ENA_KEYSTORE')) {
         signingConfigs {
             ci { storeFile file(System.getenv('ENA_KEYSTORE')); storePassword System.getenv('ENA_STORE_PASSWORD'); keyAlias System.getenv('ENA_KEY_ALIAS'); keyPassword System.getenv('ENA_KEY_PASSWORD') }

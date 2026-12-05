@@ -5,12 +5,17 @@ old="${1:?previous APK}"
 new="${2:?candidate APK}"
 reports="${3:?reports}"
 pkg=com.enaclee.enaverse
-echo "b1379f7114fc31a46b5ac2c2503813330c5375e8e811a92f183af3c7e791c67e  $old" | sha256sum -c -
+case "${4:-70008}" in
+  70008) prior=70008; next=70009; hash=b1379f7114fc31a46b5ac2c2503813330c5375e8e811a92f183af3c7e791c67e ;;
+  70010) prior=70010; next=70011; hash=82be84f55e4733ed8261e6dfb6fca6ea5605eab411367c563eaf9b3f3d9d7779 ;;
+  *) echo "Unsupported upgrade route"; exit 1 ;;
+esac
+echo "$hash  $old" | sha256sum -c -
 adb install -t "$old" | tee "$reports/install-previous.log"
 grep -Fxq Success "$reports/install-previous.log"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=70008 ' > "$reports/previous-version.txt"
+adb shell dumpsys package "$pkg" | grep -F "versionCode=$prior " > "$reports/previous-version.txt"
 adb shell run-as "$pkg" mkdir -p databases files
-printf '%s' R06-old-70008-data | adb exec-in run-as "$pkg" tee files/r06-upgrade-marker.txt >/dev/null
+printf '%s' "R06-old-$prior-data" | adb exec-in run-as "$pkg" tee files/r06-upgrade-marker.txt >/dev/null
 fixture="$(mktemp)"
 trap 'rm -f "$fixture"' EXIT
 python3 - "$fixture" <<'PY'
@@ -30,7 +35,7 @@ test "$(adb exec-out run-as "$pkg" cat databases/r06-upgrade-fixture.db | sha256
 # No uninstall, no pm clear, no downgrade.
 adb install -r -t "$new" | tee "$reports/install-app.log"
 grep -Fxq Success "$reports/install-app.log"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=70009 ' > "$reports/candidate-version.txt"
-test "$(adb exec-out run-as "$pkg" cat files/r06-upgrade-marker.txt)" = R06-old-70008-data
+adb shell dumpsys package "$pkg" | grep -F "versionCode=$next " > "$reports/candidate-version.txt"
+test "$(adb exec-out run-as "$pkg" cat files/r06-upgrade-marker.txt)" = "R06-old-$prior-data"
 test "$(adb exec-out run-as "$pkg" cat databases/r06-upgrade-fixture.db | sha256sum | cut -d' ' -f1)" = "$before"
 printf 'Previous exact APK installed; package update and fixture bytes preserved; migration follows in instrumentation.\n' > "$reports/upgrade-preservation.txt"

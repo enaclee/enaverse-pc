@@ -10,8 +10,13 @@ adb wait-for-device
 if ! adb logcat -c 2>/dev/null; then echo "WARNING: could not clear logcat buffer; report may include emulator boot records." >&2; fi
 upgrade=false
 if [[ -n "${3:-}" ]]; then
-  bash android/tools/check_upgrade.sh "$3/app-debug.apk" "$apks/app-debug.apk" "$reports"
-  upgrade=true
+  if [[ -f "$3/ENAVERSE-70010-TEST.apk" ]]; then
+    bash android/tools/check_upgrade.sh "$3/ENAVERSE-70010-TEST.apk" "$apks/app-debug.apk" "$reports" 70010
+    upgrade=70010
+  else
+    bash android/tools/check_upgrade.sh "$3/app-debug.apk" "$apks/app-debug.apk" "$reports"
+    upgrade=true
+  fi
 else
   adb install -t "$apks/app-debug.apk" | tee "$reports/install-app.log"
 fi

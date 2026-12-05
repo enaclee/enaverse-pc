@@ -7,13 +7,14 @@ public class BuildIdentityDeviceTest {
     @Test public void upgradeFixtureSurvivesAndMigrates()throws Exception{
         String expected=InstrumentationRegistry.getArguments().getString("upgrade_fixture");
         android.content.Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        if(!"true".equals(expected)){assertFalse("Unexpected upgrade fixture",c.getDatabasePath("r06-upgrade-fixture.db").exists());return;}
-        assertEquals(70009,BuildConfig.VERSION_CODE);
+        if(!"true".equals(expected)&&!"70010".equals(expected)){assertFalse("Unexpected upgrade fixture",c.getDatabasePath("r06-upgrade-fixture.db").exists());return;}
+        boolean current="70010".equals(expected);
+        assertEquals(current?70011:70009,BuildConfig.VERSION_CODE);
         java.io.File marker=new java.io.File(c.getFilesDir(),"r06-upgrade-marker.txt");
         assertTrue(marker.isFile());
         try(java.io.InputStream in=new java.io.FileInputStream(marker)){
             byte[] b=new byte[128];int n=in.read(b);assertTrue(n>0);
-            assertEquals("R06-old-70008-data",new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals(current?"R06-old-70010-data":"R06-old-70008-data",new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8));
         }
         String name="r06-upgrade-fixture.db";
         assertTrue(c.getDatabasePath(name).isFile());

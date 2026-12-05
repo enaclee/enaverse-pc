@@ -120,6 +120,11 @@ jobs:
             test "${{ steps.debug-cache.outputs.cache-hit }}" = true || { echo "::error::Previous branch signing cache unavailable; do not generate replacement key."; exit 1; }
             test -s "$KEY"
           fi
+          if [[ "$GITHUB_REF" == refs/heads/android-field-audit-r07-pro-charts ]]; then
+            test "${{ steps.debug-cache.outputs.cache-hit }}" = true || { echo "::error::Original 70010 signing cache missing; no replacement key allowed."; exit 1; }
+            test -s "$KEY"
+            echo "ENA_DEBUG_KEYSTORE=$KEY" >> "$GITHUB_ENV"
+          fi
           if [[ ! -s "$KEY" ]]; then
             keytool -genkeypair -v -keystore "$KEY" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
@@ -155,6 +160,24 @@ jobs:
           old="$("$TOOL" verify --print-certs previous-signer/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           new="$("$TOOL" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           [[ "$old" =~ ^[0-9a-f]{64}$ && "$old" == "$new" ]] || { echo "::error::Signer continuity failed; no replacement APK."; exit 1; }
+      - name: Download exact accepted 70010 APK for signer comparison
+        if: github.ref == 'refs/heads/android-field-audit-r07-pro-charts'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ENAVERSE-70010-FRESH-INSTALL-TEST
+          run-id: 47541386905
+          github-token: ${{ github.token }}
+          path: previous-70010
+      - name: Require 70010 signer continuity before distributing any APK
+        if: github.ref == 'refs/heads/android-field-audit-r07-pro-charts'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "82be84f55e4733ed8261e6dfb6fca6ea5605eab411367c563eaf9b3f3d9d7779  previous-70010/ENAVERSE-70010-TEST.apk" | sha256sum -c -
+          TOOL="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          old="$("$TOOL" verify --print-certs previous-70010/ENAVERSE-70010-TEST.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          new="$("$TOOL" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          [[ "$old" =~ ^[0-9a-f]{64}$ && "$old" == "$new" ]] || { echo "::error::70010 signer continuity failed; no replacement APK."; exit 1; }
       - name: Check native APK ABI and alignment
         run: |
           python3 android/tools/check_native_apk.py android/app/build/outputs/apk/debug/app-debug.apk
@@ -283,6 +306,14 @@ jobs:
           run-id: 47534186436
           github-token: ${{ github.token }}
           path: previous-apk
+      - name: Download exact accepted 70010 APK for update test
+        if: github.ref == 'refs/heads/android-field-audit-r07-pro-charts'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ENAVERSE-70010-FRESH-INSTALL-TEST
+          run-id: 47541386905
+          github-token: ${{ github.token }}
+          path: previous-apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -294,7 +325,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash android/tools/run_device_tests.sh device-apks android/app/build/reports/androidTests ${{ github.ref == 'refs/heads/android-field-audit-r05-validation' && 'previous-apk' || '' }}
+          script: bash android/tools/run_device_tests.sh device-apks android/app/build/reports/androidTests ${{ (github.ref == 'refs/heads/android-field-audit-r05-validation' || github.ref == 'refs/heads/android-field-audit-r07-pro-charts') && 'previous-apk' || '' }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
@@ -325,6 +356,14 @@ jobs:
           run-id: 47534186436
           github-token: ${{ github.token }}
           path: previous-apk
+      - name: Download exact accepted 70010 APK for update test
+        if: github.ref == 'refs/heads/android-field-audit-r07-pro-charts'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ENAVERSE-70010-FRESH-INSTALL-TEST
+          run-id: 47541386905
+          github-token: ${{ github.token }}
+          path: previous-apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -336,7 +375,7 @@ jobs:
           arch: x86_64
           target: default
           disable-animations: true
-          script: bash android/tools/run_device_tests.sh device-apks android/app/build/reports/androidTests-api26 ${{ github.ref == 'refs/heads/android-field-audit-r05-validation' && 'previous-apk' || '' }}
+          script: bash android/tools/run_device_tests.sh device-apks android/app/build/reports/androidTests-api26 ${{ (github.ref == 'refs/heads/android-field-audit-r05-validation' || github.ref == 'refs/heads/android-field-audit-r07-pro-charts') && 'previous-apk' || '' }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
@@ -384,7 +423,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  accepted-fresh-preview:
+  accepted-70011-upgrade:
     if: github.ref == 'refs/heads/android-field-audit-r07-pro-charts'
     needs: [build, device-tests, device-tests-api26]
     runs-on: ubuntu-24.04
@@ -402,24 +441,24 @@ jobs:
           TOOLS="$SDK/build-tools/35.0.0"
           test -x "$TOOLS/apksigner"
           BADGING="$("$TOOLS/aapt" dump badging device-apks/app-debug.apk)"
-          grep -F "package: name='com.enaclee.enaverse' versionCode='70010'" <<< "$BADGING"
+          grep -F "package: name='com.enaclee.enaverse' versionCode='70011'" <<< "$BADGING"
           grep -F "sdkVersion:'26'" <<< "$BADGING"
           grep -F "targetSdkVersion:'35'" <<< "$BADGING"
           grep -F "application-debuggable" <<< "$BADGING"
           "$TOOLS/apksigner" verify --verbose --print-certs device-apks/app-debug.apk > certificate.txt
           mkdir accepted
-          cp device-apks/app-debug.apk accepted/ENAVERSE-70010-TEST.apk
+          cp device-apks/app-debug.apk accepted/ENAVERSE-70011-TEST.apk
           cp certificate.txt accepted/
           python3 - <<'PY'
           import hashlib,json,os,pathlib
-          p=pathlib.Path("accepted/ENAVERSE-70010-TEST.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse","version_code":70010,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":False,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          p=pathlib.Path("accepted/ENAVERSE-70011-TEST.apk")
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse","version_code":70011,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_version_code":70010,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
-          (cd accepted && sha256sum ENAVERSE-70010-TEST.apk identity.json certificate.txt > SHA256SUMS)
+          (cd accepted && sha256sum ENAVERSE-70011-TEST.apk identity.json certificate.txt > SHA256SUMS)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ENAVERSE-70010-FRESH-INSTALL-TEST
+          name: ENAVERSE-70011-UPDATE-TEST
           path: accepted/
           if-no-files-found: error
           retention-days: 30

@@ -11,6 +11,14 @@ public class HistoryPageTest {
     private static void rejected(HistoryPlan p,JSONObject r)throws Exception{
         try{parse(p,r);fail("Invalid page accepted");}catch(JSONException|IllegalArgumentException expected){}
     }
+    @Test public void recentResponseChecksIdentityAndSkipsOnlyCurrentFormingBar()throws Exception{
+        HistoryPage page=HistoryPage.parseRecent("linear","BTCUSDT",T+1000,response("linear","BTCUSDT",new JSONArray().put(row(T)).put(row(T-M))),T+1000);
+        assertEquals(2,page.responseRows);assertEquals(1,page.bars.size());assertEquals(T-M,page.bars.get(0).t);
+        JSONObject[] invalid={response("spot","BTCUSDT",new JSONArray()),response("linear","ETHUSDT",new JSONArray()),
+            response("linear","BTCUSDT",new JSONArray().put(row(T+M))),response("linear","BTCUSDT",new JSONArray().put(row(T)).put(row(T))),
+            response("linear","BTCUSDT",new JSONArray().put(row(T-M)).put(row(T-M)))};
+        for(JSONObject bad:invalid){try{HistoryPage.parseRecent("linear","BTCUSDT",T+1000,bad,T+1000);fail("Malformed recent page accepted");}catch(JSONException|IllegalArgumentException expected){}}
+    }
     @Test public void exactRangeIdentityAndNoInventedRows()throws Exception{
         HistoryPlan p=HistoryPlan.start(T,0,0);
         HistoryPage page=parse(p,response("linear","BTCUSDT",new JSONArray().put(row(T-M)).put(row(T-3*M))));

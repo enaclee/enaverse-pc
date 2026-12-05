@@ -306,3 +306,6 @@ R01 first package CI 47449829824: build successful, device jobs skipped by old c
 
 ## Field cycle R01 — automatic initial all-market history
 See field-audit-2026-12-05/R01_HISTORY.md. Frozen 14-day plans for all active markets, four bounded pages per REST cycle with persistent rotation and post-write checkpoints, actual-slot counters, storage guard. Existing selected 90-day archive retained. 18087f73 baseline build green, device tests in progress at preparation; new exact-head CI required. No stable merge/release, no schema/model change. Physical flow coverage and resource acceptance remain open.
+
+
+R01 history hardening: shared strict M1 REST parsing, isolation of archive jobs, no settled flow publication during known pending ingress gap, negative tests. Baseline 18087f73 API26 passed 71 tests including archive/ZIP; API35 canceled. d4f093d CI 47450931962 remains active; new branch android-field-audit-r01-history preserves its run. Follow R01_HISTORY.md and verify actual latest CI. Physical source coverage/storage/latency remains unmeasured; no merge/release.

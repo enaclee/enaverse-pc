@@ -196,16 +196,43 @@ public final class BybitFeed implements AutoCloseable {
             if(closed||Thread.currentThread().isInterrupted())return;
             try{
                 Map<String,String> params=new HashMap<>();params.put("category",m.category);params.put("symbol",m.symbol);params.put("interval","1");params.put("limit","1000");long end=System.currentTimeMillis();int pages=core.contiguousCount(m.id)>=4000?1:5;int total=0;
-                for(int page=0;page<pages&&!closed;page++){params.put("end",Long.toString(end));JSONObject j=get("/v5/market/kline",params);
-                long received=System.currentTimeMillis(),published=j.optLong("time",0),now=published>0?Math.min(received,published):received;JSONArray a=j.getJSONObject("result").getJSONArray("list");List<Bar> bars=new ArrayList<>();
-                for(int i=0;i<a.length();i++){JSONArray row=a.getJSONArray(i);long t=Long.parseLong(row.getString(0));if(t+MIN>now)continue;bars.add(new Bar(t,Double.parseDouble(row.getString(1)),Double.parseDouble(row.getString(2)),Double.parseDouble(row.getString(3)),Double.parseDouble(row.getString(4)),Double.parseDouble(row.getString(5))));}
-                if(bars.isEmpty())break;core.backfill(m.id,bars,received,published);total+=bars.size();long oldest=Long.MAX_VALUE;for(Bar b:bars)oldest=Math.min(oldest,b.t);if(oldest>=end)break;end=oldest-1;Thread.sleep(250);if(a.length()<1000)break;}
+                for(int page=0;page<pages&&!closed;page++){
+                    params.put("end",Long.toString(end));HistoryPage data=HistoryPage.parseRecent(m.category,m.symbol,end,get("/v5/market/kline",params),System.currentTimeMillis());
+                    if(data.bars.isEmpty())break;
+                    core.backfill(m.id,data.bars,data.received,data.published);total+=data.bars.size();
+                    long oldest=data.bars.get(0).t;if(oldest>=end)break;end=oldest-1;Thread.sleep(250);
+                    if(data.responseRows<HistoryPlan.PAGE_MINUTES)break;
+                }
                 core.rest(m.id,"REST: "+total+" получено · непрерывно "+core.contiguousCount(m.id));
             }catch(HttpError e){core.rest(m.id,e.getMessage());if(e.code==403||e.code==429){for(Market x:core.markets())core.rest(x.id,e.getMessage()+" · пауза REST 15 мин");return;}}
             catch(InterruptedException e){Thread.currentThread().interrupt();return;}
             catch(Exception e){core.rest(m.id,e.getClass().getSimpleName()+": "+e.getMessage());}
         }
-        try{repairInteriorGaps();extendResearch();extendArchive();extendAllMarketHistory();}catch(HttpError ex){core.discovery("История CScalp: "+ex.getMessage());if(archiveMarket!=null)archiveStatus="История: "+ex.getMessage()+" · курсор сохранён, повтор через REST цикл";}catch(InterruptedException ex){Thread.currentThread().interrupt();}catch(Exception ex){core.discovery("История CScalp: "+ex.getClass().getSimpleName());if(archiveMarket!=null)archiveStatus="История остановлена до следующего REST цикла: "+ex.getClass().getSimpleName();}
+        try{
+            historyWork("M1 gaps",this::repairInteriorGaps);
+            historyWork("All-market archive",this::extendAllMarketHistory);
+            historyWork("CScalp history",this::extendResearch);
+            historyWork("Selected archive",this::extendArchive);
+        }catch(HttpError e){
+            for(Market m:core.markets())core.rest(m.id,e.getMessage()+" · пауза REST 15 мин");
+            autoArchiveStatus="Автоархив M1: "+e.getMessage()+" · пауза REST 15 мин";
+            if(archiveMarket!=null)archiveStatus="История: "+e.getMessage()+" · курсор сохранён";
+        }catch(InterruptedException e){Thread.currentThread().interrupt();}
+    }
+    private interface HistoryWork {void run()throws Exception;}
+    /** A local/malformed page must not starve other archive jobs. HTTP 403/429 still stops the entire REST cycle. */
+    private void historyWork(String name,HistoryWork task)throws HttpError,InterruptedException{
+        if(closed||Thread.currentThread().isInterrupted())throw new InterruptedException();
+        try{task.run();}
+        catch(InterruptedException e){throw e;}
+        catch(HttpError e){if(e.code==403||e.code==429)throw e;historyWorkError(name,e);}
+        catch(Exception e){historyWorkError(name,e);}
+    }
+    private void historyWorkError(String name,Exception e){
+        String error=name+": "+e.getClass().getSimpleName()+" · курсор не сбрасывается";
+        core.discovery(error);
+        if("Selected archive".equals(name))archiveStatus=error;
+        if("All-market archive".equals(name))autoArchiveStatus=error;
     }
     /** At most two exact observed holes per REST cycle, rotating across active instruments.
      * Empty responses never manufacture candles or assert that coverage was restored. */
@@ -232,12 +259,20 @@ public final class BybitFeed implements AutoCloseable {
     /** One additional historical page per selected source per REST cycle, bounded to 14 days. */
     private void extendResearch()throws Exception{
         for(Market m:core.researchMarkets()){
-            if(closed)return;long oldest=core.oldestStored(m.id),floor=System.currentTimeMillis()-ScalpStudy.MAX_BARS*MIN;
-            if(oldest<=0||oldest<=floor)continue;
-            Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","1000");p.put("end",Long.toString(oldest-1));
-            JSONObject response=get("/v5/market/kline",p);long received=System.currentTimeMillis(),published=response.optLong("time",0);JSONArray list=response.getJSONObject("result").getJSONArray("list");List<Bar> bars=new ArrayList<>();
-            for(int i=0;i<list.length();i++){JSONArray a=list.getJSONArray(i);long t=Long.parseLong(a.getString(0));if(t<floor||t>=oldest)continue;bars.add(new Bar(t,Double.parseDouble(a.getString(1)),Double.parseDouble(a.getString(2)),Double.parseDouble(a.getString(3)),Double.parseDouble(a.getString(4)),Double.parseDouble(a.getString(5))));}
-            core.archiveResearch(m.id,bars,received,published);Thread.sleep(250);
+            if(closed)return;long now=System.currentTimeMillis(),oldest=core.oldestStored(m.id);
+            long floor=Math.max(MIN,((now-ScalpStudy.MAX_BARS*MIN+MIN-1)/MIN)*MIN);
+            InstrumentRegistry.View metadata=core.instrument(m.id);
+            if(metadata!=null&&metadata.spec!=null&&metadata.spec.launch>0)floor=Math.max(floor,((metadata.spec.launch-1)/MIN+1)*MIN);
+            if(oldest<=floor||oldest>now/MIN*MIN)continue;
+            HistoryPlan page=new HistoryPlan(Math.max(floor,oldest-HistoryPlan.PAGE_MINUTES*MIN),oldest,oldest);
+            Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","1000");p.put("start",Long.toString(page.pageStart()));p.put("end",Long.toString(page.pageEndInclusive()));
+            try{
+                HistoryPage data=HistoryPage.parse(m.category,m.symbol,page,get("/v5/market/kline",p),System.currentTimeMillis());
+                if(closed||!core.archiveHistoryPage(m.id,data.bars,data.received,data.published))return;
+            }catch(HttpError e){if(e.code==403||e.code==429)throw e;core.rest(m.id,"CScalp history: "+e.getMessage());}
+            catch(InterruptedException e){throw e;}
+            catch(Exception e){core.rest(m.id,"CScalp history: "+e.getClass().getSimpleName());}
+            Thread.sleep(250);
         }
     }
     /** Initial fixed 14-day M1 archive for each active market. Four bounded pages per cycle,

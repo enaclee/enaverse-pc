@@ -423,13 +423,13 @@ public final class Engine implements AutoCloseable {
     }
     private void computeFlow(){
         final long now=System.currentTimeMillis();final long epoch;Map<String,List<OrderFlow.Sample>> data=new LinkedHashMap<>();
-        synchronized(this){if(closed||now/MIN==flowAt/MIN)return;epoch=feedEpoch;for(Feed f:feeds.values())data.put(f.market.id,f.flow.settled(now,f.bars));}
+        synchronized(this){if(closed||ingressGaps.get()!=0||now/MIN==flowAt/MIN)return;epoch=feedEpoch;for(Feed f:feeds.values())data.put(f.market.id,f.flow.settled(now,f.bars));}
         List<String> keys=new ArrayList<>(data.keySet());Map<String,Map<String,Double>> graph=new HashMap<>();for(String key:keys)graph.put(key,new LinkedHashMap<>());
         for(int i=0;i<keys.size();i++)for(int j=i+1;j<keys.size();j++){
             String a=keys.get(i),b=keys.get(j);Double r=supervisor.run(StageMonitor.Task.FLOW,()->OrderFlow.settledCorrelation(data.get(a),data.get(b)));
             if(r!=null&&Double.isFinite(r)){graph.get(a).put(b,r);graph.get(b).put(a,r);}
         }
-        synchronized(this){if(closed||epoch!=feedEpoch)return;flowArchived+=store.writeFlow(data,System.currentTimeMillis());flowGraph.clear();for(String k:keys)flowGraph.put(k,Collections.unmodifiableMap(graph.get(k)));flowAt=now;}changed();
+        synchronized(this){if(closed||epoch!=feedEpoch||ingressGaps.get()!=0)return;flowArchived+=store.writeFlow(data,System.currentTimeMillis());flowGraph.clear();for(String k:keys)flowGraph.put(k,Collections.unmodifiableMap(graph.get(k)));flowAt=now;}changed();
     }
     private void calculate(){
         final Map<String,Market> ms=new LinkedHashMap<>();final Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();final long rev,epoch;

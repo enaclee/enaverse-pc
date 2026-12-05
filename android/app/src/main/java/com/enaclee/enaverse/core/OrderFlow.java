@@ -4,7 +4,8 @@ import static com.enaclee.enaverse.core.Market.*;
 /** Executed trades only. One instance per category:symbol. Bounded in-memory footprint. */
 public final class OrderFlow {
     private static final int CANDLES=120,LEVELS=128,IDS=16384,SAMPLE=512,MARKERS=6;
-    private static final double STEP=.0005;
+    public static final double LOG_PRICE_STEP=.0005;
+    private static final double STEP=LOG_PRICE_STEP;
     private final NavigableMap<Long,Minute> minutes=new TreeMap<>();
     private final LinkedHashMap<String,Long> ids=new LinkedHashMap<>();
     private final double[] sample=new double[SAMPLE];

@@ -13,6 +13,7 @@ public final class MarketChart extends View{
     private final java.text.SimpleDateFormat clock=new java.text.SimpleDateFormat("HH:mm",Locale.US),secondsClock=new java.text.SimpleDateFormat("HH:mm:ss",Locale.US);
     private final java.text.DecimalFormat large=new java.text.DecimalFormat("0.00",java.text.DecimalFormatSymbols.getInstance(Locale.US)),small=new java.text.DecimalFormat("0.0000",java.text.DecimalFormatSymbols.getInstance(Locale.US)),tiny=new java.text.DecimalFormat("0.000000",java.text.DecimalFormatSymbols.getInstance(Locale.US));
     private Engine.View snapshot,pendingSnapshot;private boolean pendingUpdate=false,dark=true,scalp=false,flowLayer=true,profileLayer=true,structureLayer=true,scenarioLayer=true,gestureActive=false;
+    private boolean footprintLayer=false;
     private long selectedMinute=-1,chartFirst=0,chartSpan=0,anchor=Long.MAX_VALUE;
     private int interval=60;private double visibleBars=55,priceScale=1;
     private ChartViewport.Time timeViewport;
@@ -53,6 +54,7 @@ public final class MarketChart extends View{
     public void mode(boolean enabled){if(scalp!=enabled){scalp=enabled;postInvalidateOnAnimation();}}
     public boolean isScalpMode(){return scalp;}
     public void layers(boolean flow,boolean profile,boolean structure,boolean scenario){flowLayer=flow;profileLayer=profile;structureLayer=structure;scenarioLayer=scenario;postInvalidateOnAnimation();}
+    public void footprint(boolean enabled){footprintLayer=enabled;postInvalidateOnAnimation();}
     public void resetViewport(){anchor=Long.MAX_VALUE;selectedMinute=-1;visibleBars=getWidth()>getHeight()?100:55;priceScale=1;manualPrice=lastPrice=null;timeViewport=null;postInvalidateOnAnimation();}
     public void live(){anchor=Long.MAX_VALUE;selectedMinute=-1;priceScale=1;manualPrice=lastPrice=null;postInvalidateOnAnimation();selectionChanged.run();}
     public void zoom(float factor){zoomAt(factor,chartRight);}
@@ -200,7 +202,10 @@ public final class MarketChart extends View{
         }
         ScalpStructure.Result st=scalp&&structureLayer&&interval==60&&sr!=null?sr.structure:null;
         if(st!=null&&st.balance()&&st.to>start&&st.from<end){float bx=Math.max(left,x.apply(st.from)),ex=Math.min(split,x.apply(st.to)),yt=y.apply(st.high),yb=y.apply(st.low);p.setColor(dark?0x205d92cc:0x205d92cc);c.drawRect(bx,yt,ex,yb,p);line(c,bx,yt,ex,yt,blue,1,true);line(c,bx,yb,ex,yb,blue,1,true);overlay(c,"Баланс",bx+3*d,yt+12*d,10*d,blue,left,split,top,bottom,d);}
+        FootprintModel.Frame footprints=footprintLayer?FootprintModel.capture(s.flow,tv):null;
+        if(footprints!=null&&footprints.state==FootprintModel.State.AVAILABLE)drawFootprint(c,footprints,tv,pv,top,bottom,d);
         float cw=Math.max(1,Math.min(16*d,(split-left)*width/span*.72f));
+        if(footprints!=null&&footprints.state==FootprintModel.State.AVAILABLE)cw=Math.max(1,Math.min(cw,2*d));
         for(ChartSeries.Candle b:all){float xx=x.apply(b.t+width/2),yo=y.apply(b.o),yc=y.apply(b.c);int col=b.c>=b.o?green:red;if(b.partial)col=(col&0x00ffffff)|0x99000000;line(c,xx,y.apply(b.h),xx,y.apply(b.l),col,Math.max(1,d*.7f),false);p.setColor(col);c.drawRect(xx-cw/2,Math.min(yo,yc),xx+cw/2,Math.max(Math.min(yo,yc)+1,Math.max(yo,yc)),p);}
         if(selectedMinute>=start&&selectedMinute<end){
             int selected=lowerBound(source,selectedMinute);
@@ -224,6 +229,17 @@ public final class MarketChart extends View{
             }
         }
         c.restore();
+        if(footprints!=null){
+            String status;
+            switch(footprints.state){
+                case AVAILABLE:status="Footprint · зоны price×qty · "+footprints.observedMinutes+"м / "+footprints.partialMinutes+" неполн.";break;
+                case REQUIRES_M1:status="Footprint: выбери M1";break;
+                case ZOOM_IN:status="Footprint: приблизь до 30 свечей";break;
+                default:status="Footprint: нет наблюдавшихся исполнений";
+            }
+            // Existing bottom status remains; fit overlay text without touching price labels.
+            overlay(c,status,left+2*d,bottom-3*d,9*d,soft(),left,split,top,bottom,d);
+        }
         if(Float.isFinite(liveY)){
             float yy=Math.max(top+8*d,Math.min(bottom-8*d,liveY));
             if(liveY>=top&&liveY<=bottom)line(c,left,liveY,split,liveY,soft(),1,true);
@@ -258,5 +274,25 @@ public final class MarketChart extends View{
             text(c,state,left,top-6*d,10*d,soft());
         }
     }
+    private void drawFootprint(Canvas c,FootprintModel.Frame frame,ChartViewport.Time tv,ChartViewport.Price pv,float top,float bottom,float d){
+        for(FootprintModel.Cell cell:frame.cells){
+            float left=tv.x(cell.minute),right=tv.x(cell.minute+MIN),mid=(left+right)/2;
+            float yTop=pv.y(cell.high,top,bottom),yBottom=pv.y(cell.low,top,bottom);
+            if(yBottom<=top||yTop>=bottom||!Float.isFinite(yTop)||!Float.isFinite(yBottom)||yBottom<=yTop)continue;
+            // Do not widen a bin vertically or extend outside its time interval.
+            float half=Math.max(0,(right-left)/2-d);
+            if(half<=0)continue;
+            if(cell.sell>0){int alpha=(int)(35+145*Math.sqrt(cell.sell/frame.maxSide));if(cell.partial)alpha/=2;p.setColor((alpha<<24)|0x00d45e5e);c.drawRect(mid-half,yTop,mid-d/2,yBottom,p);}
+            if(cell.buy>0){int alpha=(int)(35+145*Math.sqrt(cell.buy/frame.maxSide));if(cell.partial)alpha/=2;p.setColor((alpha<<24)|0x0022a06b);c.drawRect(mid+d/2,yTop,mid+half,yBottom,p);}
+            if(yBottom-yTop>=13*d&&half>=34*d){
+                p.setTextSize(9*d);float baseline=(yTop+yBottom)/2+3*d;
+                String sell=compact(cell.sell),buy=compact(cell.buy);
+                float sw=p.measureText(sell),bw=p.measureText(buy);
+                if(cell.sell>0&&sw<half-2*d)text(c,sell,mid-d-sw,baseline,9*d,ink());
+                if(cell.buy>0&&bw<half-2*d)text(c,buy,mid+d,baseline,9*d,ink());
+            }
+        }
+    }
+    private static String compact(double n){return n>=1000000?String.format(Locale.US,"%.1fM",n/1000000):n>=1000?String.format(Locale.US,"%.1fk",n/1000):String.format(Locale.US,"%.2f",n);}
     private void level(Canvas c,float left,float right,float y,int color,float top,float bottom){if(Float.isFinite(y)&&y>=top&&y<=bottom)line(c,left,y,right,y,color,1,true);}
 }

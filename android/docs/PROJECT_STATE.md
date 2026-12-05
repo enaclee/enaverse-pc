@@ -340,3 +340,5 @@ R03 CI 47513938977 failed Android static lint WrongCall (build/JVM passed, emula
 R03 panels candidate: chart precedes long context, shared M1 execution panel optionally visible in full screen, defaults portrait on/fullscreen off, actual test trades and Canvas assertion. Branch android-field-audit-r03-panels is child of 40bfbb2 (lint-fix run 47517017593). Verify both CI; no release or physical acceptance.
 
 R03 parent lint-fix 40bfbb2 passed all mandatory CI; panel candidate test compile failure (FeedTelemetry.Outcome ownership) corrected, exact CI pending. No physical proof.
+
+R04.1 conditional candidate android-field-audit-r04-footprint based on R03 panel compile fix 2194a72. Optional M1 Footprint overlay from actual observed log-price bins, shared viewport, no exact ticks or synthetic history; see R04_FOOTPRINT.md. Parent and candidate CI needed. Archive read and precise volume semantics pending. No release.

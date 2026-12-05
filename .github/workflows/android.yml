@@ -1,7 +1,7 @@
 name: ENAVERSE Android v7
 on:
   push:
-    branches: [main, android-v7, android-v7-native-agents, android-field-audit-r01, android-field-audit-r01-evidence, android-field-audit-r01-history, android-field-audit-r01-acceptance]
+    branches: [main, android-v7, android-v7-native-agents, android-field-audit-r01, android-field-audit-r01-evidence, android-field-audit-r01-history, android-field-audit-r01-acceptance, android-field-audit-r02-live]
   pull_request:
     branches: [main, android-v7-native-agents]
   workflow_dispatch:
@@ -237,7 +237,7 @@ jobs:
           gh release create "$TAG" ENAVERSE-android.apk release-metadata.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ENAVERSE Android $VERSION" --notes "Signed Android technical preview, commit $GITHUB_SHA. Debug APK emulator evidence is not a signed-APK upgrade test or proof of predictive quality." --prerelease
 
   device-tests:
-    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.ref == 'refs/heads/android-field-audit-r01' || github.ref == 'refs/heads/android-field-audit-r01-evidence' || github.ref == 'refs/heads/android-field-audit-r01-history' || github.ref == 'refs/heads/android-field-audit-r01-acceptance' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
+    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.ref == 'refs/heads/android-field-audit-r01' || github.ref == 'refs/heads/android-field-audit-r01-evidence' || github.ref == 'refs/heads/android-field-audit-r01-history' || github.ref == 'refs/heads/android-field-audit-r01-acceptance' || github.ref == 'refs/heads/android-field-audit-r02-live' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -271,7 +271,7 @@ jobs:
           if-no-files-found: warn
 
   device-tests-api26:
-    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.ref == 'refs/heads/android-field-audit-r01' || github.ref == 'refs/heads/android-field-audit-r01-evidence' || github.ref == 'refs/heads/android-field-audit-r01-history' || github.ref == 'refs/heads/android-field-audit-r01-acceptance' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
+    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.ref == 'refs/heads/android-field-audit-r01' || github.ref == 'refs/heads/android-field-audit-r01-evidence' || github.ref == 'refs/heads/android-field-audit-r01-history' || github.ref == 'refs/heads/android-field-audit-r01-acceptance' || github.ref == 'refs/heads/android-field-audit-r02-live' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 35

@@ -315,3 +315,7 @@ R01 history hardening: shared strict M1 REST parsing, isolation of archive jobs,
 See field-audit-2026-12-05/R01_ACCEPTANCE.md. Add running atomic checkpoint and session-first-inspection coverage ledger, export public topic counters. fe529f1 build green; exact-head emulator results still pending. New branch android-field-audit-r01-acceptance preserves prior CI. R01 code/CI vs physical acceptance separate; no claim of complete live flow, no model changes. Continue from this branch after verifying exact CI.
 
 R01 API35 failure investigated: test fixture path double prefix (ResearchZipDeviceTest, run 47450931962, 1 of 71 failed). Real Context used for fixture SQLiteOpenHelper, wrapper only ZIP enumeration. Running checkpoint readback added. No skipped test, no production path change. Verify exact android-field-audit-r01-acceptance head before moving on.
+
+
+## R02 partial candidate (conditional)
+See field-audit-2026-12-05/R02_LIVE.md. Separate branch android-field-audit-r02-live based on R01 acceptance 79f4030, preserving parent CI. Descriptive 5/15/30s quote/trade windows, sticky CScalp event-path and prepublication invalidation. Verify exact parent/child CI, then continue remaining R02. No model promotion, no release.

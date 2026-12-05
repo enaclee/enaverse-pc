@@ -1,8 +1,20 @@
 package com.enaclee.enaverse.core;
 /** Display-only conservative invalidation, not a new prediction or probability calibration. */
 public final class ScenarioGuard{
-    public enum State{WAITING,NO_FRESH_DATA,EXPIRED,CONFLICT,CURRENT}
+    public enum State{WAITING,NO_FRESH_DATA,EXPIRED,CONFLICT,SESSION_RESET,CURRENT}
     private ScenarioGuard(){}
+    /** Sticky invalidation for one origin; older observations cannot erase a newer invalidation. */
+    public static final class Latch{
+        private long origin=-1;private State reason=State.WAITING;
+        public void clear(){origin=-1;reason=State.WAITING;}
+        public void invalidate(long origin,State reason){
+            if(origin>this.origin&&(reason==State.CONFLICT||reason==State.SESSION_RESET)){this.origin=origin;this.reason=reason;}
+        }
+        public State apply(long origin,State observed){
+            if(observed==State.CONFLICT)invalidate(origin,observed);
+            return origin>0&&origin<=this.origin&&observed==State.CURRENT?reason:observed;
+        }
+    }
     public static State assess(long origin,long now,double anchor,double[] low,double[] mid,double[] high,Market.Quote quote,boolean ready){
         if(!ready||quote==null||!quote.fresh(now)||quote.publishedAt>now)return State.NO_FRESH_DATA;
         if(origin<=0||low==null||mid==null||high==null||low.length!=5||mid.length!=5||high.length!=5||!Market.positive(anchor))return State.WAITING;

@@ -2,6 +2,12 @@ package com.enaclee.enaverse.core;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class ScenarioGuardTest{
+    @Test public void invalidationSurvivesRecoveredQuote(){
+        ScenarioGuard.Latch l=new ScenarioGuard.Latch();long o=1800000000000L;
+        assertEquals(ScenarioGuard.State.CURRENT,l.apply(o,ScenarioGuard.State.CURRENT));assertEquals(ScenarioGuard.State.CONFLICT,l.apply(o,ScenarioGuard.State.CONFLICT));assertEquals(ScenarioGuard.State.CONFLICT,l.apply(o,ScenarioGuard.State.CURRENT));
+        long next=o+60000;l.invalidate(next,ScenarioGuard.State.SESSION_RESET);l.apply(o,ScenarioGuard.State.CONFLICT);
+        assertEquals(ScenarioGuard.State.SESSION_RESET,l.apply(next,ScenarioGuard.State.CURRENT));assertEquals(ScenarioGuard.State.CURRENT,l.apply(next+60000,ScenarioGuard.State.CURRENT));
+    }
     @Test public void risingMarketInvalidatesDownwardPath(){
         long o=1800000000000L,now=o+20000;double[] lo={98,97,96,95,94},mid={99,98,97,96,95},hi={101,101,101,101,101};
         assertEquals(ScenarioGuard.State.CURRENT,ScenarioGuard.assess(o,now,100,lo,mid,hi,new Market.Quote(now,now,99.8,100,0),true));

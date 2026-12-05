@@ -25,6 +25,7 @@ public final class MarketPresentation{
     }
     public static String scenario(Engine.View v,long now){
         if(v==null||v.quote==null||!v.barsFresh(now))return "Нет свежих данных для сценария.";
+        if(v.scenarioState==ScenarioGuard.State.SESSION_RESET)return "Поток или стакан прерывался. Прежний сценарий снят до новой закрытой минуты.";
         if(v.scenarioState==ScenarioGuard.State.CONFLICT)return "Рынок изменился. Прежний сценарий снят; ожидается новый расчёт M1.";
         if(v.scenarioState==ScenarioGuard.State.EXPIRED)return "Сценарий устарел. Ожидается новая закрытая минута.";
         if(v.scenarioState!=ScenarioGuard.State.CURRENT||v.scalp==null||now-v.scalp.origin>=Market.MIN)return "CScalp: пока нет актуального сценария. Анализ продолжится.";
@@ -32,12 +33,25 @@ public final class MarketPresentation{
         return (v.scalpJournaled?"Экспериментальный сценарий":"Исторические аналоги (не прогноз)")+" · "+direction+"\nОриентир +1м: "+price(r.median[0])+" · диапазон "+price(r.low[0])+" – "+price(r.high[0])+"\nИсторическая проверка CScalp относится к +5м; +1м отдельно не подтверждён.";
     }
     public static String movement(Engine.View v,long now){
-        if(v.quote==null||!v.barsFresh(now)||v.bars.isEmpty())return "Нет свежей цены и закрытых минут.";
+        if(v==null)return "Нет свежих наблюдений.";
+        String live=observed(v.observed);
+        if(v.quote==null||!v.barsFresh(now)||v.bars.isEmpty())return live+"\nНет свежей цены и закрытых минут для M1-контекста.";
         double close=v.bars.get(v.bars.size()-1).c,mid=v.quote.mid(),pct=(mid/close-1)*100;
         String s="Цена "+(pct>0?"выше":pct<0?"ниже":"на уровне")+" последнего закрытия: "+String.format(Locale.US,"%+.3f%%",pct)+".";
         if(v.structure!=null)s+="\nПоддержка "+price(v.structure.support)+" · сопротивление "+price(v.structure.resistance)+".";
         if(v.regime!=null&&v.regime.decision<=now&&now-v.regime.decision<2*Market.MIN)for(RegimeDetector.Track t:v.regime.tracks)if(t.reading.minutes==1){s+="\nРежим по закрытым минутам: "+RegimeDetector.label(t.state)+".";break;}
-        return s;
+        return live+"\n"+s;
+    }
+    public static String observed(LiveMarketState.Snapshot snapshot){
+        if(snapshot==null)return "Текущее движение: нет наблюдений.";
+        StringBuilder s=new StringBuilder("Наблюдаемое движение · не прогноз");
+        for(LiveMarketState.Window w:snapshot.windows){
+            s.append("\n").append(w.seconds).append("с: ");
+            if(w.direction==LiveMarketState.Direction.UNAVAILABLE)s.append("котировки не покрывают окно");
+            else s.append(w.direction==LiveMarketState.Direction.UP?"вверх":w.direction==LiveMarketState.Direction.DOWN?"вниз":"в пределах спреда").append(" · ").append(String.format(Locale.US,"%+.2f б.п.",w.changeBps)).append(" за ").append(String.format(Locale.US,"%.1fс",(w.to-w.from)/1000d));
+            if(w.tradeObserved){double total=w.buyNotional+w.sellNotional;s.append(" · ").append(w.tradeCount).append(" сделок");if(Double.isFinite(total)&&total>0)s.append(" · Δ ").append(String.format(Locale.US,"%+.1f%%",100*(w.buyNotional-w.sellNotional)/total)).append(" (набл.)");}
+            else s.append(" · сделки: нет наблюдений");
+        }return s.toString();
     }
     public static String flowSummary(Engine.View v,long now){
         if(v==null||v.quote==null||v.flow.isEmpty())return "Нет свежих наблюдений потока.";

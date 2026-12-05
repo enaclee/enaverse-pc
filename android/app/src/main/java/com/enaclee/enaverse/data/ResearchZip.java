@@ -35,6 +35,21 @@ public final class ResearchZip{
             try(InputStream in=new FileInputStream(f)){if(!sha(in).equals(entries.getJSONObject(entries.length()-1).getString("sha256")))throw new IOException("Источник изменился: "+name);}
         }
     }
+    /** SQLite PERSIST leaves a nonempty journal with a zeroed 28-byte header after commit.
+     * Only accept a fully zeroed header under stopped-session maintenance. Any ambiguous
+     * or active journal still blocks export. Never delete or recover the original journal here.
+     * https://sqlite.org/lockingv3.html and https://sqlite.org/fileformat.html */
+    static boolean unresolvedJournal(File f)throws IOException{
+        if(!f.exists())return false;
+        if(!f.isFile())return true;
+        long size=f.length(),at=f.lastModified();
+        if(size==0)return false;
+        if(size<28)return true;
+        try(InputStream in=new FileInputStream(f)){
+            for(int i=0;i<28;i++)if(in.read()!=0)return true;
+        }
+        return !f.isFile()||f.length()!=size||f.lastModified()!=at;
+    }
     static void build(Context c,File destination,String market,String snapshot)throws Exception{
         if(market==null||!market.matches("(spot|linear):[A-Z0-9-]{2,45}"))throw new IOException("Некорректный рынок");
         try(ZipOutputStream out=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(destination)))){
@@ -43,10 +58,10 @@ public final class ResearchZip{
             w.text("01_snapshot/market.txt",snapshot==null?"Снимок отсутствует":snapshot);
             File quality=MarketQualityFile.path(c);if(quality.isFile())w.file("01_snapshot/market-quality-last.json",quality);else w.missing.put("01_snapshot/market-quality-last.json");
             for(String[] pair:DBS){File f=c.getDatabasePath(pair[1]),wal=new File(f.getPath()+"-wal");String name=pair[0]+"/"+pair[1];if(!f.isFile()){w.missing.put(name);continue;}
-                File rollback=new File(f.getPath()+"-journal");if(rollback.isFile()&&rollback.length()>0)throw new IOException("Незавершённая транзакция: "+pair[1]);
+                File rollback=new File(f.getPath()+"-journal");if(unresolvedJournal(rollback))throw new IOException("Журнал SQLite требует проверки: "+pair[1]+". Исходная база сохранена.");
                 long dbSize=f.length(),dbAt=f.lastModified(),walSize=wal.exists()?wal.length():-1,walAt=wal.lastModified();
                 w.file(name,f);if(walSize>0)w.file(name+"-wal",wal);
-                if(f.length()!=dbSize||f.lastModified()!=dbAt||(wal.exists()?wal.length():-1)!=walSize||wal.lastModified()!=walAt||rollback.isFile()&&rollback.length()>0)throw new IOException("База изменилась: "+pair[1]);
+                if(f.length()!=dbSize||f.lastModified()!=dbAt||(wal.exists()?wal.length():-1)!=walSize||wal.lastModified()!=walAt||unresolvedJournal(rollback))throw new IOException("База изменилась: "+pair[1]);
             }
             w.text("01_snapshot/evaluation-index.json",EvaluationIndex.read(c).toString(2));
             for(String[] pair:DIRS){File dir=new File(c.getFilesDir(),pair[1]);File[] files=dir.listFiles();if(files==null){if(dir.exists())throw new IOException("Не удалось прочитать "+pair[1]);w.missing.put(pair[1]);continue;}

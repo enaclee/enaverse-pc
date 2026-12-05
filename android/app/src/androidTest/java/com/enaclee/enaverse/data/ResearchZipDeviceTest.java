@@ -103,6 +103,41 @@ public class ResearchZipDeviceTest{
             assertTrue(db.isFile());assertTrue(sample.isFile());
         }finally{remove(root);}
     }
+    @Test public void completedPersistentJournalDoesNotBlockExportButUnknownJournalDoes()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File root=new File(app.getCacheDir(),"persist-zip-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
+        Context c=new ContextWrapper(app){@Override public File getDatabasePath(String name){return new File(root,name);}@Override public File getFilesDir(){return root;}};
+        File db=c.getDatabasePath(MarketObservationArchive.NAME),journal=new File(db.getPath()+"-journal"),zip=new File(root,"export.zip"),copy=new File(root,"copy.db");
+        try{
+            try(SQLiteDatabase d=SQLiteDatabase.openOrCreateDatabase(db,null)){
+                d.execSQL("CREATE TABLE fixture(value INTEGER)");d.execSQL("INSERT INTO fixture VALUES(42)");
+            }
+            // Deterministic representative of a completed SQLite PERSIST rollback journal:
+            // inactive 28-byte header and nonzero retained page bytes. Not a real phone DB.
+            byte[] residual=new byte[4096];Arrays.fill(residual,28,residual.length,(byte)0x55);
+            try(OutputStream o=new FileOutputStream(journal)){o.write(residual);}
+            byte[] original=java.nio.file.Files.readAllBytes(db.toPath());
+            assertFalse(ResearchZip.unresolvedJournal(journal));
+            ResearchZip.build(c,zip,"linear:BTCUSDT","fixture");
+            try(ZipFile f=new ZipFile(zip)){
+                assertNull(f.getEntry("02_market/"+MarketObservationArchive.NAME+"-journal"));
+                assertArrayEquals(original,read(f,"02_market/"+MarketObservationArchive.NAME));
+                try(OutputStream o=new FileOutputStream(copy)){o.write(read(f,"02_market/"+MarketObservationArchive.NAME));}
+            }
+            try(SQLiteDatabase d=SQLiteDatabase.openDatabase(copy.getPath(),null,SQLiteDatabase.OPEN_READONLY)){
+                assertEquals(42,android.database.DatabaseUtils.longForQuery(d,"SELECT value FROM fixture",null));
+                assertEquals("ok",android.database.DatabaseUtils.stringForQuery(d,"PRAGMA quick_check",null));
+            }
+            assertArrayEquals(original,java.nio.file.Files.readAllBytes(db.toPath()));
+            assertArrayEquals(residual,java.nio.file.Files.readAllBytes(journal.toPath()));
+            residual[0]=(byte)0xd9;try(OutputStream o=new FileOutputStream(journal)){o.write(residual);}
+            assertTrue(ResearchZip.unresolvedJournal(journal));
+            try{ResearchZip.build(c,zip,"linear:BTCUSDT","fixture");fail("Unresolved journal accepted");}catch(IOException expected){assertTrue(expected.getMessage().contains(MarketObservationArchive.NAME));}
+            assertArrayEquals(original,java.nio.file.Files.readAllBytes(db.toPath()));
+            assertArrayEquals(residual,java.nio.file.Files.readAllBytes(journal.toPath()));
+            try(OutputStream o=new FileOutputStream(journal)){o.write(new byte[8]);}assertTrue(ResearchZip.unresolvedJournal(journal));
+        }finally{remove(root);}
+    }
     private static byte[] read(ZipFile f,String name)throws Exception{ZipEntry e=f.getEntry(name);assertNotNull(name,e);try(InputStream in=f.getInputStream(e);ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[8192];for(int n;(n=in.read(b))!=-1;)o.write(b,0,n);return o.toByteArray();}}
     private static void remove(File f){File[] files=f.listFiles();if(files!=null)for(File x:files)remove(x);f.delete();}
 }

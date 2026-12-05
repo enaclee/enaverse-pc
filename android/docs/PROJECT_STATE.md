@@ -338,3 +338,5 @@ R03 chart follow-up: shared time transform/crosshair, narrow layout, gesture sco
 R03 CI 47513938977 failed Android static lint WrongCall (build/JVM passed, emulators skipped). Corrected super.onDraw placement, shared actual drawn snapshot/viewport/selection with existing execution panel, added instrumentation identity assertions. Latest CI required. R03 not accepted yet.
 
 R03 panels candidate: chart precedes long context, shared M1 execution panel optionally visible in full screen, defaults portrait on/fullscreen off, actual test trades and Canvas assertion. Branch android-field-audit-r03-panels is child of 40bfbb2 (lint-fix run 47517017593). Verify both CI; no release or physical acceptance.
+
+R03 parent lint-fix 40bfbb2 passed all mandatory CI; panel candidate test compile failure (FeedTelemetry.Outcome ownership) corrected, exact CI pending. No physical proof.

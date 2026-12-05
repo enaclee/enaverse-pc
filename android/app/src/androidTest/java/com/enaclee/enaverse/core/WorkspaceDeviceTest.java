@@ -131,8 +131,8 @@ public class WorkspaceDeviceTest{
             List<Market.Bar> rows=new ArrayList<>();
             for(int i=120;i>=1;i--){double base=100+Math.sin(i*.15);rows.add(new Market.Bar(end-i*MIN,base,base+.5,base-.5,base+.1,1));}
             engine.backfill(id,rows,now,0);
-            assertEquals(Engine.Outcome.APPLIED,engine.trades(id,end-MIN+1000,100,.4,true,"chart-buy",false,now));
-            assertEquals(Engine.Outcome.APPLIED,engine.trades(id,end-MIN+2000,100,.6,false,"chart-sell",false,now));
+            assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,end-MIN+1000,100,.4,true,"chart-buy",false,now));
+            assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,end-MIN+2000,100,.6,false,"chart-sell",false,now));
             Engine.View view=engine.view(id,now,60);assertEquals(1,view.flow.size());assertEquals(40,view.flow.get(0).buy,1e-8);assertEquals(60,view.flow.get(0).sell,1e-8);
             assertNotNull(view);assertEquals(120,view.chartCandles.size());
             inst.runOnMainSync(()->{

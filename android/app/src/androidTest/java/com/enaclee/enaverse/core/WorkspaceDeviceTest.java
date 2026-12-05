@@ -139,6 +139,10 @@ public class WorkspaceDeviceTest{
             assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,end-MIN+2000,100,.6,false,"chart-sell",false,now));
             Engine.View view=engine.view(id,now,60);assertEquals(1,view.flow.size());assertEquals(40,view.flow.get(0).buy,1e-8);assertEquals(60,view.flow.get(0).sell,1e-8);
             assertNotNull(view);assertEquals(120,view.chartCandles.size());assertEquals(1,view.tape.minutes.size());assertEquals(1,view.tape.depth.size());
+            long printAt=end-MIN+3000;
+            for(int j=0;j<128;j++)assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,printAt+j,100,.1,true,"small-"+j,false,now));
+            assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,printAt+128,100,10,true,"large-print",false,now));
+            Engine.View prints=engine.view(id,now,60);assertTrue(prints.flow.get(0).markers.stream().anyMatch(m->m.notional==1000&&m.price==100&&m.buy&&m.time==printAt+128));
             inst.runOnMainSync(()->{
                 com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(c);chart.interval(60);chart.mode(true);
                 com.enaclee.enaverse.ui.MarketPulse panel=new com.enaclee.enaverse.ui.MarketPulse(c);chart.onPanelFrame(panel::update);chart.update(view,true);
@@ -164,8 +168,18 @@ public class WorkspaceDeviceTest{
                     try{independent.draw(new android.graphics.Canvas(img));}finally{img.recycle();}
                     assertEquals(id,independent.displayedMarket());assertEquals((mode==com.enaclee.enaverse.ui.MicrostructureChart.Mode.FOOTPRINT?3:5)*MIN,independent.displayedSpan());
                     assertTrue("Real observed fixture must be rendered",independent.displayedObservations()>0);
+                    if(mode==com.enaclee.enaverse.ui.MicrostructureChart.Mode.HEATMAP){
+                        independent.heatWindow(60);Bitmap small=Bitmap.createBitmap(480,420,Bitmap.Config.ARGB_8888);
+                        try{independent.draw(new android.graphics.Canvas(small));assertEquals(MIN,independent.displayedSpan());
+                            independent.zoomHeat(2);independent.draw(new android.graphics.Canvas(small));assertEquals(30_000,independent.displayedSpan());
+                            independent.resetHeat();independent.draw(new android.graphics.Canvas(small));assertEquals(5*MIN,independent.displayedSpan());
+                        }finally{small.recycle();}
+                    }
                     independent.update(null,true,null);assertNull(independent.displayedMarket());assertEquals(0,independent.displayedObservations());
                 }
+                chart.footprint(false);chart.heatmap(false);chart.resetViewport();chart.expanded(true);chart.layers(true,false,false,false);chart.update(prints,true);
+                drawChartFixture(chart,640,360);assertTrue("Observed large execution must be drawn",chart.displayedPrints()>0);
+                chart.layers(false,false,false,false);drawChartFixture(chart,640,360);assertEquals(0,chart.displayedPrints());
                 chart.resetViewport();assertTrue(chart.isLive());assertTrue(Double.isNaN(chart.priceCenter()));assertEquals(-1,chart.selectedMinute());
                 chart.update(null,true);assertNull(panel.displayedMarket());assertNull(panel.displayedTime());
             });

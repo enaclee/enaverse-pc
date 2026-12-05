@@ -1,0 +1,7 @@
+# R11 — chart usability (70014 candidate)
+Base: successful R10 run 47. Android only, read-only analytics. No forecast promotion.
+- Order Flow prints are independent of main chart mode. Draw at actual accepted execution price/time; up to two retained large prints per minute, 30 per viewport. Labels use actual price×quantity, compact formatting, collision guard. The underlying causal adaptive 99th percentile remains unchanged; no invented prints.
+- Heatmap has independent time/price view, pinch time/price, horizontal pan, price-axis drag, double tap reset and 1/3/5/10 minute window controls. No synthetic book history. Price clipping excludes offscreen bins instead of moving liquidity into edge bins. Increased contrast in both themes. Main chart not affected.
+- Landscape chart fits remaining viewport height dynamically. One top header/control row and timeframes, no second toolbar. Scroll to analytics using bottom control; return to main chart. Fullscreen selection shows basic actual OHLC, range, base volume and observed delta where available; countdown when live candle is current and fresh quote is available.
+- Instrumentation fixture checks independent heatmap zoom/reset. Existing R10 test suite remains mandatory.
+Limits: sampled L50, retained top prints only, no claim of model accuracy. R12 intended for richer crosshair/inspection, corridor and indicator controls, independent full-screen microstructure views, filter controls and further performance review. Physical device and emulator CI still required.

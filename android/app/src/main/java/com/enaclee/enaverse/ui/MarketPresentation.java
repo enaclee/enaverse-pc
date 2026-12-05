@@ -52,10 +52,15 @@ public final class MarketPresentation{
         out+="\nΔ 5с "+percent(r.delta5)+" · 15с "+percent(r.delta15)+" · 30с "+percent(r.delta30)+" · "+r.trades5+" сделок / 5с";
         out+="\nL1 "+percent(r.queue)+" · взвеш. mid "+price(r.microprice)+" · спред "+String.format(Locale.US,"%.2f",r.spreadBps)+" б.п.";
         if(Double.isFinite(r.ofi))out+="\nOFI L50 (60с) "+String.format(Locale.US,"%+.3f",r.ofi)+(r.ofiPartial?" · неполный":"");
+        LivePressure.Liquidity liq=LivePressure.liquidity(v.tape,v.market.id,now);
+        if(liq!=null){
+            if(liq.bid!=null)out+="\nL50 макс. bid "+price(liq.bid.price)+" · qty "+String.format(Locale.US,"%.4g",liq.bid.quantity);
+            if(liq.ask!=null)out+="\nL50 макс. ask "+price(liq.ask.price)+" · qty "+String.format(Locale.US,"%.4g",liq.ask.quantity);
+        }
         if(v.quote!=null&&v.barsFresh(now)&&v.structure!=null){
             double sup=v.structure.support,res=v.structure.resistance;
-            if(Market.positive(sup))out+="\nПоддержка "+price(sup)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),sup))+(v.quote.ask<sup?" · цена ниже":"");
-            if(Market.positive(res))out+="\nСопротивление "+price(res)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),res))+(v.quote.bid>res?" · цена выше":"");
+            if(Market.positive(sup))out+="\nИст. поддержка "+price(sup)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),sup))+(v.quote.ask<sup?" · цена ниже":"");
+            if(Market.positive(res))out+="\nИст. сопротивление "+price(res)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),res))+(v.quote.bid>res?" · цена выше":"");
         }
         return out+"\nВозраст котировки "+r.quoteAgeMs+" мс · прогнозная сила не проверена";
     }

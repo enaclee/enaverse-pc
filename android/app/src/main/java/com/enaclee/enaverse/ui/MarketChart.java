@@ -96,6 +96,22 @@ public final class MarketChart extends View{
         dark=d;if(gestureActive&&s!=null&&snapshot!=null&&snapshot.market.id.equals(s.market.id)){pendingSnapshot=s;pendingEvidence=evidence;pendingUpdate=true;return;}
         if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){pendingUpdate=false;pendingSnapshot=null;pendingEvidence=null;resetViewport();panelListener.accept(new PanelFrame(null,null,-1,getWidth(),dark,null));}snapshot=s;chartEvidence=evidence;postInvalidateOnAnimation();
     }
+    /** ScrollView may skip an offscreen price chart. Publish a coherent data viewport without waiting for onDraw.
+     * Actual onDraw still publishes the exact geometry when it is visible. */
+    public void refreshOffscreenPanels(){
+        if(getGlobalVisibleRect(new Rect()))return;
+        Engine.View s=snapshot;List<ChartSeries.Candle> rows=s==null?Collections.emptyList():s.chartCandles;
+        if(rows.isEmpty()||getWidth()<=0){panelListener.accept(new PanelFrame(s,null,-1,getWidth(),dark,chartEvidence));return;}
+        float d=getResources().getDisplayMetrics().density,left=8*d,w=getWidth();
+        p.setTextSize(10*d);
+        float axis=Math.max(49*d,Math.min(94*d,p.measureText(fmt(rows.get(rows.size()-1).c))+12*d));
+        float gutter=profileLayer?Math.min(76*d,Math.max(0,(w-axis-left)*.22f)):0;
+        float split=w-axis-gutter;
+        if(split<=left)return;
+        long oldest=rows.get(0).t,newest=rows.get(rows.size()-1).t;
+        ChartViewport.Time t=new ChartViewport.Time(anchor,oldest,newest,interval*1000L,visibleBars,left,split);
+        panelListener.accept(new PanelFrame(s,t,selectedMinute,getWidth(),dark,chartEvidence));
+    }
     public void onSelection(Runnable r){selectionChanged=r;}
     public long selectedMinute(){return selectedMinute;}
     private void finishGesture(){gestureActive=false;if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);if(pendingUpdate){snapshot=pendingSnapshot;chartEvidence=pendingEvidence;pendingSnapshot=null;pendingEvidence=null;pendingUpdate=false;}postInvalidateOnAnimation();selectionChanged.run();}
@@ -230,8 +246,21 @@ public final class MarketChart extends View{
             if(s.priceActivity!=null&&Double.isFinite(s.priceActivity.vwapTypical))level(c,left,split,y.apply(s.priceActivity.vwapTypical),0xff8e99a5,top,bottom);
             if(s.structure!=null){level(c,left,split,y.apply(s.structure.support),green,top,bottom);level(c,left,split,y.apply(s.structure.resistance),red,top,bottom);level(c,left,split,y.apply(s.structure.previousHigh),0xff906363,top,bottom);level(c,left,split,y.apply(s.structure.previousLow),0xff638e76,top,bottom);if(interval>=60&&s.bars.size()>=30){List<Bar> trend=s.bars.subList(s.bars.size()-30,s.bars.size());double mean=0;for(Bar b:trend)mean+=b.c;mean/=30;line(c,x.apply(trend.get(0).t+MIN),y.apply(mean-14.5*s.structure.trendSlope),x.apply(trend.get(29).t+MIN),y.apply(mean+14.5*s.structure.trendSlope),soft(),1,false);}}
             if(s.retest!=null)level(c,left,split,y.apply(s.retest.level),blue,top,bottom);
+            if(s.observed!=null&&s.observed.freshQuote&&s.quote!=null&&s.quote.age(now,android.os.SystemClock.elapsedRealtime())<=2000){
+                LivePressure.Liquidity liquidity=LivePressure.liquidity(s.tape,s.market.id,now);
+                if(liquidity!=null){
+                    for(ChartTape.Level a:new ChartTape.Level[]{liquidity.bid,liquidity.ask}){
+                        if(a==null)continue;float yy=y.apply(a.price);if(yy<top||yy>bottom)continue;
+                        int color=a.bid?0xff38b7df:0xffdd6e94;
+                        float from=Math.max(left,split-(split-left)*.30f);
+                        level(c,from,split,yy,color,top,bottom);
+                        overlay(c,(a.bid?"L50 bid ":"L50 ask ")+fmt(a.price),from,yy-3*d,9*d,color,left,split,top,bottom,d);
+                    }
+                }
+            }
         }
-        ScalpStructure.Result st=scalp&&structureLayer&&interval==60&&sr!=null?sr.structure:null;
+        // Historical transition markers belong to a historical inspection, not a live forecast.
+        ScalpStructure.Result st=!live&&scalp&&structureLayer&&interval==60&&sr!=null?sr.structure:null;
         if(st!=null&&st.balance()&&st.to>start&&st.from<end){float bx=Math.max(left,x.apply(st.from)),ex=Math.min(split,x.apply(st.to)),yt=y.apply(st.high),yb=y.apply(st.low);p.setColor(dark?0x205d92cc:0x205d92cc);c.drawRect(bx,yt,ex,yb,p);line(c,bx,yt,ex,yt,blue,1,true);line(c,bx,yb,ex,yb,blue,1,true);overlay(c,"Баланс",bx+3*d,yt+12*d,10*d,blue,left,split,top,bottom,d);}
         long groupTicks=FootprintModel.groupTicks(s.tape,pv.extent,bottom-top,13*d);lastGroupTicks=groupTicks;
         FootprintModel.Frame footprints=footprintLayer?FootprintModel.capturePro(s.flow,chartEvidence,s.tape,tv,groupTicks):null;
@@ -250,7 +279,7 @@ public final class MarketChart extends View{
         }
         if(flowLayer){int drawn=0;for(int i=s.flow.size()-1;i>=0&&drawn<30;i--){OrderFlow.Candle row=s.flow.get(i);if(row.t+MIN<=start||row.t>=end)continue;OrderFlow.Marker best=null;for(OrderFlow.Marker m:row.markers)if(m.time>=start&&m.time<end&&(best==null||m.notional>best.notional))best=m;if(best==null)continue;float xx=x.apply(best.time),yy=y.apply(best.price);if(yy<top||yy>bottom)continue;float r=(float)Math.min(4.5*d,(1.6+Math.log1p(best.notional/best.threshold)*.8)*d);p.setColor(best.buy?0xb022a06b:0xb0d45e5e);c.drawCircle(xx,yy,r,p);drawn++;}}
         if(st!=null){int labels=0;float lastLabel=Float.POSITIVE_INFINITY;for(int i=st.events.size()-1;i>=0;i--){ScalpStructure.Event ev=st.events.get(i);if(ev.at<start||ev.at>end)continue;float xx=x.apply(ev.at),yy=y.apply(ev.price);if(yy<top||yy>bottom)continue;int col=ev.direction>0?green:red;p.setColor(col);c.drawCircle(xx,yy,2.4f*d,p);if(labels<5&&lastLabel-xx>48*d){float tx=Math.max(left+2*d,Math.min(split-95*d,xx-25*d));float ty=Math.max(top+11*d,Math.min(bottom-3*d,yy+(ev.direction>0?13:-5)*d));if(overlay(c,ev.label,tx,ty,9*d,col,left,split,top,bottom,d)){lastLabel=xx;labels++;}}}}
-        if(structureLayer&&interval>=60){
+        if(!live&&structureLayer&&interval>=60){
             int drawn=0;float lastX=Float.POSITIVE_INFINITY;
             for(int i=s.regimeMarkers.size()-1;i>=0&&drawn<5;i--){
                 com.enaclee.enaverse.data.RegimeJournal.Marker mark=s.regimeMarkers.get(i);

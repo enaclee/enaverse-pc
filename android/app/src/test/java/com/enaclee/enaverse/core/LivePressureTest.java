@@ -17,6 +17,15 @@ public class LivePressureTest {
         assertEquals(LivePressure.State.SELL_PRESSURE,sell.state);assertEquals(-1,sell.delta5,1e-8);
         assertEquals(LivePressure.State.NO_DATA,LivePressure.assess(s.snapshot(current,T+16000,16000,false),current,current,null,T+16000,16000).state);
     }
+    @Test public void actualLiquidityExpiresAndCannotCrossMarket(){
+        Book book=new Book();ChartTape tape=new ChartTape();tape.select("linear:BTCUSDT");
+        book.apply(true,1,T,T,new double[][]{{100,2},{99,9}},new double[][]{{101,3},{102,8}});
+        tape.book("linear:BTCUSDT",book.levels(T,0),T);
+        ChartTape.Snapshot snap=tape.snapshot("linear:BTCUSDT",T);
+        LivePressure.Liquidity levels=LivePressure.liquidity(snap,"linear:BTCUSDT",T);
+        assertNotNull(levels);assertEquals(99,levels.bid.price,0);assertEquals(102,levels.ask.price,0);
+        assertNull(LivePressure.liquidity(snap,"spot:BTCUSDT",T));assertNull(LivePressure.liquidity(snap,"linear:BTCUSDT",T+2001));
+    }
     @Test public void queueAndPriceDisagreementNotForecast(){
         LiveMarketState s=new LiveMarketState();Market.Quote current=null;
         for(int i=0;i<=6;i++){current=q(T+i*1000,100-i*.2,.7,1);s.quote(current,T+i*1000,i*1000);s.trade(T+i*1000,100,2,true,T+i*1000,i*1000);}

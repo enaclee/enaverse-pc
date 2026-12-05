@@ -911,6 +911,7 @@ public final class MainActivity extends Activity {
         if(e==null){if(pulse!=null)pulse.update(null);for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.update(null);updateLivePanels(null,null);set(pulseSummary,"Нет активных данных");lastView=null;set(status,service==null?"Подключение к ядру…":service.active()?"Загрузка истории…":"Анализ остановлен");set(price,"—");set(quoteNote,"Анализ остановлен");set(marketFacts,"Нет активных данных");set(marketUnknown,"Запусти анализ, чтобы получить свежие наблюдения.");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}
         if(lastView!=null&&lastView.livePressure!=null&&System.currentTimeMillis()-lastView.livePressure.at>2000){
             set(full?fullInfo:scalpInfo,"Быстрый анализ: ожидание свежего снимка");
+            if(liveFootprint!=null)liveFootprint.postInvalidateOnAnimation();if(liveHeatmap!=null)liveHeatmap.postInvalidateOnAnimation();
             if(!full)set(quoteNote,"Проверка свежести…");
         }
         if(!visible||isDestroyed()||!snapshotBusy.compareAndSet(false,true))return;
@@ -944,7 +945,7 @@ public final class MainActivity extends Activity {
         try{
             String name=v.market.symbol+(v.market.category.equals("spot")?" · спот":" · фьючерс");
             String q=v.quote==null?(v.bars.isEmpty()?"—":price(v.bars.get(v.bars.size()-1).c)):price(v.quote.mid());
-            chart.update(v,dark,evidence);updateLivePanels(v,evidence);
+            chart.update(v,dark,evidence);chart.refreshOffscreenPanels();updateLivePanels(v,evidence);
             long elapsed=android.os.SystemClock.elapsedRealtime();Engine activeEngine=engine();if(activeEngine!=null&&(lastChartMetricsElapsed<0||elapsed-lastChartMetricsElapsed>=10000)){lastChartMetricsElapsed=elapsed;activeEngine.chartPerformance(chart.renderMetrics());}
             long displayedAt=System.currentTimeMillis();String summary=MarketPresentation.livePressure(v,displayedAt);
             if(full){set(price,name+"   "+q);set(fullInfo,summary+(chart.selectedMinute()<0?"":"\n"+candleDetail(v,true)));return;}

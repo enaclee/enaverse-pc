@@ -16,6 +16,23 @@ public final class LivePressure {
             this.at=at;this.state=state;delta5=d5;delta15=d15;delta30=d30;this.queue=queue;microprice=micro;spreadBps=spread;this.ofi=ofi;ofiPartial=partial;trades5=n;quoteAgeMs=age;l1AgeMs=l1age;
         }
     }
+    /** Largest currently observed displayed level on each side of the sampled L50, not predicted support/resistance. */
+    public static final class Liquidity {
+        public final long at;public final ChartTape.Level bid,ask;
+        Liquidity(long at,ChartTape.Level bid,ChartTape.Level ask){this.at=at;this.bid=bid;this.ask=ask;}
+    }
+    public static Liquidity liquidity(ChartTape.Snapshot tape,String market,long now){
+        if(tape==null||!tape.market.equals(market)||tape.depth.isEmpty())return null;
+        ChartTape.Depth last=tape.depth.get(tape.depth.size()-1);
+        if(last.at>now||last.received>now||now-last.at>2000||now-last.received>2000)return null;
+        ChartTape.Level bid=null,ask=null;
+        for(ChartTape.Level a:last.levels){
+            if(!Market.positive(a.price)||!Market.positive(a.quantity))continue;
+            if(a.bid&&(bid==null||a.quantity>bid.quantity))bid=a;
+            if(!a.bid&&(ask==null||a.quantity>ask.quantity))ask=a;
+        }
+        return bid==null&&ask==null?null:new Liquidity(last.at,bid,ask);
+    }
     private static double delta(LiveMarketState.Window w){
         if(!w.tradeObserved)return Double.NaN;
         double total=w.buyNotional+w.sellNotional;

@@ -53,7 +53,9 @@ public final class MicrostructureChart extends View {
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();c.drawColor(dark?0xff0a0a0a:0xffffffff);
         displayedObservations=0;displayedSpan=0;float left=7*d,right=w-65*d,top=46*d,bottom=h-22*d;
-        text(c,mode==Mode.FOOTPRINT?"Footprint · M1 · исполнения":"Heatmap · L50 · лимитная ликвидность",left,16*d,12*d,ink());
+        boolean old=snapshot!=null&&snapshot.observed!=null&&System.currentTimeMillis()-snapshot.observed.at>2000;
+        String heading=mode==Mode.FOOTPRINT?"Footprint · M1 · исполнения":"Heatmap · L50 · лимитная ликвидность";
+        text(c,old?heading+" · устарело":heading,left,16*d,old?10*d:12*d,old?soft():ink());
         if(snapshot==null||snapshot.observed==null){text(c,"Ожидание данных рынка",left,33*d,10*d,soft());return;}
         if(right<=left||bottom<=top)return;
         long now=snapshot.observed.at;
@@ -123,7 +125,7 @@ public final class MicrostructureChart extends View {
         }
         if(!(max>0&&Double.isFinite(max)))return;
         displayedObservations=f.observed;
-        long age=Math.max(0,now-f.samples.get(n-1).publishedAt);
+        long age=Math.max(0,System.currentTimeMillis()-f.samples.get(n-1).publishedAt);
         text(c,"Синий bid · красный ask · qty / зона",left,30*d,10*d,soft());
         text(c,"Снимки "+n+"/"+f.observed+" · возраст "+age/1000+"с · без интерполяции",left,41*d,9*d,soft());
         grid(c,t,v,top,bottom,d);

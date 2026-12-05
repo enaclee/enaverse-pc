@@ -21,7 +21,7 @@ public final class BybitFeed implements AutoCloseable {
     public String archiveReport(){return archiveStatus+"\n"+autoArchiveStatus;}private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(),rest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Channel> channels=new HashMap<>();private volatile boolean closed=false;
-    private final IngressQueue ingress=new IngressQueue(512,4*1024*1024,256*1024);
+    private final IngressQueue ingress=new IngressQueue(1024,8*1024*1024,256*1024);
     private final LatencyWindow queueLatency=new LatencyWindow(1024),applyLatency=new LatencyWindow(1024);
     private Thread ingressWorker;
     public org.json.JSONObject performanceJson()throws org.json.JSONException{return new org.json.JSONObject().put("captured_ms",System.currentTimeMillis()).put("queue_wait",queueLatency.snapshot().json()).put("apply",applyLatency.snapshot().json()).put("ingress",ingress.json());}

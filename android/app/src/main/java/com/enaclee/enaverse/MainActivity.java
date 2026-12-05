@@ -164,7 +164,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Режим графика").setSingleChoiceItems(new String[]{"Свечи","Footprint · M1","Liquidity Heatmap","Volume Profile","Свечи + уровни"},chartMode(),(dialog,index)->{
             showFootprintLayer=index==1;showHeatmapLayer=index==2;layers=new boolean[]{false,index==3,index==4,false};
             getPreferences(MODE_PRIVATE).edit().putBoolean("footprintLayer",showFootprintLayer).putBoolean("heatmapLayer",showHeatmapLayer).putBoolean("profileOnly",index==3).putBoolean("structureOnly",index==4).apply();
-            if(index==1&&interval!=60)setInterval(60);chart.resetViewport();layoutRevision++;syncChartMode();dialog.dismiss();render();
+            if(index==1&&interval!=60)setInterval(60);layoutRevision++;syncChartMode();chart.resetViewport();dialog.dismiss();render();
         }).setNegativeButton("Отмена",null).show();
     }
     private void addExecutionPanel(LinearLayout parent){
@@ -241,7 +241,7 @@ public final class MainActivity extends Activity {
         theme=btn(dark?"Светлая тема":"Тёмная тема");theme.setOnClickListener(v->{saveViewport();dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();build();render();});root.addView(theme);
         LinearLayout updates=card("Обновление приложения");
         updateStatus=text("Установлено: "+AppUpdater.installedName(this),13,true);updates.addView(updateStatus);
-        updateButton=btn("Проверить обновления");updateButton.setOnClickListener(v->checkUpdate());updates.addView(updateButton);
+        updateButton=btn("Проверить обновления");updateButton.setOnClickListener(v->checkUpdate());if(BuildConfig.APPLICATION_ID.equals("com.enaclee.enaverse"))updates.addView(updateButton);else updates.addView(text("Тестовая версия установлена отдельно. Старая версия и её данные не изменяются.",12,true));
         maintenanceStatus=text("",12,true);root.addView(maintenanceStatus);
         root=panels.get(Workspace.SETTINGS);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);

@@ -26,6 +26,7 @@ public final class Engine implements AutoCloseable {
     private long chartEvidenceReadElapsed=-1;private boolean chartEvidencePaired;
     private final Object chartEvidenceLock=new Object();
     private final ChartTape chartTape=new ChartTape();
+    private long automaticFeatureBucket=-1;private volatile String automaticFeatureStatus="NOT_OBSERVED";
     private long observationMinute=-1;private volatile String observationStatus="Rolling observations: waiting";
     private static class Feed{
         final Market market;final ScenarioGuard.Latch scalpInvalidation=new ScenarioGuard.Latch();final LiveMarketState live=new LiveMarketState();final ChartSeries chartSeries=new ChartSeries();final OrderFlow flow=new OrderFlow();final Book book=new Book();final TopBook topBook=new TopBook();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
@@ -101,7 +102,7 @@ public final class Engine implements AutoCloseable {
         lifecyclePlan=lifecycle==null?null:lifecycle.plan();
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
-            ()->researchTasks.run(deviceBudget::sample,this::computeProspective,this::computeRegime,this::computeLifecycleShadow,this::computeScalp,this::computeHypothesisRetest),
+            ()->researchTasks.run(deviceBudget::sample,this::computeProspective,this::computeRegime,this::computeLifecycleShadow,this::computeScalp,()->{computeHypothesisRetest();captureAutomaticFeatures();}),
             ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}captureObservationArchive();flushScenarioEvents();checkpointQuality();},deviceBudget::sample);
     }
     private void computeLifecycleShadow(){
@@ -119,6 +120,18 @@ public final class Engine implements AutoCloseable {
         if(prospectivePlan!=null&&build.equals(prospectivePlan.build)&&now<prospectivePlan.end||actualPlan!=null&&build.equals(actualPlan.build)&&now<actualPlan.end)return;
         if(lifecyclePlan!=null&&build.equals(lifecyclePlan.build)&&now<lifecyclePlan.end)return;
         hypothesisScheduler.tick(market,deviceBudget.sample(),now);
+    }
+    private void captureAutomaticFeatures(){
+        if(qualityContext==null||closed||Thread.currentThread().isInterrupted()||deviceBudget.sample()!=0)return;
+        long now=System.currentTimeMillis(),bucket=now/(5*MIN);String build=com.enaclee.enaverse.BuildConfig.SOURCE_SHA;
+        if(prospectivePlan!=null&&build.equals(prospectivePlan.build)&&now<prospectivePlan.end||actualPlan!=null&&build.equals(actualPlan.build)&&now<actualPlan.end||lifecyclePlan!=null&&build.equals(lifecyclePlan.build)&&now<lifecyclePlan.end)return;
+        final String id;
+        synchronized(this){if(closed||bucket<=automaticFeatureBucket||ingressGaps.get()!=0||regimeId.isEmpty())return;Feed f=feeds.get(regimeId);if(f==null||freshQuote(f,now)==null||ResearchActivityPolicy.classify(f.bars,now)!=ResearchActivityPolicy.State.ACTIVE)return;id=regimeId;automaticFeatureBucket=bucket;}
+        try{
+            FeatureFrame result=features(id);
+            if(closed||Thread.currentThread().isInterrupted())return;
+            com.enaclee.enaverse.data.AutomaticFeatureArchive.save(qualityContext,result);automaticFeatureStatus="SAVED "+id+" "+result.decision;
+        }catch(Exception ex){automaticFeatureStatus="FAILED "+ex.getClass().getSimpleName();}
     }
     private void computeProspective(){
         ProspectivePlan p=prospectivePlan;if(p==null||!p.build.equals(com.enaclee.enaverse.BuildConfig.SOURCE_SHA))return;
@@ -526,7 +539,7 @@ public final class Engine implements AutoCloseable {
         return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
             .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
             .put("scope","active markets only; current segment max 120 minutes; first-inspection session counters since activation; not exchange-wide completeness")
-            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("markets",rows);
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("markets",rows);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */

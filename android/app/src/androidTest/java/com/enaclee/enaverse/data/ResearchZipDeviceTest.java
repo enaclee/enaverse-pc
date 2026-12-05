@@ -138,6 +138,29 @@ public class ResearchZipDeviceTest{
             try(OutputStream o=new FileOutputStream(journal)){o.write(new byte[8]);}assertTrue(ResearchZip.unresolvedJournal(journal));
         }finally{remove(root);}
     }
+    @Test @android.annotation.TargetApi(29) public void oneTouchDownloadsExportPublishesVerifiedArchive()throws Exception{
+        if(android.os.Build.VERSION.SDK_INT<29)return;
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"download-export-"+UUID.randomUUID());assertTrue(root.mkdirs());
+        Context c=new ContextWrapper(app){@Override public File getDatabasePath(String name){return new File(root,name);}@Override public File getFilesDir(){return root;}};
+        android.net.Uri uri=null;
+        try{
+            long now=System.currentTimeMillis();FeatureFrame.Builder b=new FeatureFrame.Builder("linear:BTCUSDT","fixture",now,"fixture-input");
+            b.add("test.value","unit","fixture","fixture","fixture",FeatureFrame.Role.DESCRIPTIVE,FeatureFrame.Quality.AVAILABLE,42,1,1,now,now);
+            AutomaticFeatureArchive.save(c,b.finish());
+            String report=ResearchZip.exportDownloads(c,"linear:BTCUSDT","fixture snapshot");
+            assertTrue(report.contains("Файл повторно прочитан и проверен"));
+            String first=report.split("\\n",2)[0];String name=first.substring("Загрузки / ".length());
+            android.net.Uri collection=android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            try(android.database.Cursor r=app.getContentResolver().query(collection,new String[]{"_id","is_pending"},"_display_name=?",new String[]{name},null)){
+                assertNotNull(r);assertTrue(r.moveToFirst());assertEquals(0,r.getInt(1));uri=ContentUris.withAppendedId(collection,r.getLong(0));assertFalse(r.moveToNext());
+            }
+            boolean manifest=false,feature=false;
+            try(InputStream in=app.getContentResolver().openInputStream(uri);ZipInputStream zip=new ZipInputStream(in)){
+                for(ZipEntry entry;(entry=zip.getNextEntry())!=null;){if(entry.getName().equals("manifest.json"))manifest=true;if(entry.getName().startsWith("08_features/live-features/feature-"))feature=true;zip.closeEntry();}
+            }
+            assertTrue(manifest);assertTrue(feature);
+        }finally{if(uri!=null)app.getContentResolver().delete(uri,null,null);remove(root);}
+    }
     private static byte[] read(ZipFile f,String name)throws Exception{ZipEntry e=f.getEntry(name);assertNotNull(name,e);try(InputStream in=f.getInputStream(e);ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[8192];for(int n;(n=in.read(b))!=-1;)o.write(b,0,n);return o.toByteArray();}}
     private static void remove(File f){File[] files=f.listFiles();if(files!=null)for(File x:files)remove(x);f.delete();}
 }

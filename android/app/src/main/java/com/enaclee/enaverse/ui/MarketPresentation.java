@@ -30,7 +30,13 @@ public final class MarketPresentation{
         if(v.scenarioState==ScenarioGuard.State.EXPIRED)return "Сценарий устарел. Ожидается новая закрытая минута.";
         if(v.scenarioState!=ScenarioGuard.State.CURRENT||v.scalp==null||now-v.scalp.origin>=Market.MIN)return "CScalp: пока нет актуального сценария. Анализ продолжится.";
         ScalpStudy.Result r=v.scalp;String direction=r.median[0]>r.anchor?"вверх":r.median[0]<r.anchor?"вниз":"без изменения";
-        return (v.scalpJournaled?"Экспериментальный сценарий":"Исторические аналоги (не прогноз)")+" · "+direction+"\nОриентир +1м: "+price(r.median[0])+" · диапазон "+price(r.low[0])+" – "+price(r.high[0])+"\nИсторическая проверка CScalp относится к +5м; +1м отдельно не подтверждён.";
+        return (v.scalpJournaled?"Экспериментальный сценарий":"Исторические аналоги (не прогноз)")+" · "+direction+"\nОриентир +1м: "+price(r.median[0])+" · диапазон "+price(r.low[0])+" – "+price(r.high[0])+"\n"+horizonSummary(r)+"\nИсторические экраны не являются независимой перспективной проверкой.";
+    }
+    private static String horizonSummary(ScalpStudy.Result r){
+        if(r.horizonScores().isEmpty())return "По горизонтам нет результатов проверки.";
+        StringBuilder s=new StringBuilder("Исторический экран:");
+        for(ScalpStudy.HorizonScore h:r.horizonScores())s.append(" +").append(h.minutes).append("м ").append(h.passed?"пройден":"не пройден").append(" (n=").append(h.n).append(')');
+        return s.toString();
     }
     public static String movement(Engine.View v,long now){
         if(v==null)return "Нет свежих наблюдений.";

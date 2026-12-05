@@ -316,7 +316,7 @@ public final class Store extends SQLiteOpenHelper {
     public synchronized boolean scalpForecast(String id,ScalpStudy.Result r,long now){return scalpInternal(id,r,now,0,null,false);}
     public synchronized boolean scalpForecastWithEvidence(String id,ScalpStudy.Result r,long now,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input){return scalpInternal(id,r,now,calculated,input,true);}
     private boolean scalpInternal(String id,ScalpStudy.Result r,long now,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input,boolean required){
-        if(r==null||!r.available()||!r.passed||!PredictionGate.valid(r.origin,now,r.anchor,r.low,r.median,r.high))return false;
+        if(r==null||!r.available()||!r.passed||required&&!r.historicalPathPassed()||!PredictionGate.valid(r.origin,now,r.anchor,r.low,r.median,r.high))return false;
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
             if(!publicationAllowed(d,id,r.origin,now,r.anchor))return false;

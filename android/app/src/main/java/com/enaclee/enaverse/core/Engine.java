@@ -224,6 +224,7 @@ public final class Engine implements AutoCloseable {
             if(result==null)reason="CALCULATION_NO_RESULT";
             else if(result.origin!=end+MIN)reason="ORIGIN_CHANGED";
             else if(!result.passed)reason=result.state;
+            else if(!result.historicalPathPassed())reason="HORIZON_SCREEN_NOT_PASSED";
             else if(f.instrument.view().blocksResearch(at))reason="INSTRUMENT_BLOCKED";
             else if(freshQuote(f,at)==null)reason="QUOTE_UNAVAILABLE";
             else if(latchScenario(f,result,at,freshQuote(f,at))!=ScenarioGuard.State.CURRENT)reason="SCENARIO_NOT_CURRENT";
@@ -231,7 +232,7 @@ public final class Engine implements AutoCloseable {
             else if(store.scalpForecastWithEvidence(id,result,at,now,input)){scalpPublished=result.origin;reason="PUBLISHED";}
             else reason="JOURNAL_REJECTED";
             addAttempt(observed,"CSCALP",id,reason,result==null?"cscalp-unknown":result.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own",now,result==null?end+MIN:result.origin,at,result==null?0:result.train,result==null?0:result.test,result==null?0:result.anchor,result==null?null:result.low,result==null?null:result.median,result==null?null:result.high,result==null?null:result.membership());
-            enqueueScenario(id,result==null?end+MIN:result.origin,at,"ATTEMPT",reason,scalpPublished==end+MIN,freshQuote(f,at));
+            enqueueScenario(id,result==null?end+MIN:result.origin,at,"ATTEMPT",reason,scalpPublished==end+MIN,freshQuote(f,at),result==null||result.horizonScores().isEmpty()?null:result.horizonReport());
             scalpResult=result;microResult=micro;scalpScore=score;if(experience!=null)experienceReport=ResearchExperience.report(experience);hypothesisReport=LeadLagStudy.report(lag,peer);graphReport=graph==null?"Граф: ошибка расчёта":graph.report();researchGraph=graph;}
         persistAttempts(observed,input);
         if(graph!=null){String archive=supervisor.run(StageMonitor.Task.LEDGER,()->{synchronized(ledger){if(closed||Thread.currentThread().isInterrupted())return null;try{ledger.record(id,graph,System.currentTimeMillis());return ledger.report(id);}catch(org.json.JSONException ex){throw new IllegalStateException("Evidence encoding",ex);}}});
@@ -270,11 +271,12 @@ public final class Engine implements AutoCloseable {
         return ScenarioGuard.assess(r.origin,now,r.anchor,r.low,r.median,r.high,q,!f.instrument.view().blocksResearch(now)&&!f.bars.isEmpty()&&now>=f.bars.lastKey()+MIN&&now-f.bars.lastKey()-MIN<=120000);
     }
     // Called with Engine monitor. Queue bounded; no DB writes in quote or View path.
-    private void enqueueScenario(String id,long origin,long at,String kind,String reason,boolean journaled,Quote q){
+    private void enqueueScenario(String id,long origin,long at,String kind,String reason,boolean journaled,Quote q){enqueueScenario(id,origin,at,kind,reason,journaled,q,null);}
+    private void enqueueScenario(String id,long origin,long at,String kind,String reason,boolean journaled,Quote q,String horizonEvidence){
         if(scenarioFinalized||id==null||id.isEmpty()||origin<0||at<=0)return;
         long seq=++scenarioSequence;
         if(scenarioPending.size()>=256){scenarioDropped++;return;}
-        try{scenarioPending.addLast(new ScenarioEventJournal.Event(scenarioSession,seq,id,scalpGeneration,origin,at,kind,reason,journaled,q==null?Double.NaN:q.bid,q==null?Double.NaN:q.ask));}
+        try{scenarioPending.addLast(new ScenarioEventJournal.Event(scenarioSession,seq,id,scalpGeneration,origin,at,kind,reason,journaled,q==null?Double.NaN:q.bid,q==null?Double.NaN:q.ask,horizonEvidence));}
         catch(IllegalArgumentException ex){scenarioDropped++;scenarioEventStatus="Scenario events: invalid event rejected";}
     }
     private void endScenario(String reason,long at){

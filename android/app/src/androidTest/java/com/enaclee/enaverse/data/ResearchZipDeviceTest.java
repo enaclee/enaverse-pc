@@ -52,6 +52,9 @@ public class ResearchZipDeviceTest{
                 try{journal.append(Collections.singletonList(new ScenarioEventJournal.Event(session,1,symbol,1,t,now,"INVALIDATED","SESSION_RESET",false,100,101)));fail("Identity collision accepted");}catch(IllegalStateException expectedCollision){}
                 assertEquals(1,android.database.DatabaseUtils.longForQuery(journal.getReadableDatabase(),"SELECT count(*) FROM scenario_events",null));
                 assertEquals(0,android.database.DatabaseUtils.longForQuery(journal.getReadableDatabase(),"SELECT journaled FROM scenario_events",null));
+                ScenarioEventJournal.Event attempt=new ScenarioEventJournal.Event(session,2,symbol,1,t,now,"ATTEMPT","HORIZON_SCREEN_NOT_PASSED",false,100,101,"historical fixture +1m FAIL");
+                journal.append(Collections.singletonList(attempt));
+                assertEquals("historical fixture +1m FAIL",android.database.DatabaseUtils.stringForQuery(journal.getReadableDatabase(),"SELECT horizon_evidence FROM scenario_events WHERE seq=2",null));
             }
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","INCOMPLETE_SESSION"));
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","RUNNING_CHECKPOINT"));

@@ -14,6 +14,17 @@ public class ScalpTest {
         ScalpStudy.Result r=ScalpStudy.compute(a,a,now);assertTrue(r.available());assertEquals(32,r.neighbors);assertEquals(now,r.origin);assertTrue(r.peer);assertTrue(r.test>=40);
         for(int j=0;j<5;j++){assertTrue(positive(r.low[j]));assertTrue(r.low[j]<=r.median[j]);assertTrue(r.median[j]<=r.high[j]);}
         assertTrue(Double.isFinite(r.mae));assertTrue(r.coverage>=0&&r.coverage<=1);
+        assertEquals(5,r.horizonScores().size());boolean all=true;
+        for(int h=0;h<5;h++){ScalpStudy.HorizonScore score=r.horizonScores().get(h);assertEquals(h+1,score.minutes);assertEquals(r.test,score.n);assertTrue(Double.isFinite(score.mae));assertTrue(score.coverage>=0&&score.coverage<=1);all&=score.passed;}
+        assertEquals(r.mae,r.horizonScores().get(4).mae,0);assertEquals(r.passed,r.horizonScores().get(4).passed);assertEquals(all,r.historicalPathPassed());
+        assertTrue(r.horizonReport().contains("+1m"));assertTrue(r.horizonReport().contains("+5m"));
+    }
+    @Test public void oneHorizonCannotInheritAnotherHorizonsPass(){
+        ScalpStudy.HorizonScore pass=new ScalpStudy.HorizonScore(5,100,50,100,100,80,100,75);
+        ScalpStudy.HorizonScore fail=new ScalpStudy.HorizonScore(1,100,101,100,100,80,100,75);
+        assertTrue(pass.passed);assertFalse(fail.passed);
+        assertFalse(new ScalpStudy.HorizonScore(1,59,1,100,100,47,59,59).passed);
+        assertFalse(new ScalpStudy.HorizonScore(1,100,1,100,100,100,100,100).passed);
     }
     @Test public void insufficientOrFutureHistoryDoesNotProducePaths(){
         NavigableMap<Long,Bar> a=data(100);assertFalse(ScalpStudy.compute(a,null,a.lastKey()+MIN).available());

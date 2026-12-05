@@ -29,14 +29,15 @@ public final class SampledIndicators{
     }
     public static List<Point> oi(String market,List<JSONObject> rows,long now){
         if(!market.startsWith("linear:"))return Collections.emptyList();
-        TreeMap<Long,Point> out=new TreeMap<>();
+        TreeMap<Long,Point> out=new TreeMap<>();Set<Long> conflicts=new HashSet<>();
         for(JSONObject row:rows)try{
             JSONObject p=checked(row,market,now),d=p.getJSONObject("derivatives").getJSONObject("OPEN_INTEREST");
             long at=d.getLong("published_ms"),received=d.getLong("received_ms"),observed=row.getLong("observed_at_ms");
             double value=d.getDouble("value");
             if(!"FRESH".equals(d.getString("quality"))||!clock(at,received,observed,120000)||!Double.isFinite(value)||value<0)continue;
             JSONObject s=spec(p,market,observed);String unit=s==null?"raw; spec unknown":"raw; "+s.getString("contract")+" "+s.getString("base")+"/"+s.getString("quote");
-            Point old=out.get(at);if(old==null)out.put(at,new Point(at,value,unit));else if(old.value!=value)out.remove(at);
+            if(conflicts.contains(at))continue;
+            Point old=out.get(at);if(old==null)out.put(at,new Point(at,value,unit));else if(old.value!=value||!old.unit.equals(unit)){out.remove(at);conflicts.add(at);}
         }catch(JSONException|IllegalArgumentException ex){/* malformed or unavailable sample stays absent */}
         return Collections.unmodifiableList(new ArrayList<>(out.values()));
     }

@@ -200,7 +200,14 @@ public final class MarketChart extends View{
         c.save();c.clipRect(left,top,split,bottom);
         HeatmapModel.Frame heat=heatmapLayer?HeatmapModel.capture(chartEvidence,tv):null;
         if(heat!=null&&heat.state==HeatmapModel.State.AVAILABLE)drawHeatmap(c,heat,tv,pv,top,bottom,d);
-        if(live&&profileLayer&&s.profile!=null){double max=0;for(double v:s.profile.volumes)max=Math.max(max,v);if(max>0){for(int i=0;i<s.profile.prices.length;i++){float yy=y.apply(s.profile.prices[i]);if(yy<top||yy>bottom)continue;p.setColor(dark?0x3659a6a6:0x30508080);float pw=(float)(s.profile.volumes[i]/max*(split-left)*.18);c.drawRect(split-pw,yy-2*d,split,yy+2*d,p);}level(c,left,split,y.apply(s.profile.poc),0xffb5a16b,top,bottom);level(c,left,split,y.apply(s.profile.val),0xff82968c,top,bottom);level(c,left,split,y.apply(s.profile.vah),0xff82968c,top,bottom);}}
+        WindowProfile.Result windowProfile=profileLayer?profile(s,tv):null;
+        if(windowProfile!=null){
+            for(int i=0;i<windowProfile.prices.length;i++){float yy=y.apply(windowProfile.prices[i]);if(yy<top||yy>bottom)continue;p.setColor(dark?0x3659a6a6:0x30508080);float pw=(float)(windowProfile.volumes[i]/windowProfile.max*(split-left)*.18);c.drawRect(split-pw,yy-2*d,split,yy+2*d,p);}
+            level(c,left,split,y.apply(windowProfile.poc),0xffb5a16b,top,bottom);level(c,left,split,y.apply(windowProfile.val),0xff82968c,top,bottom);level(c,left,split,y.apply(windowProfile.vah),0xff82968c,top,bottom);
+            overlay(c,"POC "+fmt(windowProfile.poc),left+3*d,y.apply(windowProfile.poc)-3*d,9*d,0xffb5a16b,left,split,top,bottom,d);
+            overlay(c,"VAH "+fmt(windowProfile.vah),left+3*d,y.apply(windowProfile.vah)-3*d,9*d,soft(),left,split,top,bottom,d);
+            overlay(c,"VAL "+fmt(windowProfile.val),left+3*d,y.apply(windowProfile.val)-3*d,9*d,soft(),left,split,top,bottom,d);
+        }
         if(live&&structureLayer&&s.barsFresh(now)){
             if(s.priceActivity!=null&&Double.isFinite(s.priceActivity.vwapTypical))level(c,left,split,y.apply(s.priceActivity.vwapTypical),0xff8e99a5,top,bottom);
             if(s.structure!=null){level(c,left,split,y.apply(s.structure.support),green,top,bottom);level(c,left,split,y.apply(s.structure.resistance),red,top,bottom);level(c,left,split,y.apply(s.structure.previousHigh),0xff906363,top,bottom);level(c,left,split,y.apply(s.structure.previousLow),0xff638e76,top,bottom);if(interval>=60&&s.bars.size()>=30){List<Bar> trend=s.bars.subList(s.bars.size()-30,s.bars.size());double mean=0;for(Bar b:trend)mean+=b.c;mean/=30;line(c,x.apply(trend.get(0).t+MIN),y.apply(mean-14.5*s.structure.trendSlope),x.apply(trend.get(29).t+MIN),y.apply(mean+14.5*s.structure.trendSlope),soft(),1,false);}}
@@ -246,6 +253,7 @@ public final class MarketChart extends View{
             // Existing bottom status remains; fit overlay text without touching price labels.
             overlay(c,status,left+2*d,bottom-3*d,9*d,soft(),left,split,top,bottom,d);
         }
+        if(profileLayer){String status=windowProfile==null?"Профиль: нет сделок / окно до 120м":"Профиль price×qty · "+windowProfile.observed+"/"+windowProfile.expected+"м · "+windowProfile.partial+" неполн.";overlay(c,status,left+2*d,bottom-16*d,9*d,soft(),left,split,top,bottom,d);}
         if(heat!=null){String status=heat.state==HeatmapModel.State.AVAILABLE?"L50 · снимков "+heat.samples.size()+" · qty":heat.state==HeatmapModel.State.ZOOM_IN?"L50: окно до 120 минут":"L50: нет сохранённых снимков";overlay(c,status,left+2*d,top+13*d,9*d,soft(),left,split,top,bottom,d);}
         if((heatmapLayer||footprintLayer)&&chartEvidence!=null&&!"OK".equals(chartEvidence.status))overlay(c,"Архив: "+chartEvidence.status,left+2*d,top+27*d,9*d,soft(),left,split,top,bottom,d);
         if(Float.isFinite(liveY)){
@@ -281,6 +289,12 @@ public final class MarketChart extends View{
             String state=current?"Панель: мало места":s.scenarioState==ScenarioGuard.State.CONFLICT||s.scenarioState==ScenarioGuard.State.SESSION_RESET||s.scenarioState==ScenarioGuard.State.SELECTION_CHANGED?"Сценарий снят":s.scenarioState==ScenarioGuard.State.EXPIRED?"Сценарий устарел":"Сценарий недоступен";
             text(c,state,left,top-6*d,10*d,soft());
         }
+    }
+    private Engine.View profileSnapshot;private com.enaclee.enaverse.data.ChartEvidence profileEvidence;
+    private long profileStart=Long.MIN_VALUE,profileEnd=Long.MIN_VALUE;private WindowProfile.Result cachedProfile;
+    private WindowProfile.Result profile(Engine.View s,ChartViewport.Time tv){
+        if(profileSnapshot!=s||profileEvidence!=chartEvidence||profileStart!=tv.start||profileEnd!=tv.end){profileSnapshot=s;profileEvidence=chartEvidence;profileStart=tv.start;profileEnd=tv.end;cachedProfile=WindowProfile.capture(s.flow,chartEvidence,tv);}
+        return cachedProfile;
     }
     private void drawHeatmap(Canvas c,HeatmapModel.Frame frame,ChartViewport.Time tv,ChartViewport.Price pv,float top,float bottom,float d){
         // Narrow timestamp-local glyphs; no assumption of order lifetime between samples.

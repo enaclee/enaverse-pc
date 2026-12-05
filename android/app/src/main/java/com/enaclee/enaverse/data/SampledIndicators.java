@@ -6,8 +6,9 @@ import com.enaclee.enaverse.core.Market;
 public final class SampledIndicators{
     private SampledIndicators(){}
     public static final class Point{
-        public final long at;public final double value;public final String unit;
-        Point(long at,double value,String unit){this.at=at;this.value=value;this.unit=unit;}
+        public final long at,bucket;public final double value,spotMid,perpMid;public final String unit;
+        Point(long at,double value,String unit){this(at,at/Market.MIN*Market.MIN,value,unit,Double.NaN,Double.NaN);}
+        Point(long at,long bucket,double value,String unit,double spotMid,double perpMid){this.at=at;this.bucket=bucket;this.value=value;this.unit=unit;this.spotMid=spotMid;this.perpMid=perpMid;}
     }
     private static final class Quote{
         final long bucket,at,observed;final double mid;final String base,quote;
@@ -61,7 +62,7 @@ public final class SampledIndicators{
         for(Map.Entry<Long,Quote> entry:a.entrySet()){
             Quote x=entry.getValue(),y=b.get(entry.getKey());
             if(y==null||!x.base.equals(y.base)||!x.quote.equals(y.quote)||Math.abs(x.at-y.at)>2000||Math.abs(x.observed-y.observed)>2000)continue;
-            double v=(y.mid/x.mid-1)*10000;if(Double.isFinite(v))out.add(new Point(Math.max(x.at,y.at),v,"bps"));
+            double v=(y.mid/x.mid-1)*10000;if(Double.isFinite(v))out.add(new Point(Math.max(x.at,y.at),x.bucket,v,"bps",x.mid,y.mid));
         }
         out.sort(Comparator.comparingLong(p->p.at));return Collections.unmodifiableList(out);
     }

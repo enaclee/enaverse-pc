@@ -33,24 +33,45 @@ public final class AnalyticsPanel extends View{
                 text(c,"Spot / perpetual · базис mid, б.п.",left,12*d,10*d,ink);
                 LiveCrossContext.Pair pair=f.snapshot.crossObserved==null?null:f.snapshot.crossObserved.pair;
                 text(c,pair!=null&&pair.status==LiveCrossContext.PairStatus.AVAILABLE?"Последнее: "+num(pair.basisBps)+" б.п.":"Нет синхронной текущей пары",left,24*d,9*d,ink);
-                sampled(c,f,f.evidence==null?Collections.emptyList():f.evidence.basis,t,ratio,left,right,top,bottom,d,ink,blue,true);break;
+                pairChart(c,f,t,ratio,left,right,top,bottom,d,ink,blue);break;
             case MOMENTUM:
-                text(c,"Momentum 5 / RMS 20 · б.п. за интервал",left,12*d,10*d,ink);
-                text(c,"Только закрытые непрерывные свечи",left,24*d,9*d,ink);
+                text(c,"Momentum 5 · RMS 5/20 · ускорение",left,12*d,10*d,ink);
+                text(c,"Закрытые свечи · синий M / янтарный RMS",left,24*d,9*d,ink);
                 momentum(c,f,t,ratio,left,right,top,bottom,d,ink,blue);break;
             case FORECAST:
                 text(c,"Распределение прогноза",left,12*d,10*d,ink);
                 text(c,"Нет допущенной к публикации модели",left,26*d,10*d,ink);
                 text(c,"Исторические аналоги ≠ вероятности",left,40*d,10*d,ink);
+                ScalpStudy.Result sr=f.snapshot.scalp;
+                if(sr!=null){text(c,"Ист. выборка: "+sr.train+" / "+sr.test+" · "+sr.neighbors+" аналогов",left,54*d,9*d,ink);text(c,sr.historicalPathPassed()?"Ист. экран +1…5м пройден; независимая оценка нужна":"Ист. экран +1…5м не пройден",left,68*d,9*d,ink);}
                 return;
             default:return;
         }
         if(f.selection>=t.start&&f.selection<t.end){float x=t.x(f.selection+t.width/2)*ratio;p.setColor(ink);c.drawLine(x,top,x,bottom,p);}
     }
+    private void pairChart(Canvas c,MarketChart.PanelFrame f,ChartViewport.Time t,float ratio,float left,float right,float top,float bottom,float d,int ink,int blue){
+        PairDynamics.Result r=PairDynamics.capture(f.evidence==null?Collections.emptyList():f.evidence.basis,t.start,t.end);
+        if(r.points.isEmpty()){text(c,"Нет синхронных архивных пар",left,top+12*d,9*d,ink);return;}
+        double max=1e-8;for(PairDynamics.Point p:r.points)max=Math.max(max,Math.max(Math.abs(p.spotBps),Math.abs(p.perpBps)));
+        float zero=(top+bottom)/2;int amber=0xffd5a35b;p.setColor(ink);c.drawLine(left,zero,right,zero,p);
+        c.save();c.clipRect(left,top,right,bottom);
+        // Real samples at timestamps; connect only adjacent near-one-minute samples.
+        PairDynamics.Point prev=null,selected=null;
+        for(PairDynamics.Point row:r.points){
+            float x=t.x(row.at)*ratio,ys=zero-(float)(row.spotBps/max)*(bottom-top)*.48f,yp=zero-(float)(row.perpBps/max)*(bottom-top)*.48f;
+            if(prev!=null&&Math.abs(row.at-prev.at-Market.MIN)<=5000){
+                float px=t.x(prev.at)*ratio;p.setColor(blue);c.drawLine(px,zero-(float)(prev.spotBps/max)*(bottom-top)*.48f,x,ys,p);p.setColor(amber);c.drawLine(px,zero-(float)(prev.perpBps/max)*(bottom-top)*.48f,x,yp,p);
+            }else{p.setColor(blue);c.drawCircle(x,ys,1.8f*d,p);p.setColor(amber);c.drawCircle(x,yp,1.8f*d,p);}
+            if(f.selection>=0&&row.at>=f.selection&&row.at<f.selection+t.width)selected=row;prev=row;
+        }c.restore();
+        PairDynamics.Point last=selected==null?r.points.get(r.points.size()-1):selected;
+        text(c,"Spot / Perp от первой пары · базис "+num(last.basis)+" б.п. · n="+r.points.size(),left,getHeight()-2*d,9*d,ink);
+        if(Double.isFinite(r.spotLeads)&&Double.isFinite(r.perpLeads))text(c,"Lag 1м r: S→P "+num(r.spotLeads)+" / P→S "+num(r.perpLeads)+" · n="+r.lagPairs,left,top+10*d,8*d,ink);
+    }
     private void sampled(Canvas c,MarketChart.PanelFrame f,List<SampledIndicators.Point> all,ChartViewport.Time t,float ratio,float left,float right,float top,float bottom,float d,int ink,int blue,boolean basis){
         double lo=basis?0:Double.POSITIVE_INFINITY,hi=basis?0:Double.NEGATIVE_INFINITY;int n=0;
-        SampledIndicators.Point selected=null;String unit=null;boolean mixed=false;
-        for(SampledIndicators.Point a:all)if(a.at>=t.start&&a.at<t.end){lo=Math.min(lo,a.value);hi=Math.max(hi,a.value);n++;if(unit==null)unit=a.unit;else if(!unit.equals(a.unit))mixed=true;if(f.selection>=0&&a.at>=f.selection&&a.at<f.selection+t.width)selected=a;}
+        SampledIndicators.Point selected=null,previous=null,latest=null;String unit=null;boolean mixed=false;
+        for(SampledIndicators.Point a:all)if(a.at>=t.start&&a.at<t.end){lo=Math.min(lo,a.value);hi=Math.max(hi,a.value);n++;if(unit==null)unit=a.unit;else if(!unit.equals(a.unit))mixed=true;if(f.selection>=0&&a.at>=f.selection&&a.at<f.selection+t.width)selected=a;previous=latest;latest=a;}
         if(n==0){text(c,"Нет сохранённых наблюдений в окне",left,top+12*d,9*d,ink);return;}
         if(mixed&&!basis){text(c,"Спецификации неоднородны: ряд скрыт",left,top+12*d,9*d,ink);return;}
         double span=Math.max(hi-lo,Math.max(Math.abs(hi),1)*1e-6);double low=lo-(span-(hi-lo))/2;
@@ -59,22 +80,25 @@ public final class AnalyticsPanel extends View{
         // Actual publication timestamps only; no line implies no continuity assumption.
         for(SampledIndicators.Point a:all)if(a.at>=t.start&&a.at<t.end){float x=t.x(a.at)*ratio,y=bottom-(float)((a.value-low)/span)*(bottom-top);p.setColor(blue);c.drawCircle(x,y,1.8f*d,p);}
         c.restore();
-        text(c,n+" сним. · "+num(lo)+"…"+num(hi)+(selected==null?"":" · выбрано "+num(selected.value)),left,getHeight()-2*d,9*d,ink);
+        String change=previous!=null&&latest!=null&&latest.at-previous.at<=120000&&previous.unit.equals(latest.unit)?" · Δ "+num(latest.value-previous.value):"";
+        text(c,n+" сним. · "+num(lo)+"…"+num(hi)+(selected==null?change:" · выбрано "+num(selected.value)),left,getHeight()-2*d,9*d,ink);
     }
     private void momentum(Canvas c,MarketChart.PanelFrame f,ChartViewport.Time t,float ratio,float left,float right,float top,float bottom,float d,int ink,int blue){
         List<MomentumSeries.Point> rows=MomentumSeries.capture(f.snapshot.chartCandles,t.width,System.currentTimeMillis(),t.start,t.end);
         if(rows.isEmpty()){text(c,"Нужно 21 закрытая свеча без разрывов (M1+)",left,top+12*d,9*d,ink);return;}
-        double max=1e-9;for(MomentumSeries.Point a:rows)max=Math.max(max,Math.max(Math.abs(a.momentum),a.volatility));
+        double max=1e-9;for(MomentumSeries.Point a:rows)max=Math.max(max,Math.max(Math.abs(a.momentum),Math.max(a.volatility,a.shortRms)));
         float zero=(top+bottom)/2;p.setColor(ink);c.drawLine(left,zero,right,zero,p);
         MomentumSeries.Point prev=null,selected=null;
         c.save();c.clipRect(left,top,right,bottom);
         for(MomentumSeries.Point a:rows){
             float x=t.x(a.at)*ratio,m=zero-(float)(a.momentum/max)*(bottom-top)/2,v=zero-(float)(a.volatility/max)*(bottom-top)/2;
+            float shortY=zero-(float)(a.shortRms/max)*(bottom-top)/2;p.setColor(a.volatilityRatio<.7?0x704ac9ce:a.volatilityRatio>1.3?0x70d16caa:0x507d8795);c.drawLine(x,v,x,shortY,p);
             if(prev!=null&&a.at==prev.at+t.width){float px=t.x(prev.at)*ratio;p.setColor(blue);c.drawLine(px,zero-(float)(prev.momentum/max)*(bottom-top)/2,x,m,p);p.setColor(0xffd5a35b);c.drawLine(px,zero-(float)(prev.volatility/max)*(bottom-top)/2,x,v,p);}
             else{p.setColor(blue);c.drawCircle(x,m,1.5f*d,p);p.setColor(0xffd5a35b);c.drawCircle(x,v,1.5f*d,p);}
             if(f.selection>=0&&a.at==f.selection+t.width)selected=a;prev=a;
         }c.restore();
         MomentumSeries.Point last=selected!=null?selected:rows.get(rows.size()-1);
-        text(c,"Momentum "+num(last.momentum)+" · RMS "+num(last.volatility)+" · n="+rows.size(),left,getHeight()-2*d,9*d,ink);
+        String regime=!Double.isFinite(last.volatilityRatio)?"—":last.volatilityRatio<.7?"сжатие":last.volatilityRatio>1.3?"расширение":"нейтр.";
+        text(c,"M "+num(last.momentum)+" · ΔM "+num(last.acceleration)+" · RMS "+num(last.volatility)+" · "+regime,left,getHeight()-2*d,9*d,ink);
     }
 }

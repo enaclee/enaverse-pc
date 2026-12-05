@@ -58,12 +58,15 @@ public final class MarketPulse extends View{
         float middle=top+(bottom-top)/2,zero=top+(middle-top)/2,cz=middle+(bottom-middle)/2;
         p.setColor(ink);c.drawLine(left,zero,right,zero,p);c.drawLine(left,cz,right,cz,p);
         c.save();c.clipRect(left,top,right,bottom);
-        float px=0,py=0;boolean prev=false;
+        float px=0,py=0;boolean prev=false;FlowSeries.Point chosen=null;int opposing=0;
+        java.util.Map<Long,Market.Bar> bars=new java.util.HashMap<>();for(Market.Bar b:f.snapshot.bars)bars.put(b.t,b);
         for(FlowSeries.Point row:rows){
             float x=tv.x(row.t)*ratio,r=tv.x(row.t+Market.MIN)*ratio,center=(x+r)/2;
             float pad=Math.min(d,(r-x)*.12f),dy=(float)(row.delta/md)*(middle-top)*.43f;
             p.setColor(row.delta>=0?(row.partial?0x7722a06b:0xff22a06b):(row.partial?0x77d45e5e:0xffd45e5e));
             if(dy!=0&&r-pad>x+pad)c.drawRect(x+pad,Math.min(zero,zero-dy),r-pad,Math.max(zero,zero-dy),p);
+            Market.Bar bar=bars.get(row.t);if(!row.partial&&bar!=null&&row.delta!=0&&Double.compare(bar.c,bar.o)*Math.signum(row.delta)<0){opposing++;p.setColor(0xffd5a35b);c.drawCircle(center,zero,1.7f*d,p);}
+            if(f.selection==row.t)chosen=row;
             if(Double.isFinite(row.cvd)){
                 float yy=cz-(float)(row.cvd/mc)*(bottom-middle)*.43f;
                 p.setColor(f.dark?0xff9bbfee:0xff3261ac);p.setStrokeWidth(Math.max(1,d));
@@ -73,6 +76,6 @@ public final class MarketPulse extends View{
         }
         if(f.selection>=tv.start&&f.selection<tv.end){float x=tv.x(f.selection+tv.width/2)*ratio;p.setColor(ink);c.drawLine(x,top,x,bottom,p);}
         c.restore();
-        text(c,"CVD: "+complete+"/"+rows.size()+" свер. · сегм. "+segments+" · архив "+archived,left,getHeight()-d,9*d,ink);
+        text(c,chosen==null?"CVD: "+complete+"/"+rows.size()+" · сегм. "+segments+" · расх. "+opposing:String.format(java.util.Locale.US,"Δ %.3g · CVD %s",chosen.delta,Double.isFinite(chosen.cvd)?String.format(java.util.Locale.US,"%.3g",chosen.cvd):"—"),left,getHeight()-d,9*d,ink);
     }
 }

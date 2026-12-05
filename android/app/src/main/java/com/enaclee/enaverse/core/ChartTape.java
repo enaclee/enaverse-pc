@@ -7,7 +7,8 @@ public final class ChartTape{
     public static final int TICK_MINUTES=30,TICKS_PER_MINUTE=512,DEPTH_SECONDS=600;
     private String market="",tickText="";
     private double tick=Double.NaN;
-    private long depthSecond=-1;
+    private long depthSecond=-1,lastSnapshotAt=-1;
+    private Snapshot cached;
     private final TreeMap<Long,MutableMinute> minutes=new TreeMap<>();
     private final ArrayDeque<Depth> depth=new ArrayDeque<>();
     private static final class Qty{double buy,sell;}
@@ -36,15 +37,15 @@ public final class ChartTape{
         Snapshot(String market,List<Minute> minutes,List<Depth> depth){this.market=market;this.minutes=Collections.unmodifiableList(minutes);this.depth=Collections.unmodifiableList(depth);}
     }
     public void select(String id){if(!market.equals(id)){market=id;reset();}}
-    public void reset(){minutes.clear();depth.clear();depthSecond=-1;tickText="";tick=Double.NaN;}
-    public void resetDepth(){depth.clear();depthSecond=-1;}
+    public void reset(){minutes.clear();depth.clear();depthSecond=-1;tickText="";tick=Double.NaN;cached=null;lastSnapshotAt=-1;}
+    public void resetDepth(){depth.clear();depthSecond=-1;cached=null;lastSnapshotAt=-1;}
     public boolean selected(String id){return !market.isEmpty()&&market.equals(id);}
     public void trade(String id,long t,double price,double qty,boolean buy,String step,long now){
         if(!selected(id)||step==null||t<=0||t>now+2000||now-t>2*MIN||!Market.positive(price)||!Market.positive(qty))return;
         if(!step.equals(tickText)){
             double parsed;try{parsed=Double.parseDouble(step);}catch(NumberFormatException e){return;}
             if(!Market.positive(parsed))return;
-            if(Double.isFinite(tick)&&parsed!=tick)minutes.clear();tick=parsed;tickText=step;
+            if(Double.isFinite(tick)&&parsed!=tick){minutes.clear();cached=null;lastSnapshotAt=-1;}tick=parsed;tickText=step;
         }
         long m=t/ MIN*MIN;MutableMinute row=minutes.computeIfAbsent(m,k->new MutableMinute(tick));
         double raw=price/tick,nearest=Math.rint(raw),value=price*qty;
@@ -71,12 +72,14 @@ public final class ChartTape{
     }
     public Snapshot snapshot(String id,long now){
         if(!selected(id))return new Snapshot(id,Collections.emptyList(),Collections.emptyList());
+        if(lastSnapshotAt>=0&&now<lastSnapshotAt){reset();return new Snapshot(id,Collections.emptyList(),Collections.emptyList());}
+        if(cached!=null&&now-lastSnapshotAt<1000)return cached;
         prune(now);List<Minute> out=new ArrayList<>();
         for(Map.Entry<Long,MutableMinute> e:minutes.entrySet()){
             List<Tick> ticks=new ArrayList<>();MutableMinute m=e.getValue();
             for(Map.Entry<Long,Qty> x:m.rows.entrySet())ticks.add(new Tick(x.getKey(),x.getValue().buy,x.getValue().sell));
             if(!ticks.isEmpty())out.add(new Minute(e.getKey(),m.tick,ticks,m.partial));
         }
-        return new Snapshot(id,out,new ArrayList<>(depth));
+        lastSnapshotAt=now;cached=new Snapshot(id,out,new ArrayList<>(depth));return cached;
     }
 }

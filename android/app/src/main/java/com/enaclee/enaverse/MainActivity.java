@@ -932,13 +932,13 @@ public final class MainActivity extends Activity {
         if(interval!=60)return head+"\nFootprint по ценовым зонам доступен на 1м. Метки сделок на графике сохраняют исходное время.";
         com.enaclee.enaverse.data.ChartEvidence archive=lastChartEvidence!=null&&v.market.id.equals(lastChartEvidence.market)?lastChartEvidence:null;
         com.enaclee.enaverse.ui.ChartViewport.Time window=new com.enaclee.enaverse.ui.ChartViewport.Time(t,t,t,MIN,8,0,100);
-        com.enaclee.enaverse.ui.FootprintModel.Frame frame=com.enaclee.enaverse.ui.FootprintModel.capture(v.flow,archive,window);
+        com.enaclee.enaverse.ui.FootprintModel.Frame frame=com.enaclee.enaverse.ui.FootprintModel.capturePro(v.flow,archive,v.tape,window,chart.footprintGroupTicks());
         List<com.enaclee.enaverse.ui.FootprintModel.Cell> cells=new ArrayList<>();
         for(com.enaclee.enaverse.ui.FootprintModel.Cell cell:frame.cells)if(cell.minute==t)cells.add(cell);
         if(cells.isEmpty())return head+"\nНет наблюдавшихся ценовых зон.";
         double buy=0,sell=0;for(com.enaclee.enaverse.ui.FootprintModel.Cell cell:cells){buy+=cell.buy;sell+=cell.sell;}
         boolean archived=cells.get(0).archived,partial=cells.get(0).partial;
-        StringBuilder s=new StringBuilder(head).append("\n").append(archived?"Архив":"Текущая сессия").append(" · ").append(partial?"неполные зоны":"сверенные зоны").append("\nСумма зон: покупки ").append(f(buy)).append(" / продажи ").append(f(sell)).append(" price×qty\nDelta зон ").append(f(buy-sell)).append("\nЦентр зоны | Покупки | Продажи\n");
+        StringBuilder s=new StringBuilder(head).append("\n").append(archived?"Архив":"Текущая сессия").append(" · ").append(partial?"неполные зоны":"сверенные зоны").append(cells.get(0).tickBased?" · биржевые тики":" · лог-зоны").append("\nСумма зон: покупки ").append(f(buy)).append(" / продажи ").append(f(sell)).append(" price×qty\nDelta зон ").append(f(buy-sell)).append("\nЦентр зоны | Покупки | Продажи\n");
         cells.sort((x,y)->Double.compare(y.buy+y.sell,x.buy+x.sell));int total=cells.size();cells=new ArrayList<>(cells.subList(0,Math.min(12,total)));cells.sort((x,y)->Double.compare(y.center,x.center));
         if(total>cells.size())s.append("Показано ").append(cells.size()).append(" из ").append(total).append(" зон по объёму.\n");
         for(com.enaclee.enaverse.ui.FootprintModel.Cell cell:cells)s.append(price(cell.center)).append(" | ").append(f(cell.buy)).append(" | ").append(f(cell.sell)).append("\n");
@@ -991,7 +991,7 @@ public final class MainActivity extends Activity {
             set(marketFacts,MarketPresentation.movement(v,now));set(marketUnknown,"");
             populateSources(markets,selected);set(scalpInfo,summary);
             set(pulseSummary,MarketPresentation.flowSummary(v,now));
-            set(footprint,chart.selectedMinute()<0?"":candleDetail(v,!showFootprintLayer));
+            set(footprint,chart.selectedMinute()<0?"":candleDetail(v,false));
             lastMarketSnapshot=v.market.id+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+summary+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
             if(showDiag)set(diag,diagnostics+"\n"+chart.renderReport());
         }catch(Exception ex){if(full)set(fullInfo,"Ошибка отображения: "+ex.getClass().getSimpleName());else set(status,"Ошибка отображения: "+ex.getClass().getSimpleName());}

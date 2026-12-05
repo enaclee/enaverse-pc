@@ -21,16 +21,22 @@ public final class HeatmapModel{
     public static Frame capture(ChartEvidence e,ChartViewport.Time t){return capture(e,null,t);}
     public static Frame capture(ChartEvidence e,ChartTape.Snapshot tape,ChartViewport.Time t){
         if(t==null||t.span>120*Market.MIN)return new Frame(State.ZOOM_IN,Collections.emptyList(),0,0,0);
-        TreeMap<Long,Sample> rows=new TreeMap<>();
-        if(e!=null)for(ChartEvidence.Depth d:e.depth){if(d.publishedAt<t.start||d.publishedAt>=t.end)continue;List<Level> levels=new ArrayList<>();for(ChartEvidence.Level l:d.levels)levels.add(new Level(l.price,l.quantity,l.bid));rows.put(d.publishedAt,new Sample(d.publishedAt,false,levels));}
-        if(tape!=null)for(ChartTape.Depth d:tape.depth){if(d.at<t.start||d.at>=t.end)continue;List<Level> levels=new ArrayList<>();for(ChartTape.Level l:d.levels)levels.add(new Level(l.price,l.quantity,l.bid));rows.put(d.at,new Sample(d.at,true,levels));}
-        TreeMap<Integer,Sample> pixels=new TreeMap<>();int maxSlices=Math.max(1,Math.min(240,(int)((t.right-t.left)/2)));int live=0;
-        for(Sample s:rows.values()){
-            if(s.live)live++;
-            int bin=(int)Math.floor((s.publishedAt-t.start)/(double)t.span*maxSlices);
-            pixels.put(bin,s);
+        TreeMap<Long,Object> rows=new TreeMap<>();
+        if(e!=null)for(ChartEvidence.Depth d:e.depth)if(d.publishedAt>=t.start&&d.publishedAt<t.end)rows.put(d.publishedAt,d);
+        if(tape!=null)for(ChartTape.Depth d:tape.depth)if(d.at>=t.start&&d.at<t.end)rows.put(d.at,d);
+        TreeMap<Integer,Map.Entry<Long,Object>> pixels=new TreeMap<>();int maxSlices=Math.max(1,Math.min(160,(int)((t.right-t.left)/2)));int live=0;
+        for(Map.Entry<Long,Object> item:rows.entrySet()){
+            if(item.getValue() instanceof ChartTape.Depth)live++;
+            int bin=(int)Math.floor((item.getKey()-t.start)/(double)t.span*maxSlices);
+            pixels.put(bin,item);
         }
-        double max=0;for(Sample s:pixels.values())for(Level l:s.levels)max=Math.max(max,l.quantity);
-        return new Frame(pixels.isEmpty()?State.NO_OBSERVATIONS:State.AVAILABLE,new ArrayList<>(pixels.values()),max,rows.size(),live);
+        List<Sample> samples=new ArrayList<>();double max=0;
+        for(Map.Entry<Long,Object> item:pixels.values()){
+            boolean current=item.getValue() instanceof ChartTape.Depth;List<Level> levels=new ArrayList<>();
+            if(current){for(ChartTape.Level l:((ChartTape.Depth)item.getValue()).levels)levels.add(new Level(l.price,l.quantity,l.bid));}
+            else{for(ChartEvidence.Level l:((ChartEvidence.Depth)item.getValue()).levels)levels.add(new Level(l.price,l.quantity,l.bid));}
+            for(Level l:levels)max=Math.max(max,l.quantity);samples.add(new Sample(item.getKey(),current,levels));
+        }
+        return new Frame(samples.isEmpty()?State.NO_OBSERVATIONS:State.AVAILABLE,samples,max,rows.size(),live);
     }
 }

@@ -42,7 +42,7 @@ public final class MainActivity extends Activity {
     private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus,regimeText;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private AppUpdater.Release pendingRelease;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
-    private Engine.View lastView;private boolean scalpMode=false;private boolean[] layers={true,true,true,true};private boolean showPulsePortrait=true,showPulseFull=false,showFootprintLayer=false,showHeatmapLayer=false,showDeltaMode=false;private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
+    private Engine.View lastView;private com.enaclee.enaverse.data.ChartEvidence lastChartEvidence;private boolean scalpMode=false;private boolean[] layers={true,true,true,true};private boolean showPulsePortrait=true,showPulseFull=false,showFootprintLayer=false,showHeatmapLayer=false,showDeltaMode=false;private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
     private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
     private boolean dark=true,full=false,showDiag=false,showCross=false,showFoot=false,showResearch=false;
     private String selected="linear:BTCUSDT",sourceKey="";
@@ -929,13 +929,20 @@ public final class MainActivity extends Activity {
         String head=time(t)+" · O "+price(chosen.o)+" / H "+price(chosen.h)+"\nL "+price(chosen.l)+" / C "+price(chosen.c)+(chosen.partial?" · неполная":"");
         if(shortOnly)return head;
         if(interval!=60)return head+"\nFootprint по ценовым зонам доступен на 1м. Метки сделок на графике сохраняют исходное время.";
-        OrderFlow.Candle row=null;for(OrderFlow.Candle a:v.flow)if(a.t==t){row=a;break;}
-        if(row==null)return head+"\nНет наблюдавшихся сделок в этой минуте.";
-        final OrderFlow.Candle a=row;StringBuilder s=new StringBuilder(head).append("\nПокупки ").append(f(a.buy)).append(" / продажи ").append(f(a.sell)).append(" price×qty\nРазница ").append(f(a.delta())).append(a.partial?" · неполные данные":" · сверенный объём").append("\nЦентр логарифмической зоны (не точный тик) | Покупки | Продажи\n");
-        List<Integer> ids=new ArrayList<>();for(int i=0;i<a.prices.length;i++)ids.add(i);ids.sort((i,j)->Double.compare(a.buys[j]+a.sells[j],a.buys[i]+a.sells[i]));ids=new ArrayList<>(ids.subList(0,Math.min(12,ids.size())));ids.sort((i,j)->Double.compare(a.prices[j],a.prices[i]));
-        if(a.prices.length>ids.size())s.append("Показано ").append(ids.size()).append(" из ").append(a.prices.length).append(" зон по объёму.\n");
-        for(int i:ids)s.append(price(a.prices[i])).append(" | ").append(f(a.buys[i])).append(" | ").append(f(a.sells[i])).append("\n");
-        for(OrderFlow.Marker q:a.markers)s.append(q.buy?"Покупка ":"Продажа ").append(f(q.notional)).append(" @ ").append(price(q.price)).append(" · ").append(time(q.time)).append("\n");return s.toString();
+        com.enaclee.enaverse.data.ChartEvidence archive=lastChartEvidence!=null&&v.market.id.equals(lastChartEvidence.market)?lastChartEvidence:null;
+        com.enaclee.enaverse.ui.ChartViewport.Time window=new com.enaclee.enaverse.ui.ChartViewport.Time(t,t,t,MIN,8,0,100);
+        com.enaclee.enaverse.ui.FootprintModel.Frame frame=com.enaclee.enaverse.ui.FootprintModel.capture(v.flow,archive,window);
+        List<com.enaclee.enaverse.ui.FootprintModel.Cell> cells=new ArrayList<>();
+        for(com.enaclee.enaverse.ui.FootprintModel.Cell cell:frame.cells)if(cell.minute==t)cells.add(cell);
+        if(cells.isEmpty())return head+"\nНет наблюдавшихся ценовых зон.";
+        double buy=0,sell=0;for(com.enaclee.enaverse.ui.FootprintModel.Cell cell:cells){buy+=cell.buy;sell+=cell.sell;}
+        boolean archived=cells.get(0).archived,partial=cells.get(0).partial;
+        StringBuilder s=new StringBuilder(head).append("\n").append(archived?"Архив":"Текущая сессия").append(" · ").append(partial?"неполные зоны":"сверенные зоны").append("\nСумма зон: покупки ").append(f(buy)).append(" / продажи ").append(f(sell)).append(" price×qty\nDelta зон ").append(f(buy-sell)).append("\nЦентр зоны | Покупки | Продажи\n");
+        cells.sort((x,y)->Double.compare(y.buy+y.sell,x.buy+x.sell));int total=cells.size();cells=new ArrayList<>(cells.subList(0,Math.min(12,total)));cells.sort((x,y)->Double.compare(y.center,x.center));
+        if(total>cells.size())s.append("Показано ").append(cells.size()).append(" из ").append(total).append(" зон по объёму.\n");
+        for(com.enaclee.enaverse.ui.FootprintModel.Cell cell:cells)s.append(price(cell.center)).append(" | ").append(f(cell.buy)).append(" | ").append(f(cell.sell)).append("\n");
+        if(!archived)for(OrderFlow.Candle row:v.flow)if(row.t==t)for(OrderFlow.Marker q:row.markers)s.append(q.buy?"Покупка ":"Продажа ").append(f(q.notional)).append(" @ ").append(price(q.price)).append(" · ").append(time(q.time)).append("\n");
+        return s.toString();
     }
     private static String fallback(String id){return id.contains("XAUT")||id.contains("PAXG")||id.contains("XAUUSDT")?"linear:XAUUSDT":"linear:BTCUSDT";}
     private void render(){
@@ -958,7 +965,7 @@ public final class MainActivity extends Activity {
                 final String actual=id;
                 ui.post(()->{snapshotBusy.set(false);if(!visible||isDestroyed()||engine()!=e)return;if(layout!=layoutRevision||!selected.equals(wanted)||interval!=tf||scalpMode!=mode){render();return;}
                     if(v==null)return;if(!wanted.equals(actual)){selected=actual;getPreferences(MODE_PRIVATE).edit().putString("market",actual).apply();chart.resetViewport();sourceKey="";Toast.makeText(this,"Источник недоступен. Выбран основной рынок.",Toast.LENGTH_SHORT).show();}
-                    lastView=v;renderSnapshot(v,now,markets,overview,peer,diagnostics,evidence);
+                    lastView=v;lastChartEvidence=evidence;renderSnapshot(v,now,markets,overview,peer,diagnostics,evidence);
                 });
             }catch(RuntimeException ex){ui.post(()->{snapshotBusy.set(false);if(!isDestroyed()&&engine()==e)set(full?fullInfo:status,"Ошибка чтения данных: "+ex.getClass().getSimpleName());});}
         });

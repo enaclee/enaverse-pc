@@ -3,7 +3,7 @@ package com.enaclee.enaverse.ui;
 public final class ChartViewport{
     private ChartViewport(){}
     public static final long LIVE=Long.MAX_VALUE;
-    public static double bars(double count){return Double.isFinite(count)?Math.max(8,Math.min(300,count)):55;}
+    public static double bars(double count){return Double.isFinite(count)?Math.max(3,Math.min(300,count)):55;}
     public static long bound(long anchor,long oldest,long newest){
         if(oldest<=0||newest<oldest)throw new IllegalArgumentException("Invalid time bounds");
         return anchor>=newest?LIVE:Math.max(oldest,anchor);
@@ -34,7 +34,7 @@ public final class ChartViewport{
         public final double center,extent;
         public Price(double center,double extent){
             if(!Double.isFinite(center)||center<=0||!Double.isFinite(extent)||extent<=0)throw new IllegalArgumentException("Price viewport");
-            this.center=center;this.extent=extent;
+            this.extent=extent;this.center=Math.max(center,extent/2+Math.max(Math.ulp(extent),1e-12));
         }
         public static Price auto(double lo,double hi,double factor){
             if(!Double.isFinite(lo)||!Double.isFinite(hi)||lo<=0||hi<lo)throw new IllegalArgumentException("Price bounds");

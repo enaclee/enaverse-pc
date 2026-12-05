@@ -85,6 +85,18 @@ public class EventReplayTest {
             assertNull(replay(dir,4).liquidations);assertEquals(200,replay(dir,5).liquidations.longs,0);assertTrue(replay(dir,5).liquidations.partial);
         }finally{for(File f:dir.listFiles())f.delete();dir.delete();}
     }
+    @Test public void acceptedObservedPrefixMatchesDirectBookAndFlowArithmetic()throws Exception{
+        File dir=Files.createTempDirectory("prefix-direct").toFile();
+        try{
+            EventRecorder recorder=new EventRecorder(dir,"linear:BTCUSDT",65536,false);
+            recorder.offer(T,1,1,"FRAME",book("snapshot",1,100));recorder.offer(T+1,2,1,"FRAME",trade(T));recorder.offer(T+2,3,1,"FRAME",trade(T));recorder.close();
+            Book direct=new Book();Market.Quote quote=direct.apply(true,1,1,T,0,T,1,new double[][]{{100,1}},new double[][]{{102,1}});
+            OrderFlow flow=new OrderFlow();assertTrue(flow.add(T,101,2,true,"trade1",false,T+1));assertFalse(flow.add(T,101,2,true,"trade1",false,T+2));
+            EventReplay.Result replay=replay(dir,3);assertNotNull(quote);assertNotNull(replay.quote);
+            assertEquals(quote.bid,replay.quote.bid,0);assertEquals(quote.ask,replay.quote.ask,0);
+            assertEquals(flow.snapshot(T+2).get(0).buy,replay.buyNotional,0);assertEquals(1,replay.tradeRows);
+        }finally{for(File f:dir.listFiles())f.delete();dir.delete();}
+    }
     @Test public void malformedBookAndClockReversalFailClosed()throws Exception{
         File dir=Files.createTempDirectory("prefix-malformed").toFile();
         try{

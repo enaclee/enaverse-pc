@@ -29,6 +29,14 @@ public class ActualCohortDeviceTest {
             assertEquals(288,result.getJSONArray("slots").length());JSONArray metrics=result.getJSONObject("metrics").getJSONArray("forecast-legacy");
             assertEquals(1,metrics.getJSONObject(0).getInt("scored"));assertEquals(1,metrics.getJSONObject(4).getInt("issued"));assertEquals(0,metrics.getJSONObject(4).getInt("scored"));
             assertEquals(0,result.getJSONObject("metrics").getJSONArray("cscalp-knn-v1-peer").getJSONObject(0).getInt("issued"));
+            JSONObject audit=CohortAudit.verify(result);assertEquals("CONSISTENT",audit.getString("state"));assertFalse(audit.getBoolean("promotion_allowed"));
+            assertEquals(287,audit.getJSONObject("state_counts").getInt("FORECAST:UNOBSERVED"));
+            JSONObject wrong=new JSONObject(result.toString());wrong.getJSONObject("metrics").getJSONArray("forecast-legacy").getJSONObject(0).put("mae",999d);
+            try{CohortAudit.verify(wrong);fail("Altered MAE accepted");}catch(IllegalArgumentException expected){}
+            wrong=new JSONObject(result.toString());wrong.getJSONArray("slots").getJSONObject(0).getJSONObject("FORECAST").getJSONArray("points").getJSONObject(0).put("target_available",start+1000);
+            try{CohortAudit.verify(wrong);fail("Future leakage accepted");}catch(IllegalArgumentException expected){}
+            wrong=new JSONObject(result.toString());wrong.getJSONArray("slots").remove(1);
+            try{CohortAudit.verify(wrong);fail("Missing denominator slot accepted");}catch(IllegalArgumentException expected){}
             store.getWritableDatabase().execSQL("DELETE FROM forecast_points");j.seal(store);assertArrayEquals(before,j.exportEvidence());
             try(ActualModelCohort again=new ActualModelCohort(c,name)){assertArrayEquals(before,again.exportEvidence());}
         }finally{c.deleteDatabase(name);c.deleteDatabase(market);}

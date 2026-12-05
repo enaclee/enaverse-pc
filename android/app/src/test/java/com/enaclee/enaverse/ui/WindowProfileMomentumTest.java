@@ -21,7 +21,7 @@ public class WindowProfileMomentumTest{
         for(int i=0;i<30;i++){double c=100*Math.exp(i*.001);bars.put(T+i*MIN,new Market.Bar(T+i*MIN,c,c,c,c,1));}
         long now=T+30*MIN;
         List<MomentumSeries.Point> p=MomentumSeries.capture(ChartSeries.minutes(bars,null,60,now),MIN,now,T,now);
-        assertEquals(10,p.size());assertEquals(T+21*MIN,p.get(0).at);assertEquals(50,p.get(0).momentum,1e-8);assertEquals(10,p.get(0).volatility,1e-8);
+        assertEquals(10,p.size());assertEquals(T+21*MIN,p.get(0).at);assertEquals(50,p.get(0).momentum,1e-8);assertEquals(10,p.get(0).volatility,1e-8);assertEquals(10,p.get(0).shortRms,1e-8);assertEquals(0,p.get(0).acceleration,1e-8);assertEquals(1,p.get(0).volatilityRatio,1e-8);
         bars.remove(T+12*MIN);assertTrue(MomentumSeries.capture(ChartSeries.minutes(bars,null,60,now),MIN,now,T,now).isEmpty());
     }
 }

@@ -131,10 +131,15 @@ public class WorkspaceDeviceTest{
             List<Market.Bar> rows=new ArrayList<>();
             for(int i=120;i>=1;i--){double base=100+Math.sin(i*.15);rows.add(new Market.Bar(end-i*MIN,base,base+.5,base-.5,base+.1,1));}
             engine.backfill(id,rows,now,0);
+            engine.requestRegime(id);
+            long elapsed=android.os.SystemClock.elapsedRealtime();
+            JSONObject instrument=new JSONObject().put("category","linear").put("list",new org.json.JSONArray().put(new JSONObject().put("symbol","BTCUSDT").put("baseCoin","BTC").put("quoteCoin","USDT").put("settleCoin","USDT").put("status","Trading").put("contractType","LinearPerpetual").put("priceFilter",new JSONObject().put("tickSize","0.1")).put("lotSizeFilter",new JSONObject().put("qtyStep","0.001"))));
+            engine.instrumentResult(id,InstrumentRegistry.parseExact("linear","BTCUSDT",instrument,now,elapsed),InstrumentRegistry.Fetch.FOUND,now);
+            assertEquals(FeedTelemetry.Outcome.APPLIED,engine.book(id,true,1,1,now,0,now,elapsed,new double[][]{{99.9,1},{99.8,2}},new double[][]{{100.1,2},{100.2,3}}));
             assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,end-MIN+1000,100,.4,true,"chart-buy",false,now));
             assertEquals(FeedTelemetry.Outcome.APPLIED,engine.trades(id,end-MIN+2000,100,.6,false,"chart-sell",false,now));
             Engine.View view=engine.view(id,now,60);assertEquals(1,view.flow.size());assertEquals(40,view.flow.get(0).buy,1e-8);assertEquals(60,view.flow.get(0).sell,1e-8);
-            assertNotNull(view);assertEquals(120,view.chartCandles.size());
+            assertNotNull(view);assertEquals(120,view.chartCandles.size());assertEquals(1,view.tape.minutes.size());assertEquals(1,view.tape.depth.size());
             inst.runOnMainSync(()->{
                 com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(c);chart.interval(60);chart.mode(true);
                 com.enaclee.enaverse.ui.MarketPulse panel=new com.enaclee.enaverse.ui.MarketPulse(c);chart.onPanelFrame(panel::update);chart.update(view,true);
@@ -148,6 +153,10 @@ public class WorkspaceDeviceTest{
                 chart.restoreManualPrice(100,4);drawChartFixture(chart,640,360);assertEquals(100,chart.priceCenter(),0);assertEquals(4,chart.priceExtent(),0);
                 assertEquals(id,chart.viewportMarket());assertTrue(chart.renderReport().contains("p95"));
                 chart.update(view,false);drawChartFixture(chart,640,360);assertEquals(4,chart.priceExtent(),0);
+                chart.footprint(true);chart.heatmap(true);chart.zoom(8);drawChartFixture(chart,640,360);assertTrue(chart.footprintGroupTicks()>0);assertTrue(chart.timeViewport().span<=30*MIN);
+                com.enaclee.enaverse.ui.AnalyticsPanel analytics=new com.enaclee.enaverse.ui.AnalyticsPanel(c);chart.onPanelFrame(analytics::update);
+                for(com.enaclee.enaverse.ui.AnalyticsPanel.Mode mode:com.enaclee.enaverse.ui.AnalyticsPanel.Mode.values()){analytics.mode(mode);drawChartFixture(chart,640,360);analytics.measure(View.MeasureSpec.makeMeasureSpec(640,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(150,View.MeasureSpec.EXACTLY));analytics.layout(0,0,640,150);Bitmap image=Bitmap.createBitmap(640,150,Bitmap.Config.ARGB_8888);try{analytics.draw(new android.graphics.Canvas(image));}finally{image.recycle();}}
+                chart.onPanelFrame(panel::update);
                 chart.resetViewport();assertTrue(chart.isLive());assertTrue(Double.isNaN(chart.priceCenter()));assertEquals(-1,chart.selectedMinute());
                 chart.update(null,true);assertNull(panel.displayedMarket());assertNull(panel.displayedTime());
             });

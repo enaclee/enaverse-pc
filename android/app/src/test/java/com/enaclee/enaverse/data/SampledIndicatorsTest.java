@@ -21,6 +21,23 @@ public class SampledIndicatorsTest{
         JSONObject wrong=row("linear","ETH","LinearPerpetual",T+4000,T+3000,101,42);
         for(JSONObject b:Arrays.asList(skew,wrong))assertTrue(SampledIndicators.basis("BTCUSDT",Collections.singletonList(spot),Collections.singletonList(b),T+8000).isEmpty());
     }
+    @Test public void pairedPathsAndLagRequireAlignedSamples()throws Exception{
+        List<JSONObject> spot=new ArrayList<>(),perp=new ArrayList<>();double s=0,p=0,previous=0;
+        for(int i=0;i<25;i++){
+            if(i>0){double r=((i*7)%11-5)*.0001;s+=r;p+=previous;previous=r;}
+            long at=T+i*60000L+3000;
+            spot.add(row("spot","BTC","Spot",at,at-1000,100*Math.exp(s),0));
+            perp.add(row("linear","BTC","LinearPerpetual",at,at-1000,100*Math.exp(p),42));
+        }
+        List<SampledIndicators.Point> aligned=SampledIndicators.basis("BTCUSDT",spot,perp,T+25*60000L);
+        assertEquals(25,aligned.size());
+        com.enaclee.enaverse.ui.PairDynamics.Result r=com.enaclee.enaverse.ui.PairDynamics.capture(aligned,T,T+25*60000L);
+        assertEquals(25,r.points.size());assertEquals(23,r.lagPairs);assertEquals(1,r.spotLeads,1e-8);
+        assertEquals(0,r.points.get(0).spotBps,0);assertEquals(0,r.points.get(0).perpBps,0);
+        List<SampledIndicators.Point> broken=new ArrayList<>(aligned);broken.remove(10);
+        assertTrue(com.enaclee.enaverse.ui.PairDynamics.capture(broken,T,T+25*60000L).lagPairs<r.lagPairs);
+        assertTrue(Double.isNaN(com.enaclee.enaverse.ui.PairDynamics.capture(aligned,T,T+10*60000L).spotLeads));
+    }
     @Test public void oiDedupAndConflictingTimestamp()throws Exception{
         JSONObject a=row("linear","BTC","LinearPerpetual",T+3000,T+2000,101,42);
         JSONObject b=row("linear","BTC","LinearPerpetual",T+4000,T+2000,101,43);

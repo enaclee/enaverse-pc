@@ -28,6 +28,10 @@ def main():
     # Full CI checkout includes the audited baseline; fail instead of silently accepting a modified inventory.
     assert tree(data["commit"])==base, "Baseline inventory does not match audited commit"
     current=tree("HEAD")
+    # Modernization starts from the exact field-audited Android tree; preserve every path.
+    field_base=tree("a659d3116f618f27d5e5607a674fa1d3d3898757")
+    field_missing=sorted(set(field_base)-set(current))
+    assert not field_missing, "Modernization lost audited paths: "+repr(field_missing)
     retired_pc = {"ai_provider.py","analytics_app.py","app.py","codex_bridge.py","codex_context.py","core_host.py","paper.py","start.cmd"}
     if retired_pc & set(current) or any(p.startswith("web/") or p.startswith("tests/") for p in current):
         raise SystemExit("Retired PC application sources/UI/tests reintroduced into Android-only branch.")

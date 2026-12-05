@@ -1,0 +1,53 @@
+name: ENAVERSE 70010 exact APK active acceptance
+on:
+  push:
+    branches: [android-field-audit-r07-active-acceptance]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  active-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 26
+            target: default
+          - api: 35
+            target: google_apis
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ENAVERSE-70010-FRESH-INSTALL-TEST
+          run-id: 47541386905
+          github-token: ${{ github.token }}
+          path: accepted-apk
+      - name: Verify accepted artifact and identity
+        run: |
+          cd accepted-apk
+          sha256sum -c SHA256SUMS
+          echo "82be84f55e4733ed8261e6dfb6fca6ea5605eab411367c563eaf9b3f3d9d7779  ENAVERSE-70010-TEST.apk" | sha256sum -c -
+          python3 -c 'import json; d=json.load(open("identity.json")); assert d["source_sha"]=="076195989b7db0d0874b666b58cc573c0592e610" and d["version_code"]==70010'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: ${{ matrix.target }}
+          disable-animations: true
+          script: python3 android/tools/active_apk_smoke.py accepted-apk/ENAVERSE-70010-TEST.apk active-reports
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: active-smoke-api-${{ matrix.api }}
+          path: active-reports/
+          if-no-files-found: warn

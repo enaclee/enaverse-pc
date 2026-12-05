@@ -5,11 +5,11 @@ import com.enaclee.enaverse.core.Market;
 /** Bounded, immutable display-only archive data. */
 public final class ChartEvidence{
     public final String market,status;public final long readAt;
-    public final List<Minute> minutes;public final List<Depth> depth;
-    private ChartEvidence(String m,long at,String status,List<Minute> minutes,List<Depth> depth){
-        market=m;readAt=at;this.status=status;this.minutes=Collections.unmodifiableList(minutes);this.depth=Collections.unmodifiableList(depth);
+    public final List<Minute> minutes;public final List<Depth> depth;public final List<SampledIndicators.Point> oi,basis;
+    private ChartEvidence(String m,long at,String status,List<Minute> minutes,List<Depth> depth,List<SampledIndicators.Point> oi,List<SampledIndicators.Point> basis){
+        market=m;readAt=at;this.status=status;this.minutes=Collections.unmodifiableList(minutes);this.depth=Collections.unmodifiableList(depth);this.oi=oi;this.basis=basis;
     }
-    public static ChartEvidence empty(String market,long now,String status){return new ChartEvidence(market,now,status,Collections.emptyList(),Collections.emptyList());}
+    public static ChartEvidence empty(String market,long now,String status){return new ChartEvidence(market,now,status,Collections.emptyList(),Collections.emptyList(),Collections.emptyList(),Collections.emptyList());}
     public static final class Bin{
         public final double price,buy,sell;Bin(double p,double b,double s){price=p;buy=b;sell=s;}
     }
@@ -31,9 +31,15 @@ public final class ChartEvidence{
         if(!market.equals(row.getString("market"))||!kind.equals(row.getString("kind"))||t<=0||t%Market.MIN!=0||t<now-MarketObservationArchive.RETAIN_MS||t>at||at>attempt||attempt>now)throw new JSONException("Archive envelope");
         JSONObject p=row.getJSONObject("payload");if(p.getLong("observed_at_ms")!=at)throw new JSONException("Archive clock");return p;
     }
-    public static ChartEvidence read(MarketObservationArchive archive,String market,long now)throws Exception{
+    public static ChartEvidence read(MarketObservationArchive archive,String market,long now)throws Exception{return read(archive,market,now,false);}
+    public static ChartEvidence read(MarketObservationArchive archive,String market,long now,boolean pair)throws Exception{
         long end=now+1,start=Math.max(0,end-MarketObservationArchive.RETAIN_MS);
-        return parse(market,now,archive.load(market,MarketObservationArchive.FOOTPRINT,start,end,360),archive.load(market,MarketObservationArchive.MARKET,start,end,360));
+        List<JSONObject> samples=archive.load(market,MarketObservationArchive.MARKET,start,end,360);
+        ChartEvidence base=parse(market,now,archive.load(market,MarketObservationArchive.FOOTPRINT,start,end,360),samples);
+        if(!pair)return base;
+        String symbol=market.substring(market.indexOf(':')+1);boolean spot=market.startsWith("spot:");
+        List<JSONObject> peer=archive.load((spot?"linear:":"spot:")+symbol,MarketObservationArchive.MARKET,start,end,360);
+        return new ChartEvidence(market,now,base.status,base.minutes,base.depth,base.oi,SampledIndicators.basis(symbol,spot?samples:peer,spot?peer:samples,now));
     }
     public static ChartEvidence parse(String market,long now,List<JSONObject> footprint,List<JSONObject> samples)throws JSONException{
         if(footprint.size()>360||samples.size()>360)throw new JSONException("Archive limit");
@@ -65,7 +71,7 @@ public final class ChartEvidence{
             if(bid>=ask||bid!=q.getDouble("bid")||ask!=q.getDouble("ask"))throw new JSONException("Book identity");
             depth.putIfAbsent(t,new Depth(published,levels));
         }catch(JSONException|IllegalArgumentException ex){rejected++;}
-        return new ChartEvidence(market,now,rejected==0?"OK":"REJECTED_ROWS_"+rejected,new ArrayList<>(minutes.values()),new ArrayList<>(depth.values()));
+        return new ChartEvidence(market,now,rejected==0?"OK":"REJECTED_ROWS_"+rejected,new ArrayList<>(minutes.values()),new ArrayList<>(depth.values()),SampledIndicators.oi(market,samples,now),Collections.emptyList());
     }
     private static double levels(JSONArray rows,boolean bid,List<Level> out)throws JSONException{
         if(rows.length()<1||rows.length()>50)throw new JSONException("Depth limit");

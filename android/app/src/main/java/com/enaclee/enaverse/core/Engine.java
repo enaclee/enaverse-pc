@@ -23,7 +23,7 @@ public final class Engine implements AutoCloseable {
     private volatile String qualityFileStatus="Quality checkpoint: waiting";
     private final com.enaclee.enaverse.data.MarketObservationArchive observationArchive;
     private com.enaclee.enaverse.data.ChartEvidence chartEvidenceCache;
-    private long chartEvidenceReadElapsed=-1;
+    private long chartEvidenceReadElapsed=-1;private boolean chartEvidencePaired;
     private final Object chartEvidenceLock=new Object();
     private long observationMinute=-1;private volatile String observationStatus="Rolling observations: waiting";
     private static class Feed{
@@ -527,17 +527,18 @@ public final class Engine implements AutoCloseable {
     /** Sample every active instrument in the existing live lane. Copy only actual recent observations.
      * No additional network clients, no model consumption, no database I/O under Engine monitor. */
     /** Display-only read on snapshot worker, outside Engine monitor. */
-    public com.enaclee.enaverse.data.ChartEvidence chartEvidence(String market,long now){
+    public com.enaclee.enaverse.data.ChartEvidence chartEvidence(String market,long now){return chartEvidence(market,now,false);}
+    public com.enaclee.enaverse.data.ChartEvidence chartEvidence(String market,long now,boolean pair){
         synchronized(chartEvidenceLock){
             long elapsed=SystemClock.elapsedRealtime();
             if(closed||observationArchive==null)return com.enaclee.enaverse.data.ChartEvidence.empty(market,now,"ARCHIVE_UNAVAILABLE");
-            if(chartEvidenceCache!=null&&market.equals(chartEvidenceCache.market)&&now>=chartEvidenceCache.readAt&&elapsed>=chartEvidenceReadElapsed&&elapsed-chartEvidenceReadElapsed<15000)return chartEvidenceCache;
+            if(chartEvidenceCache!=null&&(!pair||chartEvidencePaired)&&market.equals(chartEvidenceCache.market)&&now>=chartEvidenceCache.readAt&&elapsed>=chartEvidenceReadElapsed&&elapsed-chartEvidenceReadElapsed<15000)return chartEvidenceCache;
             synchronized(observationArchive){
                 if(closed)return com.enaclee.enaverse.data.ChartEvidence.empty(market,now,"ARCHIVE_UNAVAILABLE");
-                try{chartEvidenceCache=com.enaclee.enaverse.data.ChartEvidence.read(observationArchive,market,now);}
+                try{chartEvidenceCache=com.enaclee.enaverse.data.ChartEvidence.read(observationArchive,market,now,pair);}
                 catch(Exception ex){chartEvidenceCache=com.enaclee.enaverse.data.ChartEvidence.empty(market,now,"READ_FAILED");}
             }
-            chartEvidenceReadElapsed=elapsed;return chartEvidenceCache;
+            chartEvidencePaired=pair;chartEvidenceReadElapsed=elapsed;return chartEvidenceCache;
         }
     }
     private void captureObservationArchive(){

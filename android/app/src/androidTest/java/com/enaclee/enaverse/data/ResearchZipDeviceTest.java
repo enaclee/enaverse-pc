@@ -49,6 +49,7 @@ public class ResearchZipDeviceTest{
                 String session=UUID.randomUUID().toString();
                 ScenarioEventJournal.Event event=new ScenarioEventJournal.Event(session,1,symbol,1,t,now,"INVALIDATED","QUOTE_CONFLICT",false,100,101);
                 journal.append(Collections.singletonList(event));journal.append(Collections.singletonList(event));
+                try{journal.append(Collections.singletonList(new ScenarioEventJournal.Event(session,1,symbol,1,t,now,"INVALIDATED","SESSION_RESET",false,100,101)));fail("Identity collision accepted");}catch(IllegalStateException expectedCollision){}
                 assertEquals(1,android.database.DatabaseUtils.longForQuery(journal.getReadableDatabase(),"SELECT count(*) FROM scenario_events",null));
                 assertEquals(0,android.database.DatabaseUtils.longForQuery(journal.getReadableDatabase(),"SELECT journaled FROM scenario_events",null));
             }

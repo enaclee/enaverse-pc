@@ -8,6 +8,7 @@ import com.enaclee.enaverse.data.ResearchLedger;
 import com.enaclee.enaverse.data.RegimeJournal;
 import com.enaclee.enaverse.data.ProspectiveJournal;
 import com.enaclee.enaverse.data.ModelAttemptJournal;
+import com.enaclee.enaverse.data.ScenarioEventJournal;
 import com.enaclee.enaverse.data.ActualModelCohort;
 import static com.enaclee.enaverse.core.Market.*;
 import com.enaclee.enaverse.core.FeedTelemetry.Outcome;
@@ -53,7 +54,7 @@ public final class Engine implements AutoCloseable {
     private final ArrayDeque<ScenarioEventJournal.Event> scenarioPending=new ArrayDeque<>();
     private long scenarioSequence,scenarioDropped,scenarioRecorded;
     private volatile String scenarioEventStatus="Scenario events: waiting";
-    private long endedOrigin=-1;
+    private long endedOrigin=-1;private boolean scenarioFinalized;
     private final Object scenarioFlushLock=new Object();
     private final ActualModelCohort actualCohort;private final ActualCohortPlan actualPlan;
     private final HypothesisScheduler hypothesisScheduler;
@@ -216,8 +217,10 @@ public final class Engine implements AutoCloseable {
         Map<String,NavigableMap<Long,Bar>> attemptInputs=new LinkedHashMap<>();attemptInputs.put(id,own);attemptInputs.put(peer,related);
         ModelInputIdentity input=captureIdentity(Collections.emptyMap(),attemptInputs,now);
         List<ModelAttemptJournal.Event> observed=new ArrayList<>();
-        synchronized(this){if(closed||generation!=scalpGeneration||epoch!=feedEpoch||rev!=revision||ingressGaps.get()!=0||!id.equals(scalpId)){scalpAttempt=0;return;}Feed f=feeds.get(id);if(f==null||f.bars.isEmpty()||f.bars.lastKey()!=end)return;
-            long at=System.currentTimeMillis();scalpPublished=-1;String reason;
+        synchronized(this){if(closed||scenarioFinalized||generation!=scalpGeneration||epoch!=feedEpoch||rev!=revision||ingressGaps.get()!=0||!id.equals(scalpId)){scalpAttempt=0;return;}Feed f=feeds.get(id);if(f==null||f.bars.isEmpty()||f.bars.lastKey()!=end)return;
+            long at=System.currentTimeMillis();
+            if(scalpResult!=null&&(result==null||scalpResult.origin!=result.origin))endScenario("ORIGIN_REPLACED",at);
+            scalpPublished=-1;String reason;
             if(result==null)reason="CALCULATION_NO_RESULT";
             else if(result.origin!=end+MIN)reason="ORIGIN_CHANGED";
             else if(!result.passed)reason=result.state;
@@ -228,7 +231,6 @@ public final class Engine implements AutoCloseable {
             else if(store.scalpForecastWithEvidence(id,result,at,now,input)){scalpPublished=result.origin;reason="PUBLISHED";}
             else reason="JOURNAL_REJECTED";
             addAttempt(observed,"CSCALP",id,reason,result==null?"cscalp-unknown":result.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own",now,result==null?end+MIN:result.origin,at,result==null?0:result.train,result==null?0:result.test,result==null?0:result.anchor,result==null?null:result.low,result==null?null:result.median,result==null?null:result.high,result==null?null:result.membership());
-            if(scalpResult!=null&&(result==null||scalpResult.origin!=result.origin))endScenario("ORIGIN_REPLACED",at);
             enqueueScenario(id,result==null?end+MIN:result.origin,at,"ATTEMPT",reason,scalpPublished==end+MIN,freshQuote(f,at));
             scalpResult=result;microResult=micro;scalpScore=score;if(experience!=null)experienceReport=ResearchExperience.report(experience);hypothesisReport=LeadLagStudy.report(lag,peer);graphReport=graph==null?"Граф: ошибка расчёта":graph.report();researchGraph=graph;}
         persistAttempts(observed,input);
@@ -269,10 +271,11 @@ public final class Engine implements AutoCloseable {
     }
     // Called with Engine monitor. Queue bounded; no DB writes in quote or View path.
     private void enqueueScenario(String id,long origin,long at,String kind,String reason,boolean journaled,Quote q){
-        if(id==null||id.isEmpty()||origin<0||at<=0)return;
+        if(scenarioFinalized||id==null||id.isEmpty()||origin<0||at<=0)return;
         long seq=++scenarioSequence;
         if(scenarioPending.size()>=256){scenarioDropped++;return;}
-        scenarioPending.addLast(new ScenarioEventJournal.Event(scenarioSession,seq,id,scalpGeneration,origin,at,kind,reason,journaled,q==null?Double.NaN:q.bid,q==null?Double.NaN:q.ask));
+        try{scenarioPending.addLast(new ScenarioEventJournal.Event(scenarioSession,seq,id,scalpGeneration,origin,at,kind,reason,journaled,q==null?Double.NaN:q.bid,q==null?Double.NaN:q.ask));}
+        catch(IllegalArgumentException ex){scenarioDropped++;scenarioEventStatus="Scenario events: invalid event rejected";}
     }
     private void endScenario(String reason,long at){
         if(scalpResult!=null&&scalpResult.available()&&endedOrigin!=scalpResult.origin){
@@ -287,6 +290,10 @@ public final class Engine implements AutoCloseable {
         if(before==ScenarioGuard.State.CURRENT&&state==ScenarioGuard.State.CONFLICT)
             enqueueScenario(f.market.id,r.origin,at,"INVALIDATED","QUOTE_CONFLICT",scalpPublished==r.origin,q);
         return state;
+    }
+    private void finishScenarioEvents(){
+        synchronized(this){if(!scenarioFinalized){endScenario("ENGINE_STOPPED",System.currentTimeMillis());scenarioFinalized=true;}}
+        flushScenarioEvents();flushScenarioEvents();
     }
     private void flushScenarioEvents(){
         synchronized(scenarioFlushLock){
@@ -444,7 +451,7 @@ public final class Engine implements AutoCloseable {
             if("INCOMPLETE_SESSION".equals(state)&&lastQualityElapsed>=0)return false;
             if("RUNNING_CHECKPOINT".equals(state)&&lastQualityElapsed>=0&&elapsed-lastQualityElapsed<60000)return false;
             // Keep finalization sticky even if disk write fails; older snapshots remain explicitly incomplete.
-            if("STOPPED_SNAPSHOT".equals(state))qualityFinalized=true;
+            if("STOPPED_SNAPSHOT".equals(state)){qualityFinalized=true;finishScenarioEvents();}
             try{
                 org.json.JSONObject report=marketQuality(System.currentTimeMillis(),state);
                 com.enaclee.enaverse.data.MarketQualityFile.write(qualityContext,report);
@@ -581,8 +588,8 @@ public final class Engine implements AutoCloseable {
         persistAttempts(observed,input);changed();
     }
     @Override public void close(){
-        synchronized(this){endScenario("ENGINE_STOPPED",System.currentTimeMillis());closed=true;listener=()->{};}agents.close();
-        flushScenarioEvents();flushScenarioEvents();synchronized(scenarioFlushLock){scenarioEvents.close();}
+        synchronized(this){closed=true;listener=()->{};}agents.close();
+        finishScenarioEvents();synchronized(scenarioFlushLock){scenarioEvents.close();}
         if(hypothesisScheduler!=null)hypothesisScheduler.close();
         if(lifecycle!=null)synchronized(lifecycle){lifecycle.close();}
         if(observationArchive!=null)synchronized(observationArchive){observationArchive.close();}

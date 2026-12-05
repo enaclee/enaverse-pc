@@ -322,3 +322,5 @@ See field-audit-2026-12-05/R02_LIVE.md. Separate branch android-field-audit-r02-
 
 
 R01 79f4030 and R02 a12012f exact CI passed build and both emulator jobs (47452029478, 47452729420), release skipped. R01 code/emulator accepted, physical pending. R02 context candidate adds exact completed M1/M5/M15/H1 descriptive frames and CScalp lifecycle sidecar; see R02_CONTEXT.md. Branch android-field-audit-r02-context. Exact-head tests required; independent horizon work remains. No release.
+
+R02 context follow-up: fixed ScenarioEventJournal import, publication flag ordering, stop/diagnostic ordering, duplicate identity validation. Exact updated context candidate CI required. Independent horizon evaluation and cross-selection lifecycle still pending.

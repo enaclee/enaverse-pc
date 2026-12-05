@@ -32,10 +32,17 @@ public final class ScenarioEventJournal extends SQLiteOpenHelper {
         try{
             long n=android.database.DatabaseUtils.longForQuery(d,"SELECT count(*) FROM scenario_events",null);
             for(Event e:rows){
+                try(android.database.Cursor c=d.rawQuery("SELECT m,generation,origin,observed,kind,reason,journaled,bid,ask FROM scenario_events WHERE session=? AND seq=?",new String[]{e.session,Long.toString(e.sequence)})){
+                    if(c.moveToFirst()){
+                        boolean quotes=Double.isFinite(e.bid)?!c.isNull(7)&&!c.isNull(8)&&e.bid==c.getDouble(7)&&e.ask==c.getDouble(8):c.isNull(7)&&c.isNull(8);
+                        if(!e.market.equals(c.getString(0))||e.generation!=c.getLong(1)||e.origin!=c.getLong(2)||e.observed!=c.getLong(3)||!e.kind.equals(c.getString(4))||!e.reason.equals(c.getString(5))||(e.journaled?1:0)!=c.getInt(6)||!quotes)throw new IllegalStateException("Scenario event identity collision");
+                        continue;
+                    }
+                }
                 if(n>=CAP)throw new IllegalStateException("Scenario journal quota; archive retained");
                 ContentValues v=new ContentValues();v.put("session",e.session);v.put("seq",e.sequence);v.put("build",BuildConfig.SOURCE_SHA);v.put("m",e.market);v.put("generation",e.generation);v.put("origin",e.origin);v.put("observed",e.observed);v.put("kind",e.kind);v.put("reason",e.reason);v.put("journaled",e.journaled?1:0);
                 if(Double.isFinite(e.bid)){v.put("bid",e.bid);v.put("ask",e.ask);}
-                if(d.insertWithOnConflict("scenario_events",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1)n++;
+                d.insertOrThrow("scenario_events",null,v);n++;
             }
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}

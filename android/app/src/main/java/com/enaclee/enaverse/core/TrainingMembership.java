@@ -45,6 +45,23 @@ public final class TrainingMembership {
         if(!payload.equals(result.payload))throw new IllegalArgumentException("Noncanonical membership");
         return result;
     }
+    /** Separate temporal audit for legacy +1..5 minute examples. Origins are feature candle opens.
+     * This is a necessary clock bound, not proof of actual feature availability. */
+    public boolean chronological(long decisionOrigin,int horizon){
+        if(decisionOrigin<=0||decisionOrigin%Market.MIN!=0||horizon<1||horizon>5)return false;
+        String[] lines=payload.split("\\n",-1);
+        long[] first=new long[5],last=new long[5];Arrays.fill(first,Long.MAX_VALUE);
+        try{
+            for(int i=0;i<5;i++){
+                String[] parts=lines[i+1].split(":",-1);int n=Integer.parseInt(parts[1]);String[] deltas=parts[2].split(",",-1);
+                long minute=0;for(int j=0;j<n;j++){minute=Math.addExact(minute,Long.parseLong(deltas[j]));long at=Math.multiplyExact(minute,Market.MIN);
+                    if(Math.addExact(at,(horizon+1L)*Market.MIN)>decisionOrigin)return false;
+                    first[i]=Math.min(first[i],at);last[i]=Math.max(last[i],at);
+                }
+            }
+            return first[0]!=Long.MAX_VALUE&&first[1]!=Long.MAX_VALUE&&Math.addExact(last[0],(horizon+1L)*Market.MIN)<=first[1];
+        }catch(ArithmeticException|NumberFormatException ex){return false;}
+    }
     public static TrainingMembership create(List<Long> train,List<Long> test,List<Long> fit,List<Long> scored,List<Long> neighbors){
         Set<Long> a=new HashSet<>(train),b=new HashSet<>(test);
         if(!Collections.disjoint(a,b)||!a.containsAll(fit)||!b.containsAll(scored)||!a.containsAll(neighbors))throw new IllegalArgumentException("Membership split");

@@ -69,6 +69,7 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
     }
     public synchronized byte[] exportEvidence()throws Exception{
         String s=payload();if(s==null)throw new IllegalStateException("Сначала зафиксируй итог");
+        CohortAudit.verify(new JSONObject(s));
         return ("ENAVERSE-ACTUAL-COHORT-1\n"+s+"\nSHA256 "+sha(s.getBytes(StandardCharsets.UTF_8))+"\n").getBytes(StandardCharsets.UTF_8);
     }
     private static boolean eligible(ResearchDataset.Row r,long at){return r!=null&&r.conflict==0&&r.quality(at)==ReplayWindow.Quality.ELIGIBLE;}
@@ -101,7 +102,8 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
             if(!c.moveToFirst()||!model.equals(c.getString(0))||!p.build.equals(c.getString(1))||calculation!=c.getLong(2)||created!=c.getLong(3)||!Objects.equals(input,c.getString(4))||!Objects.equals(training,c.getString(5))||!Objects.equals(output,c.getString(6)))return null;
         }
         try(Cursor c=d.rawQuery("SELECT payload FROM prediction_membership WHERE sha=?",new String[]{training})){
-            if(!c.moveToFirst()||!training.equals(TrainingMembership.parse(c.getString(0)).sha256))return null;
+            if(!c.moveToFirst())return null;TrainingMembership membership=TrainingMembership.parse(c.getString(0));
+            if(!training.equals(membership.sha256)||!membership.chronological(o,5))return null;
         }
         boolean scalp="CSCALP".equals(family);
         String sql=scalp?"SELECT h,anchor,lo,median,hi,created,model FROM scalp_points WHERE m=? AND origin=? ORDER BY h":"SELECT p.h,p.anchor,p.lo,p.median,p.hi,f.created,'forecast-legacy' FROM forecast_points p JOIN forecasts f ON f.m=p.m AND f.origin=p.origin WHERE p.m=? AND p.origin=? ORDER BY p.h";
@@ -163,7 +165,7 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
             JSONObject metrics=new JSONObject();for(int i=0;i<3;i++){JSONArray a=new JSONArray();for(Metrics m:stats[i])a.put(m.json(p.slots));metrics.put(GROUPS[i],a);}
             JSONObject result=new JSONObject().put("version",VERSION).put("protocol",p.protocol).put("schedule_slots",p.slots).put("step_minutes",p.step/MIN).put("statistics",ValidationStatistics.VERSION).put("market",p.market).put("build",p.build).put("registered",p.registered).put("start",p.start).put("end",p.end).put("cutoff",cutoff).put("sealed_at",now).put("slots",slots).put("metrics",metrics)
                 .put("limits","All registered slots per horizon; CScalp own/peer selected dynamically, not independent simultaneous candidates. Paired persistence only; no external timestamp, full feature availability, significance, or promotion. Unobserved is not a known abstention; device stopped/late/skipped may cause it. Current known conflicts quarantined. No execution returns.");
-            save(result);return report(new JSONObject(Objects.requireNonNull(payload())));
+            CohortAudit.verify(result);save(result);return report(new JSONObject(Objects.requireNonNull(payload())));
         }}
     }
     private static String report(JSONObject result)throws JSONException{

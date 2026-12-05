@@ -332,3 +332,5 @@ R02 context and horizons both passed build+API26/35 (47453725796,47453941625). N
 R02 cross follow-up: actual on-disk scenario schema1→2 migration fixture, localized basis failure reasons. Latest branch head requires build and both emulator jobs. No forecast qualification.
 
 R02 final 69c872e CI passed build+API26/35 (47512834284). Code/emulator verified, physical and independent predictive evaluation pending. R03 viewport candidate android-field-audit-r03-chart: native shared time/price transforms, independent manual price, adaptive separate scenario pane, label collisions, bounded visible range. See R03_VIEWPORT.md. Exact CI required, crosshair/render/gesture follow-up remains. No release.
+
+R03 chart follow-up: shared time transform/crosshair, narrow layout, gesture scope and CPU draw diagnostics, isolated loaded-chart Canvas test. Exact updated branch CI pending. No physical FPS claim. Auxiliary panel synchronization and final acceptance remain.

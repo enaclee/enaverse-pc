@@ -956,7 +956,7 @@ public final class MainActivity extends Activity {
             if(pulse!=null)pulse.update(v,dark);set(pulseSummary,MarketPresentation.flowSummary(v,now));
             set(footprint,chart.selectedMinute()<0?"":candleDetail(v,true));
             lastMarketSnapshot=v.market.id+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+summary+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
-            if(showDiag)set(diag,diagnostics);
+            if(showDiag)set(diag,diagnostics+"\n"+chart.renderReport());
         }catch(Exception ex){if(full)set(fullInfo,"Ошибка отображения: "+ex.getClass().getSimpleName());else set(status,"Ошибка отображения: "+ex.getClass().getSimpleName());}
     }
 }

@@ -123,6 +123,40 @@ public class WorkspaceDeviceTest{
         try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(x),"Проверка заметки");JSONArray rows=com.enaclee.enaverse.data.ObservationNotes.read(isolated);assertEquals(1,rows.length());assertEquals("USER_NOTE_NOT_MODEL_EVIDENCE",rows.getJSONObject(0).getString("role"));assertEquals("linear:BTCUSDT",rows.getJSONObject(0).getJSONObject("observation").getString("market"));try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(y),"");fail();}catch(IllegalArgumentException expected){}}
         finally{c.deleteSharedPreferences("workspace-observations-v1-"+suffix);}
     }
+    @Test public void nativeChartDrawAndGesturesOnIsolatedObservedFixture()throws Exception{
+        Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
+        String db="chart-fixture-"+UUID.randomUUID()+".db",evidence=db+".evidence";String id="linear:BTCUSDT";
+        long now=System.currentTimeMillis(),end=now/MIN*MIN;
+        try(Engine engine=new Engine(c,db,evidence)){
+            List<Market.Bar> rows=new ArrayList<>();
+            for(int i=120;i>=1;i--){double base=100+Math.sin(i*.15);rows.add(new Market.Bar(end-i*MIN,base,base+.5,base-.5,base+.1,1));}
+            engine.backfill(id,rows,now,0);Engine.View view=engine.view(id,now,60);
+            assertNotNull(view);assertEquals(120,view.chartCandles.size());
+            inst.runOnMainSync(()->{
+                com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(c);chart.interval(60);chart.mode(true);chart.update(view,true);
+                drawChartFixture(chart,480,640);
+                com.enaclee.enaverse.ui.ChartViewport.Time time=chart.timeViewport();assertNotNull(time);assertEquals(id,chart.viewportMarket());
+                assertEquals(55*MIN,time.span);
+                float x=time.x(end-10*MIN+MIN/2),y=chart.getHeight()/2f;long touch=android.os.SystemClock.uptimeMillis();
+                motion(chart,touch,touch,android.view.MotionEvent.ACTION_DOWN,x,y);motion(chart,touch,touch+30,android.view.MotionEvent.ACTION_UP,x,y);
+                assertEquals(end-10*MIN,chart.selectedMinute());
+                chart.zoom(2);drawChartFixture(chart,480,640);assertTrue(chart.timeViewport().span<time.span);assertTrue(chart.isLive());
+                chart.restoreManualPrice(100,4);drawChartFixture(chart,640,360);assertEquals(100,chart.priceCenter(),0);assertEquals(4,chart.priceExtent(),0);
+                assertEquals(id,chart.viewportMarket());assertTrue(chart.renderReport().contains("p95"));
+                chart.update(view,false);drawChartFixture(chart,640,360);assertEquals(4,chart.priceExtent(),0);
+                chart.resetViewport();assertTrue(chart.isLive());assertTrue(Double.isNaN(chart.priceCenter()));assertEquals(-1,chart.selectedMinute());
+            });
+        }finally{for(String name:new String[]{db,evidence,db+".regime",db+".prospective",db+".attempts",db+".scenario-events",db+".actual-cohort"})c.deleteDatabase(name);}
+    }
+    private static void motion(com.enaclee.enaverse.ui.MarketChart chart,long down,long at,int action,float x,float y){
+        android.view.MotionEvent event=android.view.MotionEvent.obtain(down,at,action,x,y,0);
+        try{assertTrue(chart.onTouchEvent(event));}finally{event.recycle();}
+    }
+    private static void drawChartFixture(com.enaclee.enaverse.ui.MarketChart chart,int width,int height){
+        chart.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));chart.layout(0,0,width,height);
+        Bitmap bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+        try{chart.draw(new android.graphics.Canvas(bitmap));assertNotNull(chart.timeViewport());}finally{bitmap.recycle();}
+    }
     @Test public void filteredJournalPreservesUnknownAndConflict()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String db="workspace-history-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
         long now=System.currentTimeMillis(),origin=(now/(5*MIN)-2)*5*MIN;double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};

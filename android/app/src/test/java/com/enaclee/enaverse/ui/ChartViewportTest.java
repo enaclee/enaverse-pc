@@ -25,7 +25,8 @@ public class ChartViewportTest{
     }
     @Test public void emptyPaneNeverReservesSpace(){
         assertEquals(0,ChartViewport.scenarioWidth(600,1,false),0);
-        assertEquals(0,ChartViewport.scenarioWidth(290,1,true),0);
+        assertEquals(0,ChartViewport.scenarioWidth(240,1,true),0);
+        assertTrue(ChartViewport.scenarioWidth(290,1,true)>0);
         assertTrue(ChartViewport.scenarioWidth(400,1,true)>=100);
         assertTrue(ChartViewport.scenarioWidth(1000,1,true)<=190);
     }

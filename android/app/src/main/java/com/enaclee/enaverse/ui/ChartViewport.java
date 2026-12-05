@@ -58,6 +58,6 @@ public final class ChartViewport{
     }
     /** Adaptive pane reserved only for an actual current scenario; retain a usable history plot. */
     public static float scenarioWidth(float width,float density,boolean current){
-        return current&&density>0&&width>=300*density?Math.min(190*density,Math.max(100*density,width*.27f)):0;
+        return current&&density>0&&width>=248*density?Math.min(190*density,Math.max(92*density,width*.27f)):0;
     }
 }

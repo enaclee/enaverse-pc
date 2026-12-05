@@ -17,7 +17,7 @@ REQUIRED = {
     "LifecycleStudyDeviceTest": {"fixedFitMaturedLabelsAndTestIsolation", "futureWindowAndInsufficientEvidence", "controlledDriftAndDelayedLabels", "researchChampionGateRejectsWeakOrUnmatchedEvidence", "datasetBoundVerificationRejectsSelfConsistentWrongTraining", "calibrationRefusesAlteredEvidence"},
     "com.enaclee.enaverse.data.ModelLifecycleDeviceTest": {"restartAndBlockedPromotionRace", "interruptedTrainingPreservesReservation", "actualPointerCasAndRollbackFixture"},
     "com.enaclee.enaverse.data.ResearchZipDeviceTest": {"actualDatabaseArchiveAndManifest"},
-    "WorkspaceDeviceTest": {"actualWorkspacesKeepChartAndOfflineStates", "filteredJournalPreservesUnknownAndConflict", "scalpWorkspaceOfflineAndLocalNotes"},
+    "WorkspaceDeviceTest": {"actualWorkspacesKeepChartAndOfflineStates", "filteredJournalPreservesUnknownAndConflict", "scalpWorkspaceOfflineAndLocalNotes", "nativeChartDrawAndGesturesOnIsolatedObservedFixture"},
     "PerformanceFixtureDeviceTest": {"burstSlowConsumerAndNativeParity", "concurrentBoundedQueueShutdown"},
     "CalibrationDeviceTest": {"intervalRankAndTemperatureHeldOut", "actualCalibrationDagExplanationAndTestIsolation"},
     "ModelArtifactScopeDeviceTest": {"typedScopeAndArtifactMismatchAreRejected"},
@@ -40,6 +40,7 @@ REQUIRED = {
     "ResearchLedgerDeviceTest": {"archiveOnlyStateChangesAndPreserveTransitions", "evidenceBackupRoundtripAndRejectDamage"},
     "StoreDeviceTest": {
         "migrationRetainsHistoryAndJournal",
+        "migration2And4RetainExistingTablesAndRows",
         "flowArchiveIsImmutableAndMigrationPreservesRows",
         "chartViewportStateControls",
         "portableBackupRestoresAllTablesAndRejectsDamage",

@@ -47,6 +47,35 @@ public class StoreDeviceTest{
             try(Cursor r=s.getReadableDatabase().rawQuery("SELECT available_at,buy FROM flow_minutes",null)){assertTrue(r.moveToFirst());assertEquals(T+2*MIN,r.getLong(0));assertEquals(200,r.getDouble(1),0);assertFalse(r.moveToNext());}
         }finally{c.deleteDatabase(name);}
     }
+    @Test public void migration2And4RetainExistingTablesAndRows(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String id="linear:BTCUSDT";
+        for(int version:new int[]{2,4}){
+            String name="migration-"+version+"-"+UUID.randomUUID()+".db";
+            try{
+                try(Store original=new Store(c,name)){
+                    original.write(id,Collections.singletonList(bar(T,100)));
+                    SQLiteDatabase d=original.getWritableDatabase();
+                    d.execSQL("INSERT INTO forecasts(m,origin,created,path) VALUES(?,?,?,?)",new Object[]{id,T+MIN,T+MIN+1,"101,102,103,104,105"});
+                    d.execSQL("INSERT INTO forecast_points(m,origin,h,anchor,median,lo,hi) VALUES(?,?,?,?,?,?,?)",new Object[]{id,T+MIN,1,100,101,99,102});
+                    if(version==4){
+                        d.execSQL("INSERT INTO flow_minutes VALUES(?,?,?,?,?,?,?,?,?)",new Object[]{id,T,T+2*MIN,100d,0d,0d,1d,1,1});
+                        d.execSQL("INSERT INTO scalp_points(m,origin,h,model,created,anchor,median,lo,hi) VALUES(?,?,?,?,?,?,?,?,?)",new Object[]{id,T+MIN,1,"cscalp-knn-v1-own",T+MIN+1,100,101,99,102});
+                    }
+                    for(String table:new String[]{"prediction_provenance","prediction_membership","forecast_outcomes","scalp_outcomes","bar_conflicts","bar_lineage"})d.execSQL("DROP TABLE "+table);
+                    if(version==2){d.execSQL("DROP TABLE flow_minutes");d.execSQL("DROP TABLE scalp_points");d.execSQL("DROP INDEX IF EXISTS forecast_points_pending");d.execSQL("DROP INDEX IF EXISTS forecasts_pending");}
+                    d.setVersion(version);
+                }
+                try(Store migrated=new Store(c,name)){
+                    SQLiteDatabase d=migrated.getReadableDatabase();assertEquals(7,d.getVersion());assertEquals(100,migrated.load(id).get(T).c,0);
+                    for(String table:new String[]{"forecasts","forecast_points","flow_minutes","scalp_points","bar_lineage","bar_conflicts","forecast_outcomes","scalp_outcomes","prediction_provenance","prediction_membership"}){
+                        long expected=Arrays.asList("forecasts","forecast_points").contains(table)||version==4&&Arrays.asList("flow_minutes","scalp_points").contains(table)?1:0;
+                        assertEquals(table,expected,android.database.DatabaseUtils.longForQuery(d,"SELECT count(*) FROM "+table,null));
+                    }
+                    try(Cursor check=d.rawQuery("PRAGMA quick_check",null)){assertTrue(check.moveToFirst());assertEquals("ok",check.getString(0));}
+                }
+            }finally{c.deleteDatabase(name);}
+        }
+    }
     @Test public void chartViewportStateControls(){
         InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
             com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(InstrumentationRegistry.getInstrumentation().getTargetContext());

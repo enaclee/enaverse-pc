@@ -13,7 +13,7 @@ public final class ResearchZip{
     private static final long LIMIT=512L*1024*1024;
     private static final int MAX_ENTRIES=1024;
     private static final String[][] DBS={{"02_market","enacore7.db"},{"02_market",MarketObservationArchive.NAME},{"03_forecasts","model-attempts.db"},{"03_forecasts",ScenarioEventJournal.NAME},{"03_forecasts","prospective-validation.db"},{"03_forecasts","actual-model-cohort.db"},{"04_research","research-evidence.db"},{"04_research","hypothesis-research.db"},{"04_research","holdout-registry.db"},{"04_research","model-lifecycle.db"},{"04_research","regime-observed.db"}};
-    private static final String[][] DIRS={{"05_datasets","research-datasets"},{"06_reports","walk-forward"},{"06_reports","multi-market-research"},{"06_reports","hypothesis-multi"},{"07_events","event-captures"},{"08_features",AutomaticFeatureArchive.DIR}};
+    private static final String[][] DIRS={{"05_datasets","research-datasets"},{"06_reports","walk-forward"},{"06_reports","multi-market-research"},{"06_reports","hypothesis-multi"},{"07_events","event-captures"},{"08_features",AutomaticFeatureArchive.DIR},{"09_live_pressure",LivePressureArchive.DIR}};
     private ResearchZip(){}
     private static void cancel()throws IOException{if(Thread.currentThread().isInterrupted())throw new IOException("Экспорт прерван");}
     private static String hex(byte[] b){return ResearchBackup.hex(b);}
@@ -65,7 +65,7 @@ public final class ResearchZip{
             }
             w.text("01_snapshot/evaluation-index.json",EvaluationIndex.read(c).toString(2));
             for(String[] pair:DIRS){File dir=new File(c.getFilesDir(),pair[1]);File[] files=dir.listFiles();if(files==null){if(dir.exists())throw new IOException("Не удалось прочитать "+pair[1]);w.missing.put(pair[1]);continue;}
-                Arrays.sort(files,Comparator.comparing(File::getName));for(File f:files){String n=f.getName();if(!f.isFile()||!n.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,170}\\.(end|enmkt|enc|protocol|result|cost|json)")||n.contains("..")){w.missing.put(pair[1]+"/"+n+" (не завершён или не поддерживается)");continue;}w.file(pair[0]+"/"+pair[1]+"/"+n,f);}
+                Arrays.sort(files,Comparator.comparing(File::getName));for(File f:files){String n=f.getName();if(!f.isFile()||!n.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,170}\\.(end|enmkt|enc|protocol|result|cost|json|jsonl)")||n.contains("..")){w.missing.put(pair[1]+"/"+n+" (не завершён или не поддерживается)");continue;}w.file(pair[0]+"/"+pair[1]+"/"+n,f);}
             }
             JSONObject manifest=new JSONObject().put("schema","enaverse-research-export-v1").put("source_sha",BuildConfig.SOURCE_SHA).put("created_utc_ms",System.currentTimeMillis()).put("market",market).put("scope","ALL_LOCAL_MARKETS_STOPPED_ANALYSIS").put("entries",w.entries).put("missing_or_excluded",w.missing).put("personal_notes_included",false).put("limits","Raw archived evidence; individual research validation and capture completeness are not certified by ZIP checksum.");
             out.putNextEntry(new ZipEntry("manifest.json"));out.write(manifest.toString(2).getBytes(StandardCharsets.UTF_8));out.closeEntry();

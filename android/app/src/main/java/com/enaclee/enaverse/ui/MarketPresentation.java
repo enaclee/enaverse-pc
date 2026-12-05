@@ -33,6 +33,32 @@ public final class MarketPresentation{
         }
         return impulse+"\nПрогноз: независимое качество не подтверждено";
     }
+    private static String percent(double x){return Double.isFinite(x)?String.format(Locale.US,"%+.0f%%",x*100):"—";}
+    public static String livePressure(Engine.View v,long now){
+        if(v==null||v.livePressure==null)return "Нет свежего потока";
+        LivePressure.Result r=v.livePressure;
+        if(now<r.at||now-r.at>2000||r.state==LivePressure.State.NO_DATA)return "Нет свежих котировок для быстрого анализа";
+        String state;
+        switch(r.state){
+            case BUY_PRESSURE:state="Давление покупателей подтверждается ценой";break;
+            case SELL_PRESSURE:state="Давление продавцов подтверждается ценой";break;
+            case BUY_BUILDING:state="Покупатели активны; цена ещё в спреде";break;
+            case SELL_BUILDING:state="Продавцы активны; цена ещё в спреде";break;
+            case DIVERGENCE:state="Цена, исполнения и стакан расходятся";break;
+            case MIXED:state="Потоки не дают согласованного направления";break;
+            default:state="Набор наблюдений / нет свежего L1";
+        }
+        String out=state+" · наблюдение, не прогноз";
+        out+="\nΔ 5с "+percent(r.delta5)+" · 15с "+percent(r.delta15)+" · 30с "+percent(r.delta30)+" · "+r.trades5+" сделок / 5с";
+        out+="\nL1 "+percent(r.queue)+" · взвеш. mid "+price(r.microprice)+" · спред "+String.format(Locale.US,"%.2f",r.spreadBps)+" б.п.";
+        if(Double.isFinite(r.ofi))out+="\nOFI L50 (60с) "+String.format(Locale.US,"%+.3f",r.ofi)+(r.ofiPartial?" · неполный":"");
+        if(v.quote!=null&&v.barsFresh(now)&&v.structure!=null){
+            double sup=v.structure.support,res=v.structure.resistance;
+            if(Market.positive(sup))out+="\nПоддержка "+price(sup)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),sup))+(v.quote.ask<sup?" · цена ниже":"");
+            if(Market.positive(res))out+="\nСопротивление "+price(res)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),res))+(v.quote.bid>res?" · цена выше":"");
+        }
+        return out+"\nВозраст котировки "+r.quoteAgeMs+" мс · прогнозная сила не проверена";
+    }
     public static String contextBrief(Engine.View v){
         if(v==null)return "Нет наблюдений";
         StringBuilder s=new StringBuilder();for(MarketContext.ClosedFrame f:v.closedFrames){

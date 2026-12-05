@@ -39,7 +39,7 @@ public final class AnalyticsPanel extends View{
                 text(c,"Закрытые свечи · синий M / янтарный RMS",left,24*d,9*d,ink);
                 momentum(c,f,t,ratio,left,right,top,bottom,d,ink,blue);break;
             case FORECAST:
-                text(c,"Распределение прогноза",left,12*d,10*d,ink);
+                text(c,"Качество прогнозной модели",left,12*d,10*d,ink);
                 text(c,"Нет допущенной к публикации модели",left,26*d,10*d,ink);
                 text(c,"Исторические аналоги ≠ вероятности",left,40*d,10*d,ink);
                 ScalpStudy.Result sr=f.snapshot.scalp;

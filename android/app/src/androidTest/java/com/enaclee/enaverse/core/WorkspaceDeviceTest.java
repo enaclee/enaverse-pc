@@ -67,6 +67,8 @@ public class WorkspaceDeviceTest{
             inst.runOnMainSync(()->{assertNotNull(findText(root,"График рынка"));
                 assertNull(findText(root,"Ассистент"));assertNull(findText(root,"Чат"));
                 assertNull(findText(root,"OpenAI"));assertNull(findText(root,"OAuth"));
+                assertNull(findTextExact(root,"Панель"));
+                for(String tag:new String[]{"market-footprint-chart","market-heatmap-chart","market-flow-panel","market-analytics-OI","market-analytics-BASIS","market-analytics-MOMENTUM","market-analytics-FORECAST"})assertTrue(tag,root.findViewWithTag(tag).isShown());
             });
             assertEquals(com.enaclee.enaverse.ui.Workspace.MARKET,com.enaclee.enaverse.ui.Workspace.restore("ASSISTANT"));
             try{c.getPackageManager().getActivityInfo(new android.content.ComponentName(c.getPackageName(),c.getPackageName()+".AssistantActivity"),0);fail("Retired activity still registered");}catch(android.content.pm.PackageManager.NameNotFoundException expected){}
@@ -154,6 +156,16 @@ public class WorkspaceDeviceTest{
                 com.enaclee.enaverse.ui.AnalyticsPanel analytics=new com.enaclee.enaverse.ui.AnalyticsPanel(c);chart.onPanelFrame(analytics::update);
                 for(com.enaclee.enaverse.ui.AnalyticsPanel.Mode mode:com.enaclee.enaverse.ui.AnalyticsPanel.Mode.values()){analytics.mode(mode);drawChartFixture(chart,640,360);analytics.measure(View.MeasureSpec.makeMeasureSpec(640,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(150,View.MeasureSpec.EXACTLY));analytics.layout(0,0,640,150);Bitmap image=Bitmap.createBitmap(640,150,Bitmap.Config.ARGB_8888);try{analytics.draw(new android.graphics.Canvas(image));}finally{image.recycle();}}
                 chart.onPanelFrame(panel::update);
+                for(com.enaclee.enaverse.ui.MicrostructureChart.Mode mode:com.enaclee.enaverse.ui.MicrostructureChart.Mode.values()){
+                    com.enaclee.enaverse.ui.MicrostructureChart independent=new com.enaclee.enaverse.ui.MicrostructureChart(c,mode);
+                    independent.update(view,true,null);
+                    independent.measure(View.MeasureSpec.makeMeasureSpec(480,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(420,View.MeasureSpec.EXACTLY));independent.layout(0,0,480,420);
+                    Bitmap img=Bitmap.createBitmap(480,420,Bitmap.Config.ARGB_8888);
+                    try{independent.draw(new android.graphics.Canvas(img));}finally{img.recycle();}
+                    assertEquals(id,independent.displayedMarket());assertEquals((mode==com.enaclee.enaverse.ui.MicrostructureChart.Mode.FOOTPRINT?3:5)*MIN,independent.displayedSpan());
+                    assertTrue("Real observed fixture must be rendered",independent.displayedObservations()>0);
+                    independent.update(null,true,null);assertNull(independent.displayedMarket());assertEquals(0,independent.displayedObservations());
+                }
                 chart.resetViewport();assertTrue(chart.isLive());assertTrue(Double.isNaN(chart.priceCenter()));assertEquals(-1,chart.selectedMinute());
                 chart.update(null,true);assertNull(panel.displayedMarket());assertNull(panel.displayedTime());
             });

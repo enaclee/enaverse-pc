@@ -64,6 +64,11 @@ public class ResearchZipDeviceTest{
                 assertEquals(1,evidence.append(Collections.singletonList(latest),later,"UNKNOWN").inserted);
             }
             String session=UUID.randomUUID().toString();
+            LiveMarketState live=new LiveMarketState();
+            LiveMarketState.Snapshot observed=live.snapshot(null,now,0,false);
+            LivePressure.Result pressure=LivePressure.assess(observed,null,null,null,now,0);
+            LivePressureArchive.append(c,session,symbol,pressure,null,null,observed);
+            String pressurePath="09_live_pressure/"+LivePressureArchive.DIR+"/pressure-"+(now/300000)+"-"+session+".jsonl";
             File scenarioDb=c.getDatabasePath(ScenarioEventJournal.NAME);
             // Exact prior schema v1, created on disk before SQLiteOpenHelper upgrades it.
             try(SQLiteDatabase old=SQLiteDatabase.openOrCreateDatabase(scenarioDb,null)){
@@ -95,6 +100,9 @@ public class ResearchZipDeviceTest{
                 JSONArray entries=m.getJSONArray("entries");assertEquals(f.size()-1,entries.length());
                 for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String path=e.getString("path");assertFalse(path.contains("assistant"));byte[] bytes=read(f,path);assertEquals(bytes.length,e.getLong("bytes"));assertEquals(ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(bytes)),e.getString("sha256"));}
                 assertArrayEquals(expected,read(f,"05_datasets/research-datasets/fixture.end"));
+                JSONObject pressureRow=new JSONObject(new String(read(f,pressurePath),StandardCharsets.UTF_8).trim());
+                assertEquals("NO_DATA",pressureRow.getString("state"));assertEquals("OBSERVATION_UNVALIDATED",pressureRow.getString("scope"));
+                assertTrue(pressureRow.isNull("bid"));assertEquals(session,pressureRow.getString("session"));assertEquals(3,pressureRow.getJSONArray("windows").length());
                 JSONObject index=new JSONObject(new String(read(f,"01_snapshot/evaluation-index.json"),StandardCharsets.UTF_8));assertEquals("NO_LIVE_PROMOTION",index.getString("qualification"));assertEquals("MISSING",index.getJSONObject("attempts").getString("state"));assertEquals(com.enaclee.enaverse.core.WalkForward.VERSION,index.getJSONObject("versions").getString("walk_forward"));
                 JSONObject quality=new JSONObject(new String(read(f,"01_snapshot/market-quality-last.json"),StandardCharsets.UTF_8));assertEquals("STOPPED_SNAPSHOT",quality.getString("status"));
                 try(OutputStream o=new FileOutputStream(extracted)){o.write(read(f,"02_market/enacore7.db"));}

@@ -1,0 +1,5 @@
+# R04.3 Delta and segmented CVD
+Parent 01af479 passed build/API26/35 (47521153878). Candidate exact CI pending.
+- Archive minute stores observed aggregate buy/sell separately from bin completeness. Parser rejects nonfinite/negative totals and inconsistent bin sums. No synthetic ticks; existing schema unchanged.
+- Single selected source per minute, prefer complete aggregate, else RAM wins. M1 observed price*raw qty; block trades excluded. Delta=buy-sell. CVD restarts from zero at each observed contiguous complete segment; no line across missing or partial minute; partial Delta translucent. Window-local CVD, not exchange-wide cumulative volume. Same frame/time/cursor as candles. Max 360-minute viewport; choose Delta/CVD instead of existing execution bars in Layers, panel auto-enabled. Default execution chart also uses archived totals. No extrapolation or model input.
+- Added real SQLite fixture assertions for read, merge, dedup, complete vs partial source, missing book timestamp and mismatched market; JVM gap/partial segment test. No physical performance proof. No stable merge/release.

@@ -15,8 +15,18 @@ if [[ "${GITHUB_REF:-}" == refs/heads/android-field-audit-r09-focused-terminal ]
   echo "82be84f55e4733ed8261e6dfb6fca6ea5605eab411367c563eaf9b3f3d9d7779  $original" | sha256sum -c -
   adb install -t "$original" | tee "$reports/install-original.log"
   grep -Fxq Success "$reports/install-original.log"
-  adb shell run-as com.enaclee.enaverse mkdir -p files
-  printf '%s' 'original-70010-preserved' | adb exec-in run-as com.enaclee.enaverse tee files/preview-coexist-marker.txt >/dev/null
+  # Execute shell builtins inside the original app sandbox on both legacy and modern Android.
+  adb shell -T "run-as com.enaclee.enaverse sh -c 'mkdir -p files && printf %s original-70010-preserved > files/preview-coexist-marker.txt'"
+  check_original_marker() {
+    local actual
+    actual=$(adb shell -T "run-as com.enaclee.enaverse sh -c 'cat files/preview-coexist-marker.txt'" | tr -d '\r')
+    if [[ "$actual" != original-70010-preserved ]]; then
+      printf 'ERROR: original app data marker mismatch: %q\n' "$actual" >&2
+      return 1
+    fi
+    echo "Original app data marker verified."
+  }
+  check_original_marker
 fi
 upgrade=false
 if [[ -n "${3:-}" ]]; then
@@ -27,8 +37,13 @@ else
 fi
 grep -Fxq Success "$reports/install-app.log"
 if [[ "$pkg" == com.enaclee.enaverse.preview ]]; then
-  test "$(adb exec-out run-as com.enaclee.enaverse cat files/preview-coexist-marker.txt)" = original-70010-preserved
-  adb shell run-as "$pkg" test ! -f files/preview-coexist-marker.txt
+  check_original_marker
+  isolated=$(adb shell -T "run-as $pkg sh -c 'if [ -e files/preview-coexist-marker.txt ]; then echo PRESENT; else echo ABSENT; fi'" | tr -d '\r')
+  if [[ "$isolated" != ABSENT ]]; then
+    printf 'ERROR: preview app sandbox isolation check: %q\n' "$isolated" >&2
+    exit 1
+  fi
+  echo "Preview sandbox is separate from original app data."
 fi
 adb install -t "$apks/app-debug-androidTest.apk" | tee "$reports/install-test.log"
 grep -Fxq Success "$reports/install-test.log"
@@ -44,6 +59,6 @@ for screen in market-offline market-chart-offline cscalp-offline export settings
 done
 
 if [[ "$pkg" == com.enaclee.enaverse.preview ]]; then
-  test "$(adb exec-out run-as com.enaclee.enaverse cat files/preview-coexist-marker.txt)" = original-70010-preserved
+  check_original_marker
   echo "Original installed package and data marker retained through preview tests." > "$reports/coexistence.txt"
 fi

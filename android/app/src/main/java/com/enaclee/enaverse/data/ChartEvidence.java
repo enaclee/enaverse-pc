@@ -14,8 +14,8 @@ public final class ChartEvidence{
         public final double price,buy,sell;Bin(double p,double b,double s){price=p;buy=b;sell=s;}
     }
     public static final class Minute{
-        public final long t;public final boolean partial;public final List<Bin> bins;
-        Minute(long t,boolean p,List<Bin> b){this.t=t;partial=p;bins=Collections.unmodifiableList(b);}
+        public final long t;public final boolean partial,aggregatePartial;public final double buy,sell;public final List<Bin> bins;
+        Minute(long t,boolean p,boolean aggregatePartial,double buy,double sell,List<Bin> b){this.t=t;partial=p;this.aggregatePartial=aggregatePartial;this.buy=buy;this.sell=sell;bins=Collections.unmodifiableList(b);}
     }
     public static final class Level{
         public final double price,quantity;public final boolean bid;
@@ -45,8 +45,14 @@ public final class ChartEvidence{
             List<Bin> bins=new ArrayList<>();double prev=0;
             for(int i=0;i<raw.length();i++){JSONArray a=raw.getJSONArray(i);if(a.length()!=3)throw new JSONException("Bin shape");double price=a.getDouble(0),b=a.getDouble(1),s=a.getDouble(2);
                 if(!positive(price)||price<=prev||!Double.isFinite(b)||!Double.isFinite(s)||b<0||s<0||!positive(b+s))throw new JSONException("Bin value");prev=price;bins.add(new Bin(price,b,s));}
-            boolean partial=p.getBoolean("aggregate_partial")||p.getBoolean("footprint_partial")||!"RECONCILED".equals(p.getString("coverage"));
-            if(!bins.isEmpty())minutes.putIfAbsent(t,new Minute(t,partial,bins));
+            boolean aggregatePartial=p.getBoolean("aggregate_partial")||!("RECONCILED".equals(p.getString("coverage"))||"PARTIAL_FOOTPRINT".equals(p.getString("coverage")));
+            boolean partial=aggregatePartial||p.getBoolean("footprint_partial");
+            double buy=p.getDouble("buy_quote_notional"),sell=p.getDouble("sell_quote_notional");
+            if(!Double.isFinite(buy)||!Double.isFinite(sell)||buy<0||sell<0||!Double.isFinite(buy+sell))throw new JSONException("Trade totals");
+            double bs=0,ss=0;for(Bin b:bins){bs+=b.buy;ss+=b.sell;}
+            if(bs>buy+Math.max(1e-8,buy*1e-8)||ss>sell+Math.max(1e-8,sell*1e-8))throw new JSONException("Bin totals exceed observations");
+            if(!partial&&(Math.abs(bs-buy)>Math.max(1e-8,buy*1e-8)||Math.abs(ss-sell)>Math.max(1e-8,sell*1e-8)))throw new JSONException("Complete bins inconsistent");
+            if(buy+sell>0)minutes.putIfAbsent(t,new Minute(t,partial,aggregatePartial,buy,sell,bins));
         }catch(JSONException|IllegalArgumentException ex){rejected++;}
         for(JSONObject row:samples)try{
             JSONObject p=payload(row,market,MarketObservationArchive.MARKET,now);

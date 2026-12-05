@@ -26,7 +26,8 @@ public class ResearchZipDeviceTest{
             Book book=new Book();Market.Quote quote=book.apply(true,1,now,now,new double[][]{{100,2},{99,3}},new double[][]{{101,4}});
             OrderFlow flow=new OrderFlow();assertTrue(flow.add(t,100,2,true,"a",false,t));NavigableMap<Long,Market.Bar> bars=new TreeMap<>();bars.put(t,new Market.Bar(t,100,100,100,100,2));
             DerivativeState deriv=new DerivativeState();assertTrue(deriv.accept(true,now,now,1,100d,100d,.001,42d));
-            try(MarketObservationArchive evidence=new MarketObservationArchive(c,c.getDatabasePath(MarketObservationArchive.NAME).getAbsolutePath())){
+            // Use the real Context for SQLiteOpenHelper absolute-path resolution. The wrapper is only for ZIP enumeration.
+            try(MarketObservationArchive evidence=new MarketObservationArchive(app,c.getDatabasePath(MarketObservationArchive.NAME).getAbsolutePath())){
                 MarketObservationArchive.Input observed=new MarketObservationArchive.Input(symbol,now,0,quote,book.levels(now,0),deriv.snapshot(now),null,flow.archiveMinutes(now,bars),false);
                 MarketObservationArchive.Result saved=evidence.append(Collections.singletonList(observed),now,"UNKNOWN");assertEquals(2,saved.inserted);
                 assertEquals(2,evidence.append(Collections.singletonList(observed),now+1,"UNKNOWN").duplicates);
@@ -45,6 +46,8 @@ public class ResearchZipDeviceTest{
                 assertEquals(1,evidence.append(Collections.singletonList(latest),later,"UNKNOWN").inserted);
             }
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","INCOMPLETE_SESSION"));
+            MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","RUNNING_CHECKPOINT"));
+            assertEquals("RUNNING_CHECKPOINT",new JSONObject(new String(java.nio.file.Files.readAllBytes(MarketQualityFile.path(c).toPath()),StandardCharsets.UTF_8)).getString("status"));
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","STOPPED_SNAPSHOT"));
             ResearchZip.build(c,archive,"linear:BTCUSDT","fixture snapshot");
             try(ZipFile f=new ZipFile(archive)){

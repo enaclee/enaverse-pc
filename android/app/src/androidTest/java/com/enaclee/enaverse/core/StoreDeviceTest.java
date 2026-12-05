@@ -298,6 +298,11 @@ public class StoreDeviceTest{
     @Test public void serviceNotExportedAndNoTradingPermissions()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.pm.ServiceInfo s=c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,com.enaclee.enaverse.AnalysisService.class),0);
-        assertFalse(s.exported);assertEquals("com.enaclee.enaverse",c.getPackageName());
+        assertFalse("AnalysisService must not be exported",s.exported);
+        String expected=com.enaclee.enaverse.BuildConfig.APPLICATION_ID;
+        assertTrue("Unexpected application ID: "+expected,
+                "com.enaclee.enaverse".equals(expected)||"com.enaclee.enaverse.preview".equals(expected));
+        assertEquals(expected,c.getPackageName());
+        assertEquals(expected,s.packageName);
     }
 }

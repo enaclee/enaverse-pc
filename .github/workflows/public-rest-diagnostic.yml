@@ -1,0 +1,22 @@
+name: ENAVERSE independent REST diagnostic
+on:
+  push:
+    branches: [android-field-audit-r07-rest-diagnostic]
+permissions:
+  contents: read
+jobs:
+  public-rest-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Probe exact public endpoints without Android
+        run: python3 android/tools/public_rest_probe.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: public-rest-diagnostic
+          path: rest-probe.json
+          if-no-files-found: warn

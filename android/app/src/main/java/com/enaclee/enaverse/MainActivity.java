@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private TextView maintenanceStatus,updateStatus,captureStatus,archiveStatus,regimeText;private Button updateButton;private volatile boolean updating=false;private File pendingApk;private AppUpdater.Release pendingRelease;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private long lastChartMetricsElapsed=-1;
     private Engine.View lastView;private com.enaclee.enaverse.data.ChartEvidence lastChartEvidence;private boolean scalpMode=false;private boolean[] layers={true,true,true,true};private boolean showPulsePortrait=true,showPulseFull=false,showFootprintLayer=false,showHeatmapLayer=false,showDeltaMode=false;private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
     private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
     private boolean dark=true,full=false,showDiag=false,showCross=false,showFoot=false,showResearch=false;
@@ -983,6 +984,7 @@ public final class MainActivity extends Activity {
             String name=v.market.symbol+(v.market.category.equals("spot")?" · спот":" · фьючерс");
             String q=v.quote==null?(v.bars.isEmpty()?"—":price(v.bars.get(v.bars.size()-1).c)):price(v.quote.mid());
             chart.update(v,dark,evidence);if(chart.interacting())return;
+            long elapsed=android.os.SystemClock.elapsedRealtime();Engine activeEngine=engine();if(activeEngine!=null&&(lastChartMetricsElapsed<0||elapsed-lastChartMetricsElapsed>=10000)){lastChartMetricsElapsed=elapsed;activeEngine.chartPerformance(chart.renderMetrics());}
             String summary=interval==60?MarketPresentation.scenario(v,now):"CScalp — на графике 1м. Здесь показаны наблюдаемые цены.";
             if(full){set(price,name+"   "+q);set(fullInfo,chart.selectedMinute()<0?summary:candleDetail(v,true));return;}
             set(status,overview.split("\n",2)[0]);set(price,q);set(quoteNote,name+" · "+MarketPresentation.marketQuality(v,now,android.os.SystemClock.elapsedRealtime()));

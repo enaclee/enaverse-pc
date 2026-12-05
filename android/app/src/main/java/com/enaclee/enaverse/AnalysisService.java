@@ -49,7 +49,7 @@ public final class AnalysisService extends Service {
         if(active)return START_NOT_STICKY;
         if(maintenance){status="Выполняется резервное копирование";stopSelf();return START_NOT_STICKY;}
         try{startForeground(701,notification());}catch(RuntimeException e){status="Фоновый запуск недоступен: "+e.getClass().getSimpleName();stopSelf();return START_NOT_STICKY;}
-        active=true;status="Загрузка локальной истории…";int g=++generation;final long startup=SystemClock.elapsedRealtime();startupMs=-1;
+        active=true;lastTermination="RUNNING_OR_UNKNOWN";status="Загрузка локальной истории…";int g=++generation;final long startup=SystemClock.elapsedRealtime();startupMs=-1;
         final String captureMarket=intent.getStringExtra(CAPTURE_MARKET),archiveMarket=intent.getStringExtra(ARCHIVE_MARKET);capture=null;captureStatus="Запись событий не запрошена";
         worker.execute(()->{
             Engine local=null;BybitFeed network=null;
@@ -82,5 +82,5 @@ public final class AnalysisService extends Service {
     }
     private void halt(){shutdown();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
     @Override public void onTimeout(int startId,int fgsType){lastTermination="OS_FGS_TIMEOUT · coverage gap";halt();}
-    @Override public void onDestroy(){destroyed=true;shutdown();super.onDestroy();}
+    @Override public void onDestroy(){destroyed=true;if(active)lastTermination="SERVICE_DESTROYED · coverage gap";shutdown();super.onDestroy();}
 }

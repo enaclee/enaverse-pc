@@ -20,7 +20,7 @@ public final class MarketChart extends View{
     private ChartViewport.Time timeViewport;
     private ChartViewport.Price manualPrice,lastPrice;
     private final ArrayList<RectF> overlayLabels=new ArrayList<>(16);
-    private final long[] drawTimes=new long[128];private int drawIndex,drawCount;
+    private final long[] drawTimes=new long[128];private int drawIndex,drawCount;private long drawTotal;
     private static final int[] LABEL_SHIFTS={0,1,-1,2,-2};
     private float chartLeft,chartRight,axisStart,axisWidth,plotTop,plotBottom,downX,downY,lastX,lastY;
     private boolean moved,scaled,axisDrag,plotDrag;
@@ -150,6 +150,15 @@ public final class MarketChart extends View{
     /** Immutable geometry for synchronized native panels; null until an actual draw. */
     public ChartViewport.Time timeViewport(){return timeViewport;}
     public String viewportMarket(){return snapshot==null?null:snapshot.market.id;}
+    public org.json.JSONObject renderMetrics()throws org.json.JSONException{
+        long[] sorted=Arrays.copyOf(drawTimes,drawCount);Arrays.sort(sorted);
+        return new org.json.JSONObject().put("captured_ms",System.currentTimeMillis()).put("view_draws",drawTotal).put("recent_samples",drawCount)
+            .put("p50_ns",drawCount==0?org.json.JSONObject.NULL:sorted[(drawCount-1)/2])
+            .put("p95_ns",drawCount==0?org.json.JSONObject.NULL:sorted[(int)Math.ceil(drawCount*.95)-1])
+            .put("recent_max_ns",drawCount==0?org.json.JSONObject.NULL:sorted[drawCount-1])
+            .put("width_px",getWidth()).put("height_px",getHeight()).put("interval_seconds",interval)
+            .put("scope","Main chart CPU onDraw only, current view lifetime, excludes GPU/compositor/auxiliary panels; not FPS");
+    }
     public String renderReport(){
         if(drawCount==0)return "График: нет измерений отрисовки";
         long[] sorted=Arrays.copyOf(drawTimes,drawCount);Arrays.sort(sorted);
@@ -157,7 +166,7 @@ public final class MarketChart extends View{
     }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
-        long begin=System.nanoTime();try{drawChart(c);}finally{drawTimes[drawIndex]=Math.max(0,System.nanoTime()-begin);drawIndex=(drawIndex+1)%drawTimes.length;drawCount=Math.min(drawTimes.length,drawCount+1);}
+        long begin=System.nanoTime();try{drawChart(c);}finally{drawTimes[drawIndex]=Math.max(0,System.nanoTime()-begin);drawIndex=(drawIndex+1)%drawTimes.length;drawCount=Math.min(drawTimes.length,drawCount+1);drawTotal++;}
         panelListener.accept(new PanelFrame(snapshot,timeViewport,selectedMinute,getWidth(),dark,chartEvidence));
     }
     private void drawChart(Canvas c){

@@ -48,6 +48,7 @@ public final class ResearchZip{
                 w.file(name,f);if(walSize>0)w.file(name+"-wal",wal);
                 if(f.length()!=dbSize||f.lastModified()!=dbAt||(wal.exists()?wal.length():-1)!=walSize||wal.lastModified()!=walAt||rollback.isFile()&&rollback.length()>0)throw new IOException("База изменилась: "+pair[1]);
             }
+            w.text("01_snapshot/evaluation-index.json",EvaluationIndex.read(c).toString(2));
             for(String[] pair:DIRS){File dir=new File(c.getFilesDir(),pair[1]);File[] files=dir.listFiles();if(files==null){if(dir.exists())throw new IOException("Не удалось прочитать "+pair[1]);w.missing.put(pair[1]);continue;}
                 Arrays.sort(files,Comparator.comparing(File::getName));for(File f:files){String n=f.getName();if(!f.isFile()||!n.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,170}\\.(end|enmkt|enc|protocol|result|cost|json)")||n.contains("..")){w.missing.put(pair[1]+"/"+n+" (не завершён или не поддерживается)");continue;}w.file(pair[0]+"/"+pair[1]+"/"+n,f);}
             }

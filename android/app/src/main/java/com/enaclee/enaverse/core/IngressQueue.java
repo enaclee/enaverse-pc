@@ -43,6 +43,7 @@ public final class IngressQueue implements AutoCloseable{
     public synchronized void done(boolean applied,boolean error){if(error)failed++;else if(applied)processed++;else stale++;}
     public synchronized long lost(){return lost;}
     public synchronized int depth(){return queue.size();}
+    public synchronized org.json.JSONObject json()throws org.json.JSONException{return new org.json.JSONObject().put("offered",offered).put("accepted",accepted).put("processed",processed).put("stale",stale).put("failed",failed).put("loss",lost).put("shutdown_drops",closedDrops).put("gap_count",gapCount).put("queue_depth",queue.size()).put("queue_capacity",limit).put("peak_depth",peak).put("queued_chars",chars).put("char_capacity",charsLimit).put("closed",closed).put("scope","Counters overlap (loss includes previously accepted evicted frames); not an exclusive denominator");}
     public synchronized String report(){return "Ingress · offered="+offered+" · accepted="+accepted+" · processed="+processed+" · stale="+stale+" · failed="+failed+" · loss="+lost+" · shutdown="+closedDrops+" · gaps="+gapCount+" · queue="+queue.size()+"/"+limit+" · peak="+peak+" · chars="+chars+"/"+charsLimit;}
     @Override public synchronized void close(){if(closed)return;closed=true;closedDrops+=queue.size();queue.clear();gaps.clear();chars=0;notifyAll();}
 }

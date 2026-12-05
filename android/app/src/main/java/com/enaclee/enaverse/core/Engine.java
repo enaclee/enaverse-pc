@@ -54,6 +54,8 @@ public final class Engine implements AutoCloseable {
     private final RegimeJournal regimeJournal;
     private final ModelAttemptJournal modelAttempts;
     private final EvaluationAudit evaluationAudit=new EvaluationAudit();
+    private volatile org.json.JSONObject finalNetworkPerformance;private volatile String terminationReason="RUNNING_OR_UNKNOWN";
+    public void terminationDiagnostics(String reason,org.json.JSONObject network){terminationReason=reason==null?"UNKNOWN":reason;finalNetworkPerformance=network;}
     private final ScenarioEventJournal scenarioEvents;
     private final String scenarioSession=UUID.randomUUID().toString();
     private final ArrayDeque<ScenarioEventJournal.Event> scenarioPending=new ArrayDeque<>();
@@ -522,7 +524,7 @@ public final class Engine implements AutoCloseable {
         return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
             .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
             .put("scope","active markets only; current segment max 120 minutes; first-inspection session counters since activation; not exchange-wide completeness")
-            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("markets",rows);
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("markets",rows);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */

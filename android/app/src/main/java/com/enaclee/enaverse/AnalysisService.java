@@ -70,7 +70,11 @@ public final class AnalysisService extends Service {
     }
     private synchronized void shutdown(){
         active=false;generation++;Engine old=engine;BybitFeed net=feed;engine=null;feed=null;status="Остановлено";
-        if(old!=null||net!=null)worker.execute(()->{try{if(net!=null)net.close();}finally{if(old!=null){try{writeQuality(old,"STOPPED_SNAPSHOT");}finally{old.close();}}}});
+        final String reason=lastTermination;
+        if(old!=null||net!=null)worker.execute(()->{try{if(net!=null)net.close();}finally{if(old!=null){try{
+            org.json.JSONObject perf=null;try{if(net!=null)perf=net.performanceJson();}catch(org.json.JSONException ignored){}
+            old.terminationDiagnostics(reason,perf);writeQuality(old,"STOPPED_SNAPSHOT");
+        }finally{old.close();}}}});
     }
     private void writeQuality(Engine e,String state){
         try{if(e.persistMarketQuality(state))qualityStatus=state;}

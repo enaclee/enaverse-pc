@@ -24,6 +24,7 @@ public final class BybitFeed implements AutoCloseable {
     private final IngressQueue ingress=new IngressQueue(512,4*1024*1024,256*1024);
     private final LatencyWindow queueLatency=new LatencyWindow(1024),applyLatency=new LatencyWindow(1024);
     private Thread ingressWorker;
+    public org.json.JSONObject performanceJson()throws org.json.JSONException{return new org.json.JSONObject().put("captured_ms",System.currentTimeMillis()).put("queue_wait",queueLatency.snapshot().json()).put("apply",applyLatency.snapshot().json()).put("ingress",ingress.json());}
     public String performanceReport(){return ingress.report()+"\nQueue "+queueLatency.snapshot().report()+"\nApply "+applyLatency.snapshot().report();}
     private final class Channel{
         final String category;volatile WebSocket ws;volatile long last=0;volatile int generation=0;int attempt=0;boolean pending=false,opened=false;long openedAt=0;final FeedRepairPolicy repair=new FeedRepairPolicy();final SubscriptionTracker subscriptions=new SubscriptionTracker();final Set<String> initialRequests=new HashSet<>();

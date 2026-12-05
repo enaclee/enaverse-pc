@@ -330,3 +330,5 @@ R02 horizons candidate: per-horizon historical metrics +1..+5 on shared chronolo
 R02 context and horizons both passed build+API26/35 (47453725796,47453941625). New cross-context candidate android-field-audit-r02-cross adds exact spot/perp metadata and timestamp aligned descriptive basis/breadth; per-feed selection latch retained. Existing actual cohort reused; no prospective dataset observed here. See R02_CROSS.md. Exact CI and full R02 final review pending. No release.
 
 R02 cross follow-up: actual on-disk scenario schema1→2 migration fixture, localized basis failure reasons. Latest branch head requires build and both emulator jobs. No forecast qualification.
+
+R02 final 69c872e CI passed build+API26/35 (47512834284). Code/emulator verified, physical and independent predictive evaluation pending. R03 viewport candidate android-field-audit-r03-chart: native shared time/price transforms, independent manual price, adaptive separate scenario pane, label collisions, bounded visible range. See R03_VIEWPORT.md. Exact CI required, crosshair/render/gesture follow-up remains. No release.

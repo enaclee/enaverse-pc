@@ -130,14 +130,17 @@ public class WorkspaceDeviceTest{
         try(Engine engine=new Engine(c,db,evidence)){
             List<Market.Bar> rows=new ArrayList<>();
             for(int i=120;i>=1;i--){double base=100+Math.sin(i*.15);rows.add(new Market.Bar(end-i*MIN,base,base+.5,base-.5,base+.1,1));}
-            engine.backfill(id,rows,now,0);Engine.View view=engine.view(id,now,60);
+            engine.backfill(id,rows,now,0);
+            assertEquals(Engine.Outcome.APPLIED,engine.trades(id,end-MIN+1000,100,.4,true,"chart-buy",false,now));
+            assertEquals(Engine.Outcome.APPLIED,engine.trades(id,end-MIN+2000,100,.6,false,"chart-sell",false,now));
+            Engine.View view=engine.view(id,now,60);assertEquals(1,view.flow.size());assertEquals(40,view.flow.get(0).buy,1e-8);assertEquals(60,view.flow.get(0).sell,1e-8);
             assertNotNull(view);assertEquals(120,view.chartCandles.size());
             inst.runOnMainSync(()->{
                 com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(c);chart.interval(60);chart.mode(true);
                 com.enaclee.enaverse.ui.MarketPulse panel=new com.enaclee.enaverse.ui.MarketPulse(c);chart.onPanelFrame(panel::update);chart.update(view,true);
                 drawChartFixture(chart,480,640);
                 com.enaclee.enaverse.ui.ChartViewport.Time time=chart.timeViewport();assertNotNull(time);assertEquals(id,chart.viewportMarket());
-                assertEquals(55*MIN,time.span);assertSame(time,panel.displayedTime());assertEquals(id,panel.displayedMarket());
+                assertEquals(55*MIN,time.span);assertSame(time,panel.displayedTime());assertEquals(id,panel.displayedMarket());assertExecutionColors(panel,480,180);
                 float x=time.x(end-10*MIN+MIN/2),y=chart.getHeight()/2f;long touch=android.os.SystemClock.uptimeMillis();
                 motion(chart,touch,touch,android.view.MotionEvent.ACTION_DOWN,x,y);motion(chart,touch,touch+30,android.view.MotionEvent.ACTION_UP,x,y);
                 assertEquals(end-10*MIN,chart.selectedMinute());drawChartFixture(chart,480,640);assertEquals(chart.selectedMinute(),panel.displayedSelection());
@@ -149,6 +152,17 @@ public class WorkspaceDeviceTest{
                 chart.update(null,true);assertNull(panel.displayedMarket());assertNull(panel.displayedTime());
             });
         }finally{for(String name:new String[]{db,evidence,db+".regime",db+".prospective",db+".attempts",db+".scenario-events",db+".actual-cohort"})c.deleteDatabase(name);}
+    }
+    private static void assertExecutionColors(com.enaclee.enaverse.ui.MarketPulse panel,int width,int height){
+        panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));panel.layout(0,0,width,height);
+        Bitmap bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+        try{
+            panel.draw(new android.graphics.Canvas(bitmap));boolean buy=false,sell=false;
+            for(int y=0;y<height;y++)for(int x=0;x<width;x++){int color=bitmap.getPixel(x,y);if(android.graphics.Color.alpha(color)==0)continue;
+                int r=android.graphics.Color.red(color),g=android.graphics.Color.green(color);buy|=g-r>30;sell|=r-g>30;
+            }
+            assertTrue("Actual fixture buy bar missing",buy);assertTrue("Actual fixture sell bar missing",sell);
+        }finally{bitmap.recycle();}
     }
     private static void motion(com.enaclee.enaverse.ui.MarketChart chart,long down,long at,int action,float x,float y){
         android.view.MotionEvent event=android.view.MotionEvent.obtain(down,at,action,x,y,0);

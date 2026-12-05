@@ -2,6 +2,10 @@ package com.enaclee.enaverse.core;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class ScenarioGuardTest{
+    @Test public void selectionCloseCannotBeRevivedButNewOriginCan(){
+        ScenarioGuard.Latch l=new ScenarioGuard.Latch();long o=1800000000000L;
+        l.invalidate(o,ScenarioGuard.State.SELECTION_CHANGED);assertEquals(ScenarioGuard.State.SELECTION_CHANGED,l.apply(o,ScenarioGuard.State.CURRENT));assertEquals(ScenarioGuard.State.CURRENT,l.apply(o+60000,ScenarioGuard.State.CURRENT));
+    }
     @Test public void invalidationSurvivesRecoveredQuote(){
         ScenarioGuard.Latch l=new ScenarioGuard.Latch();long o=1800000000000L;
         assertEquals(ScenarioGuard.State.CURRENT,l.apply(o,ScenarioGuard.State.CURRENT));assertEquals(ScenarioGuard.State.CONFLICT,l.apply(o,ScenarioGuard.State.CONFLICT));assertEquals(ScenarioGuard.State.CONFLICT,l.apply(o,ScenarioGuard.State.CURRENT));

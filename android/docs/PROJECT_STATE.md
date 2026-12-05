@@ -326,3 +326,5 @@ R01 79f4030 and R02 a12012f exact CI passed build and both emulator jobs (474520
 R02 context follow-up: fixed ScenarioEventJournal import, publication flag ordering, stop/diagnostic ordering, duplicate identity validation. Exact updated context candidate CI required. Independent horizon evaluation and cross-selection lifecycle still pending.
 
 R02 horizons candidate: per-horizon historical metrics +1..+5 on shared chronological holdout; full production CScalp path requires each screen, existing +5 legacy result unchanged. Scenario journal schema2 additive evidence, UI status. Branch android-field-audit-r02-horizons; parent context 0f6154c CI still pending. See R02_HORIZONS.md. Independent prospective qualification remains open; no release.
+
+R02 context and horizons both passed build+API26/35 (47453725796,47453941625). New cross-context candidate android-field-audit-r02-cross adds exact spot/perp metadata and timestamp aligned descriptive basis/breadth; per-feed selection latch retained. Existing actual cohort reused; no prospective dataset observed here. See R02_CROSS.md. Exact CI and full R02 final review pending. No release.

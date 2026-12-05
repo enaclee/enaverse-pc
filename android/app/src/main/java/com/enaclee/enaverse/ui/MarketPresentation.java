@@ -25,6 +25,7 @@ public final class MarketPresentation{
     }
     public static String scenario(Engine.View v,long now){
         if(v==null||v.quote==null||!v.barsFresh(now))return "Нет свежих данных для сценария.";
+        if(v.scenarioState==ScenarioGuard.State.SELECTION_CHANGED)return "Сценарий закрыт при смене инструмента. Ожидается новая закрытая минута.";
         if(v.scenarioState==ScenarioGuard.State.SESSION_RESET)return "Поток или стакан прерывался. Прежний сценарий снят до новой закрытой минуты.";
         if(v.scenarioState==ScenarioGuard.State.CONFLICT)return "Рынок изменился. Прежний сценарий снят; ожидается новый расчёт M1.";
         if(v.scenarioState==ScenarioGuard.State.EXPIRED)return "Сценарий устарел. Ожидается новая закрытая минута.";
@@ -41,12 +42,23 @@ public final class MarketPresentation{
     public static String movement(Engine.View v,long now){
         if(v==null)return "Нет свежих наблюдений.";
         String live=observed(v.observed);
-        if(v.quote==null||!v.barsFresh(now)||v.bars.isEmpty())return live+"\nНет свежей цены и закрытых минут для M1-контекста.";
+        String context=closedContext(v.closedFrames)+"\n"+crossContext(v.crossObserved);
+        if(v.quote==null||!v.barsFresh(now)||v.bars.isEmpty())return live+"\n"+context+"\nНет свежей цены и закрытых минут для M1-контекста.";
         double close=v.bars.get(v.bars.size()-1).c,mid=v.quote.mid(),pct=(mid/close-1)*100;
         String s="Цена "+(pct>0?"выше":pct<0?"ниже":"на уровне")+" последнего закрытия: "+String.format(Locale.US,"%+.3f%%",pct)+".";
         if(v.structure!=null)s+="\nПоддержка "+price(v.structure.support)+" · сопротивление "+price(v.structure.resistance)+".";
         if(v.regime!=null&&v.regime.decision<=now&&now-v.regime.decision<2*Market.MIN)for(RegimeDetector.Track t:v.regime.tracks)if(t.reading.minutes==1){s+="\nРежим по закрытым минутам: "+RegimeDetector.label(t.state)+".";break;}
-        return live+"\n"+closedContext(v.closedFrames)+"\n"+s;
+        return live+"\n"+context+"\n"+s;
+    }
+    public static String crossContext(LiveCrossContext.Snapshot x){
+        if(x==null)return "Межрыночные наблюдения: нет данных.";
+        LiveCrossContext.Pair p=x.pair;StringBuilder s=new StringBuilder("Spot / perpetual · ").append(p.spot).append(" / ").append(p.perpetual);
+        if(p.status==LiveCrossContext.PairStatus.AVAILABLE)s.append("\nБазис mid: ").append(String.format(Locale.US,"%+.2f б.п.",p.basisBps)).append(" · разница времени ").append(p.quoteSkewMs).append(" мс");
+        else s.append("\nБазис недоступен: ").append(p.status.name());
+        if(Double.isFinite(p.spotReturn3)&&Double.isFinite(p.perpetualReturn3))s.append("\nЗакрытые 3м: spot ").append(String.format(Locale.US,"%+.2f",p.spotReturn3)).append(" / perpetual ").append(String.format(Locale.US,"%+.2f б.п.",p.perpetualReturn3));
+        s.append("\nШирина рынка: ").append(x.breadthObserved).append('/').append(x.breadthExpected).append(" других активов · рост ").append(x.up).append(" / снижение ").append(x.down).append(" / без изменения ").append(x.flat);
+        if(!Double.isFinite(x.breadth))s.append(" · недостаточно пар");
+        return s.append("\nНаблюдения, не сигнал и не прогноз.").toString();
     }
     public static String closedContext(java.util.List<MarketContext.ClosedFrame> frames){
         StringBuilder s=new StringBuilder("Последние завершённые интервалы UTC · не прогноз");

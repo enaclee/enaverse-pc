@@ -173,7 +173,7 @@ public final class MarketChart extends View{
                     float px=x0,py=y.apply(anchorPrice);for(int j=0;j<5;j++){float nx=x0+(j+1)*step,ny=y.apply(mid[j]);line(c,px,py,nx,ny,actualForecast||candidate?blue:soft(),1.7f*d,true);px=nx;py=ny;}
                     if(structureLayer&&s.structure!=null){float ys=y.apply(s.structure.support),yr=y.apply(s.structure.resistance);level(c,split,right,ys,green,top,bottom);level(c,split,right,yr,red,top,bottom);if(Float.isFinite(yr)&&yr>top+12*d&&yr<bottom-5*d)text(c,"Сопр.",split+4*d,yr-3*d,9*d,red);if(Float.isFinite(ys)&&ys>top+5*d&&ys<bottom-12*d&&(!Float.isFinite(yr)||Math.abs(ys-yr)>13*d))text(c,"Подд.",split+4*d,ys+10*d,9*d,green);}
                 }
-            }else text(c,!fresh?"Нет данных":(s.scenarioState==ScenarioGuard.State.CONFLICT||s.scenarioState==ScenarioGuard.State.SESSION_RESET)?"Отменён":s.scenarioState==ScenarioGuard.State.EXPIRED?"Устарел":"Расчёт…",split+4*d,top+18*d,10*d,soft());
+            }else text(c,!fresh?"Нет данных":(s.scenarioState==ScenarioGuard.State.CONFLICT||s.scenarioState==ScenarioGuard.State.SESSION_RESET||s.scenarioState==ScenarioGuard.State.SELECTION_CHANGED)?"Отменён":s.scenarioState==ScenarioGuard.State.EXPIRED?"Устарел":"Расчёт…",split+4*d,top+18*d,10*d,soft());
             c.restore();
             text(c,candidate?"CScalp прогноз":actualForecast?"Прогноз":analog?"Аналоги":"CScalp",split+3*d,top-6*d,9*d,actualForecast||candidate?blue:soft());
             text(c,actualForecast||analog?clock.format(new Date(actualForecast?f.origin:sr.origin)):"",split+3*d,bottom+13*d,9*d,soft());text(c,"+5м",right-22*d,bottom+13*d,9*d,soft());

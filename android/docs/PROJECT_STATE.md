@@ -342,3 +342,5 @@ R03 panels candidate: chart precedes long context, shared M1 execution panel opt
 R03 parent lint-fix 40bfbb2 passed all mandatory CI; panel candidate test compile failure (FeedTelemetry.Outcome ownership) corrected, exact CI pending. No physical proof.
 
 R04.1 conditional candidate android-field-audit-r04-footprint based on R03 panel compile fix 2194a72. Optional M1 Footprint overlay from actual observed log-price bins, shared viewport, no exact ticks or synthetic history; see R04_FOOTPRINT.md. Parent and candidate CI needed. Archive read and precise volume semantics pending. No release.
+
+R04 first footprint 46070c8 build/API26/35 passed 47519986319. Prior L03 2194a72 API35 Back assertion failure not reproducibly resolved; child passed, keep test and monitor. R03 code/emulator verified on child; physical pending. R04 archive/heatmap candidate android-field-audit-r04-evidence uses typed rolling observations and sampled L50 overlay, no synthetic persistence. See R04_EVIDENCE.md. Exact CI required; no release.

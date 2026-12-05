@@ -40,7 +40,15 @@ public final class MarketPresentation{
         String s="Цена "+(pct>0?"выше":pct<0?"ниже":"на уровне")+" последнего закрытия: "+String.format(Locale.US,"%+.3f%%",pct)+".";
         if(v.structure!=null)s+="\nПоддержка "+price(v.structure.support)+" · сопротивление "+price(v.structure.resistance)+".";
         if(v.regime!=null&&v.regime.decision<=now&&now-v.regime.decision<2*Market.MIN)for(RegimeDetector.Track t:v.regime.tracks)if(t.reading.minutes==1){s+="\nРежим по закрытым минутам: "+RegimeDetector.label(t.state)+".";break;}
-        return live+"\n"+s;
+        return live+"\n"+closedContext(v.closedFrames)+"\n"+s;
+    }
+    public static String closedContext(java.util.List<MarketContext.ClosedFrame> frames){
+        StringBuilder s=new StringBuilder("Последние завершённые интервалы UTC · не прогноз");
+        for(MarketContext.ClosedFrame f:frames){
+            s.append("\n").append(f.minutes==60?"H1":"M"+f.minutes).append(": ");
+            if(f.direction==MarketContext.Direction.UNAVAILABLE)s.append("неполный интервал ").append(f.observed).append('/').append(f.minutes);
+            else s.append(f.direction==MarketContext.Direction.UP?"рост":f.direction==MarketContext.Direction.DOWN?"снижение":"без изменения").append(" · ").append(String.format(Locale.US,"%+.2f б.п.",f.changeBps)).append(" · диапазон ").append(String.format(Locale.US,"%.2f",f.rangeBps)).append(" б.п.");
+        }return s.toString();
     }
     public static String observed(LiveMarketState.Snapshot snapshot){
         if(snapshot==null)return "Текущее движение: нет наблюдений.";

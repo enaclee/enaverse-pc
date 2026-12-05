@@ -29,11 +29,12 @@ public final class Engine implements AutoCloseable {
     }
     public static final class View {
         public final LiveMarketState.Snapshot observed;
+        public final List<MarketContext.ClosedFrame> closedFrames;
         public final RegimeDetector.Snapshot regime;
         public final List<RegimeJournal.Marker> regimeMarkers;
         public final String regimeStatus;
         public final ScalpStudy.Result scalp;public final FlowResearch.Result micro;public final double breadth;public final boolean scalpJournaled;public final ScenarioGuard.State scenarioState;public final String scalpScore;public final List<ChartSeries.Candle> chartCandles;public final List<OrderFlow.Candle> flow;public final double largeThreshold,flowNextReturn;public final Book.Flow bookFlow;public final Map<String,Double> flowLinks;public final long flowAt;public final Market market;public final Quote quote;public final List<Bar> bars;public final Bar forming;public final String error,rest,ack;public final double mark,index,funding,oi;public final long derivTime;public final DerivativeState.Snapshot derivatives;public final List<FeedTelemetry.Observation> feedHealth;public final InstrumentRegistry.View instrument;public final Structure.Result structure;public final VolumeProfile.Result profile;public final Forecast.Result forecast;public final Map<String,CrossMarket.Edge> cross;public final String score;public final LevelStudy levelStudy;public final Liquidations.Result liquidations;public final PriceActivity.Result priceActivity;public final List<MarketContext.Frame> frames;public final MarketContext.Retest retest;
-        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest,Map<String,Double> flowLinks,long flowAt,int interval,ScalpStudy.Result scalp,FlowResearch.Result micro,double breadth,boolean journaled,String scalpScore,RegimeDetector.Snapshot regime,List<RegimeJournal.Marker> regimeMarkers,String regimeStatus,Quote visibleQuote,ScenarioGuard.State scenarioState,LiveMarketState.Snapshot observed){this.observed=observed;this.scenarioState=scenarioState;this.regime=regime;this.regimeMarkers=regimeMarkers;this.regimeStatus=regimeStatus;this.scalpJournaled=journaled;this.scalpScore=scalpScore;this.scalp=scalp;this.micro=micro;this.breadth=breadth;market=f.market;chartCandles=interval<60?f.chartSeries.seconds(interval,now):ChartSeries.minutes(f.bars,f.forming,interval,now);flow=f.flow.snapshot(now,f.bars);largeThreshold=f.flow.threshold();bookFlow=f.book.flow(now,SystemClock.elapsedRealtime());flowNextReturn=OrderFlow.nextReturnCorrelation(flow,f.bars,now);quote=visibleQuote;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;instrument=f.instrument.view();feedHealth=f.telemetry.snapshot(SystemClock.elapsedRealtime());derivatives=f.derivatives.snapshot(now);mark=derivatives.get(DerivativeState.Field.MARK).value;index=derivatives.get(DerivativeState.Field.INDEX).value;funding=derivatives.get(DerivativeState.Field.FUNDING).value;oi=derivatives.get(DerivativeState.Field.OPEN_INTEREST).value;derivTime=derivatives.lastPublishedAt;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;this.flowLinks=flowLinks;this.flowAt=flowAt;}
+        View(Feed f,long now,Structure.Result s,Forecast.Result fc,Map<String,CrossMarket.Edge> cross,String score,LevelStudy ls,PriceActivity.Result pa,List<MarketContext.Frame> frames,MarketContext.Retest retest,Map<String,Double> flowLinks,long flowAt,int interval,ScalpStudy.Result scalp,FlowResearch.Result micro,double breadth,boolean journaled,String scalpScore,RegimeDetector.Snapshot regime,List<RegimeJournal.Marker> regimeMarkers,String regimeStatus,Quote visibleQuote,ScenarioGuard.State scenarioState,LiveMarketState.Snapshot observed){this.observed=observed;this.closedFrames=MarketContext.current(f.bars,now);this.scenarioState=scenarioState;this.regime=regime;this.regimeMarkers=regimeMarkers;this.regimeStatus=regimeStatus;this.scalpJournaled=journaled;this.scalpScore=scalpScore;this.scalp=scalp;this.micro=micro;this.breadth=breadth;market=f.market;chartCandles=interval<60?f.chartSeries.seconds(interval,now):ChartSeries.minutes(f.bars,f.forming,interval,now);flow=f.flow.snapshot(now,f.bars);largeThreshold=f.flow.threshold();bookFlow=f.book.flow(now,SystemClock.elapsedRealtime());flowNextReturn=OrderFlow.nextReturnCorrelation(flow,f.bars,now);quote=visibleQuote;bars=Structure.tail(f.bars,180);forming=f.forming!=null&&f.forming.t+MIN>now?f.forming:null;error=f.error;rest=f.rest;ack=f.ack;instrument=f.instrument.view();feedHealth=f.telemetry.snapshot(SystemClock.elapsedRealtime());derivatives=f.derivatives.snapshot(now);mark=derivatives.get(DerivativeState.Field.MARK).value;index=derivatives.get(DerivativeState.Field.INDEX).value;funding=derivatives.get(DerivativeState.Field.FUNDING).value;oi=derivatives.get(DerivativeState.Field.OPEN_INTEREST).value;derivTime=derivatives.lastPublishedAt;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;this.flowLinks=flowLinks;this.flowAt=flowAt;}
         public boolean barsFresh(long now){return !bars.isEmpty()&&now-bars.get(bars.size()-1).t-MIN<=120000&&now>=bars.get(bars.size()-1).t+MIN;}
     }
     private final Map<String,Feed> feeds=new LinkedHashMap<>();private final Map<String,String> wsNotices=new LinkedHashMap<>();private final Map<String,Long> wsNoticeCounts=new LinkedHashMap<>();
@@ -47,6 +48,13 @@ public final class Engine implements AutoCloseable {
     private final FeatureStore sharedFeatures=new FeatureStore();
     private final RegimeJournal regimeJournal;
     private final ModelAttemptJournal modelAttempts;
+    private final ScenarioEventJournal scenarioEvents;
+    private final String scenarioSession=UUID.randomUUID().toString();
+    private final ArrayDeque<ScenarioEventJournal.Event> scenarioPending=new ArrayDeque<>();
+    private long scenarioSequence,scenarioDropped,scenarioRecorded;
+    private volatile String scenarioEventStatus="Scenario events: waiting";
+    private long endedOrigin=-1;
+    private final Object scenarioFlushLock=new Object();
     private final ActualModelCohort actualCohort;private final ActualCohortPlan actualPlan;
     private final HypothesisScheduler hypothesisScheduler;
     private final com.enaclee.enaverse.data.ModelLifecycle lifecycle;
@@ -76,6 +84,7 @@ public final class Engine implements AutoCloseable {
         prospectiveJournal=new ProspectiveJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ProspectiveJournal.NAME:marketDb+".prospective");
         prospectivePlan=prospectiveJournal.plan();
         modelAttempts=new ModelAttemptJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ModelAttemptJournal.NAME:marketDb+".attempts");
+        scenarioEvents=new ScenarioEventJournal(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ScenarioEventJournal.NAME:marketDb+".scenario-events");
         actualCohort=new ActualModelCohort(c.getApplicationContext(),"enacore7.db".equals(marketDb)?ActualModelCohort.NAME:marketDb+".actual-cohort");actualPlan=actualCohort.plan();
         hypothesisScheduler="enacore7.db".equals(marketDb)?new HypothesisScheduler(c,marketDb,com.enaclee.enaverse.data.HypothesisJournal.NAME):null;
         lifecycle="enacore7.db".equals(marketDb)?new com.enaclee.enaverse.data.ModelLifecycle(c.getApplicationContext()):null;
@@ -83,7 +92,7 @@ public final class Engine implements AutoCloseable {
         for(Market m:Market.defaults())add(m);
         agents.start(()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
             ()->researchTasks.run(deviceBudget::sample,this::computeProspective,this::computeRegime,this::computeLifecycleShadow,this::computeScalp,this::computeHypothesisRetest),
-            ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}captureObservationArchive();checkpointQuality();},deviceBudget::sample);
+            ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}captureObservationArchive();flushScenarioEvents();checkpointQuality();},deviceBudget::sample);
     }
     private void computeLifecycleShadow(){
         if(closed||lifecycle==null||lifecyclePlan==null||Thread.currentThread().isInterrupted())return;
@@ -148,7 +157,7 @@ public final class Engine implements AutoCloseable {
         RegimeDetector.Snapshot s=id.equals(regimeId)?regimeCurrent:null;
         return new org.json.JSONObject().put("status",s==null?"NOT_OBSERVED":now<s.publishedAt||now-s.publishedAt>2*MIN?"STALE":"OBSERVED_STATE").put("market",id).put("snapshot",s==null?org.json.JSONObject.NULL:s.json()).put("note","Selected-market minute observations only; no new observation is manufactured by reading");
     }
-    public synchronized void requestScalp(String id){String next=id!=null&&feeds.containsKey(id)?id:"";if(!next.equals(scalpId)){scalpGeneration++;scalpId=next;scalpResult=null;microResult=null;scalpPublished=-1;scalpInvalidation.clear();scalpScore="0 оценённых прогнозов CScalp";scalpAttempt=0;scalpEnd=-1;experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}
+    public synchronized void requestScalp(String id){String next=id!=null&&feeds.containsKey(id)?id:"";if(!next.equals(scalpId)){endScenario("SELECTION_CHANGED",System.currentTimeMillis());scalpGeneration++;endedOrigin=-1;scalpId=next;scalpResult=null;microResult=null;scalpPublished=-1;scalpInvalidation.clear();scalpScore="0 оценённых прогнозов CScalp";scalpAttempt=0;scalpEnd=-1;experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}
     public synchronized List<Market> researchMarkets(){List<Market> out=new ArrayList<>();Feed f=feeds.get(scalpId);if(f!=null){out.add(f.market);Feed peer=feeds.get(researchPeer(f.market));if(peer!=null)out.add(peer.market);}return out;}
     static String researchPeer(Market m){if(m.asset.equals("GOLD")){if(m.symbol.startsWith("PAXG"))return (m.category.equals("spot")?"linear:":"spot:")+"PAXGUSDT";if(m.category.equals("spot"))return "linear:XAUTUSDT";return "spot:XAUTUSDT";}return (m.category.equals("spot")?"linear:":"spot:")+m.symbol;}
     public synchronized long oldestStored(String id){return closed?0:store.oldest(id);}
@@ -214,11 +223,13 @@ public final class Engine implements AutoCloseable {
             else if(!result.passed)reason=result.state;
             else if(f.instrument.view().blocksResearch(at))reason="INSTRUMENT_BLOCKED";
             else if(freshQuote(f,at)==null)reason="QUOTE_UNAVAILABLE";
-            else if(scalpInvalidation.apply(result.origin,assessScalp(f,result,at,freshQuote(f,at)))!=ScenarioGuard.State.CURRENT)reason="SCENARIO_NOT_CURRENT";
+            else if(latchScenario(f,result,at,freshQuote(f,at))!=ScenarioGuard.State.CURRENT)reason="SCENARIO_NOT_CURRENT";
             else if(input==null||result.membership()==null)reason="PROVENANCE_UNAVAILABLE";
             else if(store.scalpForecastWithEvidence(id,result,at,now,input)){scalpPublished=result.origin;reason="PUBLISHED";}
             else reason="JOURNAL_REJECTED";
             addAttempt(observed,"CSCALP",id,reason,result==null?"cscalp-unknown":result.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own",now,result==null?end+MIN:result.origin,at,result==null?0:result.train,result==null?0:result.test,result==null?0:result.anchor,result==null?null:result.low,result==null?null:result.median,result==null?null:result.high,result==null?null:result.membership());
+            if(scalpResult!=null&&(result==null||scalpResult.origin!=result.origin))endScenario("ORIGIN_REPLACED",at);
+            enqueueScenario(id,result==null?end+MIN:result.origin,at,"ATTEMPT",reason,scalpPublished==end+MIN,freshQuote(f,at));
             scalpResult=result;microResult=micro;scalpScore=score;if(experience!=null)experienceReport=ResearchExperience.report(experience);hypothesisReport=LeadLagStudy.report(lag,peer);graphReport=graph==null?"Граф: ошибка расчёта":graph.report();researchGraph=graph;}
         persistAttempts(observed,input);
         if(graph!=null){String archive=supervisor.run(StageMonitor.Task.LEDGER,()->{synchronized(ledger){if(closed||Thread.currentThread().isInterrupted())return null;try{ledger.record(id,graph,System.currentTimeMillis());return ledger.report(id);}catch(org.json.JSONException ex){throw new IllegalStateException("Evidence encoding",ex);}}});
@@ -249,19 +260,56 @@ public final class Engine implements AutoCloseable {
     public synchronized void listen(Runnable r){if(!closed)listener=r==null?()->{}:r;}
     private void changed(){Runnable r;synchronized(this){r=listener;}r.run();}
     public synchronized boolean add(Market m){if(closed||feeds.containsKey(m.id)||feeds.size()>=32)return false;feeds.put(m.id,new Feed(m,store.load(m.id)));feedEpoch++;revision++;return true;}
-    public synchronized List<Market> expireDated(long now){List<Market> removed=new ArrayList<>();Iterator<Map.Entry<String,Feed>> it=feeds.entrySet().iterator();while(it.hasNext()){Map.Entry<String,Feed> x=it.next();Market m=x.getValue().market;if(m.deliveryAt>0&&now>=m.deliveryAt){removed.add(m);it.remove();structures.remove(m.id);forecasts.remove(m.id);correlations.remove(m.id);studies.remove(m.id);activities.remove(m.id);frames.remove(m.id);retests.remove(m.id);scores.remove(m.id);published.remove(m.id);if(scalpId.equals(m.id)){scalpGeneration++;scalpId="";scalpResult=null;microResult=null;scalpPublished=-1;scalpInvalidation.clear();scalpScore="0 оценённых прогнозов CScalp";experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}}if(!removed.isEmpty()){feedEpoch++;flowGraph.clear();flowAt=0;correlations.clear();revision++;changed();}return removed;}
+    public synchronized List<Market> expireDated(long now){List<Market> removed=new ArrayList<>();Iterator<Map.Entry<String,Feed>> it=feeds.entrySet().iterator();while(it.hasNext()){Map.Entry<String,Feed> x=it.next();Market m=x.getValue().market;if(m.deliveryAt>0&&now>=m.deliveryAt){removed.add(m);it.remove();structures.remove(m.id);forecasts.remove(m.id);correlations.remove(m.id);studies.remove(m.id);activities.remove(m.id);frames.remove(m.id);retests.remove(m.id);scores.remove(m.id);published.remove(m.id);if(scalpId.equals(m.id)){endScenario("INSTRUMENT_EXPIRED",now);scalpGeneration++;endedOrigin=-1;scalpId="";scalpResult=null;microResult=null;scalpPublished=-1;scalpInvalidation.clear();scalpScore="0 оценённых прогнозов CScalp";experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}}if(!removed.isEmpty()){feedEpoch++;flowGraph.clear();flowAt=0;correlations.clear();revision++;changed();}return removed;}
     private static Quote latestQuote(Feed f){return f.top!=null&&(f.quote==null||f.top.event>f.quote.event)?f.top:f.quote;}
     private Quote freshQuote(Feed f,long now){if(ingressBlocked(f))return null;return Quote.prefer(f.quote,f.top,now,SystemClock.elapsedRealtime());}
     private ScenarioGuard.State assessScalp(Feed f,ScalpStudy.Result r,long now,Quote q){
         if(r==null||!r.available())return ScenarioGuard.State.WAITING;
         return ScenarioGuard.assess(r.origin,now,r.anchor,r.low,r.median,r.high,q,!f.instrument.view().blocksResearch(now)&&!f.bars.isEmpty()&&now>=f.bars.lastKey()+MIN&&now-f.bars.lastKey()-MIN<=120000);
     }
+    // Called with Engine monitor. Queue bounded; no DB writes in quote or View path.
+    private void enqueueScenario(String id,long origin,long at,String kind,String reason,boolean journaled,Quote q){
+        if(id==null||id.isEmpty()||origin<0||at<=0)return;
+        long seq=++scenarioSequence;
+        if(scenarioPending.size()>=256){scenarioDropped++;return;}
+        scenarioPending.addLast(new ScenarioEventJournal.Event(scenarioSession,seq,id,scalpGeneration,origin,at,kind,reason,journaled,q==null?Double.NaN:q.bid,q==null?Double.NaN:q.ask));
+    }
+    private void endScenario(String reason,long at){
+        if(scalpResult!=null&&scalpResult.available()&&endedOrigin!=scalpResult.origin){
+            endedOrigin=scalpResult.origin;enqueueScenario(scalpId,endedOrigin,at,"DISPLAY_ENDED",reason,scalpPublished==endedOrigin,null);
+        }
+    }
+    private ScenarioGuard.State latchScenario(Feed f,ScalpStudy.Result r,long at,Quote q){
+        ScenarioGuard.State observed=assessScalp(f,r,at,q);
+        if(r==null||!r.available())return observed;
+        ScenarioGuard.State before=scalpInvalidation.apply(r.origin,ScenarioGuard.State.CURRENT);
+        ScenarioGuard.State state=scalpInvalidation.apply(r.origin,observed);
+        if(before==ScenarioGuard.State.CURRENT&&state==ScenarioGuard.State.CONFLICT)
+            enqueueScenario(f.market.id,r.origin,at,"INVALIDATED","QUOTE_CONFLICT",scalpPublished==r.origin,q);
+        return state;
+    }
+    private void flushScenarioEvents(){
+        synchronized(scenarioFlushLock){
+            List<ScenarioEventJournal.Event> rows=new ArrayList<>();
+            synchronized(this){for(ScenarioEventJournal.Event event:scenarioPending){rows.add(event);if(rows.size()==ScenarioEventJournal.BATCH)break;}}
+            if(rows.isEmpty())return;
+            try{
+                scenarioEvents.append(rows);
+                synchronized(this){for(ScenarioEventJournal.Event event:rows){if(scenarioPending.peekFirst()!=event)throw new IllegalStateException("Scenario queue order");scenarioPending.removeFirst();}scenarioRecorded+=rows.size();}
+                scenarioEventStatus="Scenario events: saved";
+            }catch(RuntimeException ex){scenarioEventStatus="Scenario events: "+ex.getClass().getSimpleName()+"; pending retained";}
+        }
+    }
     private void observeQuote(Feed f){
         long now=System.currentTimeMillis();Quote q=freshQuote(f,now);f.live.quote(q,now,SystemClock.elapsedRealtime());
-        if(f.market.id.equals(scalpId)&&scalpResult!=null)scalpInvalidation.apply(scalpResult.origin,assessScalp(f,scalpResult,now,q));
+        if(f.market.id.equals(scalpId)&&scalpResult!=null)latchScenario(f,scalpResult,now,q);
     }
     private void invalidateSelected(Feed f){
-        if(f.market.id.equals(scalpId)&&!f.bars.isEmpty())scalpInvalidation.invalidate(f.bars.lastKey()+MIN,ScenarioGuard.State.SESSION_RESET);
+        if(f.market.id.equals(scalpId)&&!f.bars.isEmpty()){
+            long origin=f.bars.lastKey()+MIN;boolean first=scalpInvalidation.apply(origin,ScenarioGuard.State.CURRENT)==ScenarioGuard.State.CURRENT;
+            scalpInvalidation.invalidate(origin,ScenarioGuard.State.SESSION_RESET);
+            if(first)enqueueScenario(f.market.id,origin,System.currentTimeMillis(),"INVALIDATED","SESSION_RESET",scalpPublished==origin,null);
+        }
     }
     public synchronized long quoteAge(String id,long now){Feed f=feeds.get(id);if(f==null)return Long.MAX_VALUE;long elapsed=SystemClock.elapsedRealtime();return Math.min(f.quote==null?Long.MAX_VALUE:f.quote.age(now,elapsed),f.top==null?Long.MAX_VALUE:f.top.age(now,elapsed));}
     public synchronized long quoteAge(String id,int depth,long now,long elapsed){Feed f=feeds.get(id);Quote q=f==null?null:depth==1?f.top:f.quote;return q==null?Long.MAX_VALUE:q.age(now,elapsed);}
@@ -375,8 +423,8 @@ public final class Engine implements AutoCloseable {
         if(fc!=null&&fc.available()&&(f.instrument.view().blocksResearch(now)||!Objects.equals(published.get(id),fc.origin)||now>=fc.origin+Forecast.H*MIN||freshQuote(f,now)==null||f.bars.isEmpty()||now-f.bars.lastKey()-MIN>120000))fc=fc.withheld("NOT_CURRENT_OR_NOT_JOURNALED");
         Quote visibleQuote=freshQuote(f,now);
         ScalpStudy.Result sr=id.equals(scalpId)&&scalpResult!=null&&!f.bars.isEmpty()&&scalpResult.origin==f.bars.lastKey()+MIN?scalpResult:null;
-        ScenarioGuard.State scenario=assessScalp(f,sr,now,visibleQuote);
-        if(sr!=null)scenario=scalpInvalidation.apply(sr.origin,scenario);
+        ScenarioGuard.State scenario=latchScenario(f,sr,now,visibleQuote);
+        if(id.equals(scalpId)&&scalpResult!=null&&now>=scalpResult.origin+MIN)endScenario("DISPLAY_WINDOW_EXPIRED",now);
         LiveMarketState.Snapshot observed=f.live.snapshot(visibleQuote,now,SystemClock.elapsedRealtime(),ingressBlocked(f));
         return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id),frames.getOrDefault(id,Collections.emptyList()),retests.get(id),flowGraph.getOrDefault(id,Collections.emptyMap()),flowAt,interval,sr,id.equals(scalpId)?microResult:null,breadthFor(f),id.equals(scalpId)&&scalpResult!=null&&scalpPublished==scalpResult.origin&&now>=scalpPublished&&now<scalpPublished+ScalpStudy.H*MIN&&!f.instrument.view().blocksResearch(now)&&freshQuote(f,now)!=null,id.equals(scalpId)?scalpScore:"",id.equals(regimeId)?regimeCurrent:null,id.equals(regimeId)?regimeMarkers:Collections.emptyList(),id.equals(regimeId)?regimeStatus:"Рынок не наблюдается",visibleQuote,scenario,observed);
     }
@@ -449,7 +497,7 @@ public final class Engine implements AutoCloseable {
         return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
             .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
             .put("scope","active markets only; current segment max 120 minutes; first-inspection session counters since activation; not exchange-wide completeness")
-            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("markets",rows);
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("markets",rows);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */
@@ -533,7 +581,8 @@ public final class Engine implements AutoCloseable {
         persistAttempts(observed,input);changed();
     }
     @Override public void close(){
-        synchronized(this){closed=true;listener=()->{};}agents.close();
+        synchronized(this){endScenario("ENGINE_STOPPED",System.currentTimeMillis());closed=true;listener=()->{};}agents.close();
+        flushScenarioEvents();flushScenarioEvents();synchronized(scenarioFlushLock){scenarioEvents.close();}
         if(hypothesisScheduler!=null)hypothesisScheduler.close();
         if(lifecycle!=null)synchronized(lifecycle){lifecycle.close();}
         if(observationArchive!=null)synchronized(observationArchive){observationArchive.close();}

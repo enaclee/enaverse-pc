@@ -45,13 +45,20 @@ public class ResearchZipDeviceTest{
                 MarketObservationArchive.Input latest=new MarketObservationArchive.Input(symbol,later,0,laterQuote,laterBook.levels(later,0),null,null,Collections.emptyList(),false);
                 assertEquals(1,evidence.append(Collections.singletonList(latest),later,"UNKNOWN").inserted);
             }
+            try(ScenarioEventJournal journal=new ScenarioEventJournal(app,c.getDatabasePath(ScenarioEventJournal.NAME).getAbsolutePath())){
+                String session=UUID.randomUUID().toString();
+                ScenarioEventJournal.Event event=new ScenarioEventJournal.Event(session,1,symbol,1,t,now,"INVALIDATED","QUOTE_CONFLICT",false,100,101);
+                journal.append(Collections.singletonList(event));journal.append(Collections.singletonList(event));
+                assertEquals(1,android.database.DatabaseUtils.longForQuery(journal.getReadableDatabase(),"SELECT count(*) FROM scenario_events",null));
+                assertEquals(0,android.database.DatabaseUtils.longForQuery(journal.getReadableDatabase(),"SELECT journaled FROM scenario_events",null));
+            }
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","INCOMPLETE_SESSION"));
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","RUNNING_CHECKPOINT"));
             assertEquals("RUNNING_CHECKPOINT",new JSONObject(new String(java.nio.file.Files.readAllBytes(MarketQualityFile.path(c).toPath()),StandardCharsets.UTF_8)).getString("status"));
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","STOPPED_SNAPSHOT"));
             ResearchZip.build(c,archive,"linear:BTCUSDT","fixture snapshot");
             try(ZipFile f=new ZipFile(archive)){
-                assertNull(f.getEntry("05_datasets/research-datasets/fixture.pending"));assertNotNull(f.getEntry("02_market/enacore7.db"));assertNotNull(f.getEntry("02_market/"+MarketObservationArchive.NAME));
+                assertNull(f.getEntry("05_datasets/research-datasets/fixture.pending"));assertNotNull(f.getEntry("02_market/enacore7.db"));assertNotNull(f.getEntry("02_market/"+MarketObservationArchive.NAME));assertNotNull(f.getEntry("03_forecasts/"+ScenarioEventJournal.NAME));
                 JSONObject m=new JSONObject(new String(read(f,"manifest.json"),StandardCharsets.UTF_8));assertEquals("linear:BTCUSDT",m.getString("market"));assertFalse(m.getBoolean("personal_notes_included"));
                 JSONArray entries=m.getJSONArray("entries");assertEquals(f.size()-1,entries.length());
                 for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String path=e.getString("path");assertFalse(path.contains("assistant"));byte[] bytes=read(f,path);assertEquals(bytes.length,e.getLong("bytes"));assertEquals(ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(bytes)),e.getString("sha256"));}

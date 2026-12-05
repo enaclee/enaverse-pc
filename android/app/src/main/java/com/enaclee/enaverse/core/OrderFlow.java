@@ -104,6 +104,12 @@ public final class OrderFlow {
             return s.append(" | engine-session accepted=").append(accepted).append(" duplicate=").append(duplicates).append(" invalid=").append(invalid).append(" late=").append(tooOld).append(" future=").append(tooFuture).append(" reordered=").append(reordered).append(" activeIdEvictions=").append(activeIdEvictions).append(" resets=").append(resets).toString();
         }
     }
+    /** Null denotes an unobservable bucket outside the retained uninterrupted segment.
+     * Same reconciliation predicate as settled(); never reconstructs missing trade data. */
+    public CoverageState matureState(long t,long now,NavigableMap<Long,Bar> bars){
+        if(t<=0||t%MIN!=0||t>now-2*MIN||t<now-CANDLES*MIN||coverageStart<=0||t<coverageStart)return null;
+        return coverageState(t,minutes.get(t),bars.get(t));
+    }
     public Coverage coverage(long now,NavigableMap<Long,Bar> bars){
         long end=Math.max(0,now/MIN*MIN-MIN);
         long floor=Math.max(0,((Math.max(0,now-CANDLES*MIN)+MIN-1)/MIN)*MIN);

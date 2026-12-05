@@ -73,7 +73,7 @@ public final class AnalysisService extends Service {
         if(old!=null||net!=null)worker.execute(()->{try{if(net!=null)net.close();}finally{if(old!=null){try{writeQuality(old,"STOPPED_SNAPSHOT");}finally{old.close();}}}});
     }
     private void writeQuality(Engine e,String state){
-        try{com.enaclee.enaverse.data.MarketQualityFile.write(getApplicationContext(),e.marketQuality(System.currentTimeMillis(),state));qualityStatus=state;}
+        try{if(e.persistMarketQuality(state))qualityStatus=state;}
         catch(Exception ex){qualityStatus="WRITE_FAILED "+ex.getClass().getSimpleName();}
     }
     private void halt(){shutdown();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}

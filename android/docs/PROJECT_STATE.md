@@ -309,3 +309,7 @@ See field-audit-2026-12-05/R01_HISTORY.md. Frozen 14-day plans for all active ma
 
 
 R01 history hardening: shared strict M1 REST parsing, isolation of archive jobs, no settled flow publication during known pending ingress gap, negative tests. Baseline 18087f73 API26 passed 71 tests including archive/ZIP; API35 canceled. d4f093d CI 47450931962 remains active; new branch android-field-audit-r01-history preserves its run. Follow R01_HISTORY.md and verify actual latest CI. Physical source coverage/storage/latency remains unmeasured; no merge/release.
+
+
+## R01 final diagnostic candidate
+See field-audit-2026-12-05/R01_ACCEPTANCE.md. Add running atomic checkpoint and session-first-inspection coverage ledger, export public topic counters. fe529f1 build green; exact-head emulator results still pending. New branch android-field-audit-r01-acceptance preserves prior CI. R01 code/CI vs physical acceptance separate; no claim of complete live flow, no model changes. Continue from this branch after verifying exact CI.

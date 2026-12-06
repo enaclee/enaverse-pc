@@ -416,7 +416,7 @@ public final class MarketChart extends View{
         p.setColor(DesignSystem.background(dark));c.drawRect(left,top,right,bottom,p);
         text(c,"AutoScalp +60с · эксперимент",left+3*d,top+11*d,10*d,ink());
         text(c,MarketPresentation.autoKind(sample),left+3*d,top+23*d,9*d,soft());
-        String status=f==null?"Набор / отмена / пауза":MarketPresentation.autoDirection(f)+" "+String.format(Locale.US,"%+.2f б.п.",f.estimateBps);
+        String status=f==null?(frame!=null&&now>=frame.at&&now-frame.at<=AutoScalp.MAX_GAP&&frame.qualityState.equals("DEGRADED_PAUSE")?"Пауза: качество":"Набор / отмена / пауза"):MarketPresentation.autoDirection(f)+" "+String.format(Locale.US,"%+.2f б.п.",f.estimateBps);
         text(c,status,left+3*d,top+35*d,10*d,f==null?soft():ink());
         if(f!=null){
             text(c,fmt(f.center())+" · "+fmt(f.low())+"–"+fmt(f.high()),left+3*d,top+47*d,9*d,soft());

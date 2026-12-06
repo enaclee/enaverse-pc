@@ -1,5 +1,6 @@
 package com.enaclee.enaverse.core;
 import java.util.ArrayDeque;
+import java.io.*;
 /** Bounded rolling ridge, in basis points. Fixed feature scaling, positive ridge prior,
  * no future observations and no optimizer/tuning against the live evaluation set. */
 public final class MinuteRidge {
@@ -37,6 +38,13 @@ public final class MinuteRidge {
         }
         double[] a=new double[DIM],w=new double[DIM];for(int i=0;i<DIM;i++){double v=rhs[i];for(int j=0;j<i;j++)v-=l[i][j]*a[j];a[i]=v/l[i][i];}
         for(int i=DIM-1;i>=0;i--){double v=a[i];for(int j=i+1;j<DIM;j++)v-=l[j][i]*w[j];w[i]=v/l[i][i];}weights=w;
+    }
+    void write(DataOutput out)throws IOException{
+        out.writeInt(rows.size());for(Row r:rows){for(double v:r.x)out.writeDouble(v);out.writeDouble(r.y);}
+    }
+    void read(DataInput in)throws IOException{
+        if(!rows.isEmpty())throw new IOException("Nonempty ridge");
+        int n=AutoScalp.count(in,CAP);for(int i=0;i<n;i++){double[] x=new double[DIM];for(int j=0;j<DIM;j++)x[j]=in.readDouble();double y=AutoScalp.number(in,false);if(!valid(x)||Math.abs(y)>10000)throw new IOException("Ridge checkpoint row");learn(x,y);}
     }
     private static double clip(double x,double scale){return Math.max(-1,Math.min(1,x/scale));}
     private static int optional(double[] x,int i,double v,double scale){if(Double.isFinite(v)){x[i]=clip(v,scale);x[i+1]=1;}return i+2;}

@@ -56,4 +56,23 @@ public class AutoScalpTest {
         AutoScalp.Frame f=a.step(t+65000,buy(t+65000,101),false);
         assertEquals(1,f.scores.get(2).n);assertEquals(0,f.scores.get(2).missing);assertEquals(1,f.rollingMatured);
     }
+    @Test public void memoryRetainsLearningWithoutRestoringPendingOrSessionCounts()throws Exception{
+        AutoScalp a=new AutoScalp();long t=100000;
+        for(int i=0;i<=1300;i++)a.step(t+i*5000,buy(t+i*5000,100+i*.001),true);
+        long end=t+1300*5000;
+        AutoScalp.Frame old=a.step(end+5000,buy(end+5000,102),false);
+        java.io.ByteArrayOutputStream b=new java.io.ByteArrayOutputStream();
+        a.writeMemory(new java.io.DataOutputStream(b),end+5000);
+        AutoScalp restored=AutoScalp.readMemory(new java.io.DataInputStream(new java.io.ByteArrayInputStream(b.toByteArray())),end+10000);
+        assertEquals(end+5000,restored.restoredThrough());assertEquals("RESTORED",restored.memoryStatus());
+        try{restored.step(end+5000,buy(end+5000,102),true);fail("Replay repeated checkpoint");}catch(IllegalArgumentException expected){}
+        AutoScalp.Frame fresh=restored.step(end+10000,buy(end+10000,102),false);
+        assertEquals(old.scores.get(2).ridgeTrainN,fresh.scores.get(2).ridgeTrainN);
+        assertEquals(old.scores.get(2).ridgeCalN,fresh.scores.get(2).ridgeCalN);
+        assertEquals(0,fresh.scores.get(2).n);assertEquals(0,fresh.recentN);assertTrue(fresh.outcomes.isEmpty());
+        AutoScalp.Forecast f=fresh.decisions.stream().filter(x->x.rolling).findFirst().get();
+        AutoScalp.Forecast g=old.decisions.stream().filter(x->x.rolling).findFirst().get();
+        assertTrue(f.ready());assertEquals(g.estimateBps,f.estimateBps,1e-8);
+        try{AutoScalp.readMemory(new java.io.DataInputStream(new java.io.ByteArrayInputStream(b.toByteArray())),end+5000);fail("Future checkpoint");}catch(java.io.IOException expected){}
+    }
 }

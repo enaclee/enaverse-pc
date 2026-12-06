@@ -87,6 +87,15 @@ public final class MarketPresentation{
         StringBuilder text=new StringBuilder();for(int i=0;i<Math.min(count,order.length);i++){int k=order[i];if(i>0)text.append(" · ");text.append(MinuteRidge.GROUPS[k]).append(String.format(Locale.US," %+.2f",terms[k]));}
         return text+" б.п.";
     }
+    public static String autoQuality(String state){
+        switch(state){
+            case "DEGRADED_PAUSE":return "Пауза: качество ухудшилось";
+            case "CATEGORY_FALLBACK":return "Резервная модель";
+            case "MONITORING":return "Контроль ошибок активен";
+            case "COLLECTING":return "Набор контрольной статистики";
+            default:return "Нет свежего входа";
+        }
+    }
     public static String autoScalp(Engine.View v,long now){
         if(v==null)return "AutoScalp: нет данных";
         AutoScalp.Sample sample=v.quote!=null&&v.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&!v.instrument.blocksResearch(now)?AutoScalp.Sample.from(v.livePressure,v.quote,v.observed):null;
@@ -97,6 +106,10 @@ public final class MarketPresentation{
         int i=AutoScalp.HORIZONS.length-1;AutoScalp.Forecast f=frame.compatible(AutoScalp.PRIMARY,now,sample);AutoScalp.Score score=frame.scores.get(i);
         if(f!=null)out.append("\n").append(autoDirection(f)).append(" · цель: ").append(price(f.center())).append(" · ").append(price(f.low())).append("–").append(price(f.high())).append(" · ").append(f.model).append("\nВклад в оценку: ").append(autoFactors(f,7)).append("\nВклады модели не доказывают причинность.");
         else out.append("\nНет активной оценки (набор / отмена / пауза)");
+        out.append("\nКонтроль: ").append(autoQuality(frame.qualityState)).append(" · n=").append(frame.recentN).append(" · текущий режим n=").append(frame.recentKindN);
+        if(frame.recentN>0)out.append(String.format(Locale.US,"\nНедавние ошибки Ridge / категории / ноль: %.2f / %.2f / %.2f б.п.",frame.recentRidgeMae,frame.recentCategoryMae,frame.recentZeroMae));
+        if(frame.recentIntervalN>0)out.append("\nНедавнее покрытие контрольных интервалов: ").append(frame.recentHits).append("/").append(frame.recentIntervalN);
+        if(f!=null)out.append("\nКалибровка: ").append(f.intervalScope.equals("FLOW_KIND")?"по состоянию потока":"общая").append(" · n=").append(f.calibrationN);
         out.append("\nОбучение M1: ").append(score.ridgeTrainN).append("/").append(MinuteRidge.MIN_TRAIN).append(" · калибровка ").append(score.ridgeCalN).append("/").append(AutoScalp.MIN_CAL);
         out.append("\nНеперекрывающиеся: ").append(score.n).append(" · пропущено ").append(score.missing);
         if(score.n>0)out.append(String.format(Locale.US," · MAE %.2f / ноль %.2f б.п.",score.modelMae,score.zeroMae));

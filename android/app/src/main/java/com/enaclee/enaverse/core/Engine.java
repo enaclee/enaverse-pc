@@ -140,7 +140,12 @@ public final class Engine implements AutoCloseable {
             com.enaclee.enaverse.data.LivePressureArchive.append(qualityContext,scenarioSession,id,result,q,l1,observed,frame,generation,cross,labelMid);
             lastAutoMarket=id;lastAutoGeneration=generation;
             synchronized(this){if(!closed&&generation==autoGeneration&&id.equals(regimeId)&&System.currentTimeMillis()-now<=AutoScalp.MAX_GAP){autoMarket=id;autoFrameGeneration=generation;autoFrame=frame;}}
-            livePressureStatus="SAVED "+id+" "+now;changed();
+            livePressureStatus="SAVED "+id+" "+now+" · "+learner.memoryStatus();changed();
+            // Commit learning only after the raw observation was successfully archived.
+            if(frame.outcomes.stream().anyMatch(o->!o.forecast.rolling&&o.forecast.horizon==AutoScalp.PRIMARY&&"MATURED".equals(o.status))){
+                try{com.enaclee.enaverse.data.AutoScalpMemory.save(qualityContext,id,learner,now);livePressureStatus+=" · memory saved";}
+                catch(Exception ex){livePressureStatus+=" · memory write failed "+ex.getClass().getSimpleName();}
+            }
         }catch(Exception ex){autoLearners.remove(id);lastAutoMarket="";synchronized(this){autoFrame=null;}livePressureStatus="FAILED "+ex.getClass().getSimpleName();}
     }
     private void computeLifecycleShadow(){

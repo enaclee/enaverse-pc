@@ -12,6 +12,20 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import static org.junit.Assert.*;
 public class ResearchZipDeviceTest{
+    @Test public void corruptLearningMemoryCannotBecomeTrainingState()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"memory-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
+        Context c=new ContextWrapper(app){@Override public File getFilesDir(){return root;}};
+        try{
+            long at=System.currentTimeMillis();String market="linear:BTCUSDT";
+            AutoScalpMemory.save(c,market,new AutoScalp(),at);
+            File file=new File(new File(root,AutoScalpMemory.DIR),"linear-BTCUSDT.json");
+            JSONObject j=new JSONObject(new String(java.nio.file.Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8));j.put("sha256","bad");
+            java.nio.file.Files.write(file.toPath(),j.toString().getBytes(StandardCharsets.UTF_8));
+            try{AutoScalpMemory.read(c,market,at+1);fail("Corruption accepted");}catch(IOException expected){}
+            AutoScalp fallback=LivePressureArchive.warmStart(c,market,at+1,UUID.randomUUID().toString());
+            assertEquals("REJECTED_REPLAY_FALLBACK",fallback.memoryStatus());assertEquals(-1,fallback.restoredThrough());
+        }finally{File dir=new File(root,AutoScalpMemory.DIR);File[] files=dir.listFiles();if(files!=null)for(File f:files)f.delete();dir.delete();root.delete();}
+    }
     @Test public void actualDatabaseArchiveAndManifest()throws Exception{
         Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"zip-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
         Context c=new ContextWrapper(app){@Override public File getDatabasePath(String name){return new File(root,name);}@Override public File getFilesDir(){return root;}};
@@ -69,6 +83,8 @@ public class ResearchZipDeviceTest{
             LivePressure.Result pressure=LivePressure.assess(observed,null,null,null,pressureAt,0);
             AutoScalp.Frame frame=new AutoScalp().step(pressureAt,null,false);
             LivePressureArchive.append(c,session,symbol,pressure,null,null,observed,frame,0);
+            AutoScalpMemory.save(c,symbol,new AutoScalp(),pressureAt);
+            assertEquals(pressureAt,AutoScalpMemory.read(c,symbol,pressureAt+1).restoredThrough());
             String pressurePath="09_live_pressure/"+LivePressureArchive.DIR+"/pressure-"+(pressureAt/300000)+"-"+session+".jsonl";
             File scenarioDb=c.getDatabasePath(ScenarioEventJournal.NAME);
             // Exact prior schema v1, created on disk before SQLiteOpenHelper upgrades it.
@@ -101,6 +117,7 @@ public class ResearchZipDeviceTest{
                 JSONArray entries=m.getJSONArray("entries");assertEquals(f.size()-1,entries.length());
                 for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String path=e.getString("path");assertFalse(path.contains("assistant"));byte[] bytes=read(f,path);assertEquals(bytes.length,e.getLong("bytes"));assertEquals(ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(bytes)),e.getString("sha256"));}
                 assertArrayEquals(expected,read(f,"05_datasets/research-datasets/fixture.end"));
+                assertNotNull(f.getEntry("10_learning/"+AutoScalpMemory.DIR+"/linear-BTCUSDT.json"));
                 JSONObject pressureRow=new JSONObject(new String(read(f,pressurePath),StandardCharsets.UTF_8).trim());
                 assertEquals("NO_DATA",pressureRow.getString("state"));assertEquals("OBSERVATION_UNVALIDATED",pressureRow.getString("scope"));
                 assertTrue(pressureRow.isNull("bid"));assertEquals(session,pressureRow.getString("session"));assertEquals(3,pressureRow.getJSONArray("windows").length());

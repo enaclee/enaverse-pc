@@ -24,7 +24,9 @@ public final class LivePressureArchive {
     /** Warm-start from bounded earlier raw observations, never counted as live validation.
      * Each recorded session/generation is separate. A missing or malformed row breaks continuity. */
     public static AutoScalp warmStart(Context c,String market,long before,String currentSession)throws IOException{
-        AutoScalp model=new AutoScalp();File dir=new File(c.getFilesDir(),DIR);
+        AutoScalp model;
+        try{model=AutoScalpMemory.read(c,market,before);}catch(Exception ex){model=new AutoScalp();model.memoryRejected();}
+        long through=model.restoredThrough();File dir=new File(c.getFilesDir(),DIR);
         File[] files=dir.listFiles(f->f.isFile()&&f.getName().matches("pressure-[0-9]+-[a-f0-9-]{36}[.]jsonl"));
         if(files==null)return model;
         Arrays.sort(files,Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
@@ -34,7 +36,7 @@ public final class LivePressureArchive {
             try(BufferedReader in=new BufferedReader(new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8))){
                 String line;while((line=in.readLine())!=null){
                     try{JSONObject j=new JSONObject(line);long at=j.getLong("at");
-                        if(j.getInt("schema")!=1||!LivePressure.VERSION.equals(j.getString("rule"))||!market.equals(j.getString("market"))||currentSession.equals(j.getString("session"))||at<=0||at>=before||before-at>24L*60*60*1000)continue;
+                        if(j.getInt("schema")!=1||!LivePressure.VERSION.equals(j.getString("rule"))||!market.equals(j.getString("market"))||at<=Math.max(0,through)||at>=before||before-at>24L*60*60*1000)continue;
                         if(rows.putIfAbsent(at,j)!=null)duplicates.add(at);
                     }catch(JSONException ex){/* Missing observations are never filled. */}
                 }
@@ -63,7 +65,7 @@ public final class LivePressureArchive {
     }
     private static JSONObject forecast(AutoScalp.Forecast f)throws JSONException{
         JSONArray vector=new JSONArray(),terms=new JSONArray();for(double x:f.features())vector.put(x);for(double x:f.contributions())terms.put(x);
-        return new JSONObject().put("track",f.rolling?"ROLLING_DISPLAY":"NONOVERLAP_TRAIN").put("model",f.model).put("ridge_n",f.ridgeN).put("ridge_bps",finite(f.ridgeBps)).put("category_bps",f.categoryBps).put("features",vector).put("contribution_bps",terms).put("horizon_s",f.horizon).put("at",f.at).put("target",f.target).put("kind",f.kind.name()).put("sign",f.sign).put("anchor",f.anchor).put("estimate_bps",f.estimateBps).put("pooled_bps",f.pooledBps).put("radius_bps",finite(f.radiusBps)).put("category_n",f.categoryN).put("calibration_n",f.calibrationN);
+        return new JSONObject().put("track",f.rolling?"ROLLING_DISPLAY":"NONOVERLAP_TRAIN").put("model",f.model).put("quality_state",f.qualityState).put("interval_scope",f.intervalScope).put("ridge_n",f.ridgeN).put("ridge_bps",finite(f.ridgeBps)).put("category_bps",f.categoryBps).put("features",vector).put("contribution_bps",terms).put("horizon_s",f.horizon).put("at",f.at).put("target",f.target).put("kind",f.kind.name()).put("sign",f.sign).put("anchor",f.anchor).put("estimate_bps",f.estimateBps).put("pooled_bps",f.pooledBps).put("radius_bps",finite(f.radiusBps)).put("category_n",f.categoryN).put("calibration_n",f.calibrationN);
     }
     private static JSONObject auto(AutoScalp.Frame f)throws JSONException{
         JSONArray decisions=new JSONArray(),active=new JSONArray(),outcomes=new JSONArray(),scores=new JSONArray();
@@ -71,7 +73,7 @@ public final class LivePressureArchive {
         for(AutoScalp.Forecast a:f.active)active.put(forecast(a));
         for(AutoScalp.Outcome a:f.outcomes)outcomes.put(new JSONObject().put("forecast",forecast(a.forecast)).put("observed_at",a.at).put("status",a.status).put("actual_bps",finite(a.actualBps)));
         for(int i=0;i<f.scores.size();i++){AutoScalp.Score a=f.scores.get(i);scores.put(new JSONObject().put("horizon_s",AutoScalp.HORIZONS[i]).put("n",a.n).put("missing",a.missing).put("range_n",a.rangeN).put("hits",a.hits).put("mae",finite(a.modelMae)).put("zero_mae",finite(a.zeroMae)).put("pooled_mae",finite(a.pooledMae)).put("ridge_train_n",a.ridgeTrainN).put("ridge_cal_n",a.ridgeCalN).put("ridge_matched_n",a.ridgeMatchedN).put("ridge_mae",finite(a.ridgeMae)).put("ridge_category_mae",finite(a.ridgeCategoryMae)).put("ridge_zero_mae",finite(a.ridgeZeroMae)));}
-        return new JSONObject().put("version",AutoScalp.VERSION).put("scope","SHADOW_UNVALIDATED").put("kind",f.kind==null?JSONObject.NULL:f.kind.name()).put("sign",f.sign).put("decisions",decisions).put("active",active).put("outcomes",outcomes).put("session_scores",scores).put("rolling_display_score",new JSONObject().put("scope","OVERLAPPING_NOT_INDEPENDENT").put("n",f.rollingMatured).put("missing",f.rollingMissing).put("mae",finite(f.rollingMae)));
+        return new JSONObject().put("version",AutoScalp.VERSION).put("scope","SHADOW_UNVALIDATED").put("kind",f.kind==null?JSONObject.NULL:f.kind.name()).put("sign",f.sign).put("decisions",decisions).put("active",active).put("outcomes",outcomes).put("session_scores",scores).put("recent_monitor",new JSONObject().put("state",f.qualityState).put("n",f.recentN).put("kind_n",f.recentKindN).put("ridge_mae",finite(f.recentRidgeMae)).put("category_mae",finite(f.recentCategoryMae)).put("zero_mae",finite(f.recentZeroMae)).put("interval_n",f.recentIntervalN).put("hits",f.recentHits)).put("rolling_display_score",new JSONObject().put("scope","OVERLAPPING_NOT_INDEPENDENT").put("n",f.rollingMatured).put("missing",f.rollingMissing).put("mae",finite(f.rollingMae)));
     }
     public static void append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation)throws Exception{
         append(c,session,market,r,q,l1,s,frame,generation,null,Double.NaN);

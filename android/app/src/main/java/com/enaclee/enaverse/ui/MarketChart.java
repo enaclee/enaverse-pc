@@ -113,7 +113,7 @@ public final class MarketChart extends View{
         p.setTextSize(10*d);
         float axis=Math.max(49*d,Math.min(94*d,p.measureText(fmt(rows.get(rows.size()-1).c))+12*d));
         float gutter=profileLayer?Math.min(76*d,Math.max(0,(w-axis-left)*.22f)):0;
-        float split=w-axis-gutter;
+        float split=w-axis-gutter-autoPaneWidth(w,left,axis,d,anchor==Long.MAX_VALUE);
         if(split<=left)return;
         long oldest=rows.get(0).t,newest=rows.get(rows.size()-1).t;
         ChartViewport.Time t=new ChartViewport.Time(anchor,oldest,newest,interval*1000L,visibleBars,left,split);
@@ -203,7 +203,7 @@ public final class MarketChart extends View{
         displayedPrints=0;chartSpan=0;timeViewport=null;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;c.drawColor(DesignSystem.surface(dark));
         Engine.View s=snapshot;if(s==null){text(c,"Ожидание данных",10*d,26*d,13*d,soft());return;}
         List<ChartSeries.Candle> source=s.chartCandles;if(source.isEmpty()){text(c,interval<60?"Ожидание реальных сделок":"Ожидание свечей",10*d,26*d,12*d,soft());return;}
-        float left=8*d,top=(expanded?20:24)*d,bottom=h-(expanded?36:40)*d;
+        float left=8*d,baseTop=(expanded?20:24)*d,bottom=h-(expanded?36:40)*d;
         long width=interval*1000L,newest=source.get(source.size()-1).t,oldest=source.get(0).t;
         if(anchor!=Long.MAX_VALUE)anchor=ChartViewport.bound(anchor,oldest,newest);
         boolean live=anchor==Long.MAX_VALUE;
@@ -214,8 +214,10 @@ public final class MarketChart extends View{
         boolean candidate=current&&s.scalpJournaled;
         p.setTextSize(10*d);
         float axis=Math.max(49*d,Math.min(94*d,p.measureText(fmt(source.get(source.size()-1).c))+12*d));
-        float pane=ChartViewport.scenarioWidth(w-left-axis,d,current);
-        boolean panel=pane>0;
+        boolean auto=scalp&&interval==60&&live&&scenarioLayer;
+        float oldPane=ChartViewport.scenarioWidth(w-left-axis,d,current),autoPane=autoPaneWidth(w,left,axis,d,live);
+        float pane=oldPane+autoPane;boolean panel=oldPane>0;
+        final float top=baseTop+(auto&&autoPane==0?64*d:0);
         float gutter=profileLayer?Math.min(76*d,Math.max(0,(w-axis-left)*.22f)):0;
         float split=w-axis-pane-gutter,priceAxis=split+gutter,right=priceAxis+axis;
         if(split<=left||bottom<=top)return;
@@ -396,10 +398,50 @@ public final class MarketChart extends View{
             }
             p.setTextSize(9*d);text(c,p.measureText(detail)<split-left?detail:legend,left,top-4*d,9*d,soft());
         }
+        if(auto)drawAutoScalp(c,s,now,autoPane>0?right+4*d:left,autoPane>0?w-4*d:split,autoPane>0?top:top-64*d,autoPane>0?bottom:top-12*d,d,autoPane>0);
         if(validatedForecastDisplay()&&!panel&&scalp&&interval==60&&live&&scenarioLayer){
             String state=current?"Панель: мало места":s.scenarioState==ScenarioGuard.State.CONFLICT||s.scenarioState==ScenarioGuard.State.SESSION_RESET||s.scenarioState==ScenarioGuard.State.SELECTION_CHANGED?"Сценарий снят":s.scenarioState==ScenarioGuard.State.EXPIRED?"Сценарий устарел":"Сценарий недоступен";
             text(c,state,left,top-6*d,10*d,soft());
         }
+    }
+    private float autoPaneWidth(float w,float left,float axis,float d,boolean live){
+        return scalp&&interval==60&&live&&scenarioLayer&&w>=500*d?ChartViewport.scenarioWidth(w-left-axis,d,true):0;
+    }
+    private void drawAutoScalp(Canvas c,Engine.View s,long now,float left,float right,float top,float bottom,float d,boolean wide){
+        if(right-left<80*d||bottom-top<38*d)return;
+        AutoScalp.Sample sample=s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())?AutoScalp.Sample.from(s.livePressure,s.quote,s.observed):null;
+        if(sample!=null&&(sample.at>now||now-sample.at>2000))sample=null;
+        AutoScalp.Frame frame=s.autoScalp;
+        c.save();c.clipRect(left,top,right,bottom);
+        p.setColor(DesignSystem.background(dark));c.drawRect(left,top,right,bottom,p);
+        text(c,"AutoScalp · эксперимент",left+3*d,top+11*d,10*d,ink());
+        String state=MarketPresentation.autoKind(sample);
+        text(c,state,left+3*d,top+23*d,9*d,soft());
+        if(wide){
+            float room=(bottom-top-30*d)/2;
+            if(room>=36*d)for(int i=0;i<2;i++){
+                int h=AutoScalp.HORIZONS[i];float y0=top+28*d+i*room,y1=y0+room-3*d;
+                AutoScalp.Forecast f=frame==null?null:frame.compatible(h,now,sample);
+                text(c,"+"+h+"с · "+(f==null?"нет активного":String.format(Locale.US,"%+.2f б.п.",f.estimateBps)),left+3*d,y0+10*d,9*d,ink());
+                if(f==null){text(c,"Набор / отмена / пауза",left+3*d,y0+22*d,9*d,soft());continue;}
+                float px=left+5*d,ex=right-8*d,pt=y0+15*d,pb=y1-14*d;
+                if(pb>pt+8*d){
+                    ChartViewport.Price v=ChartViewport.Price.auto(Math.min(f.anchor,f.low()),Math.max(f.anchor,f.high()),1);
+                    float ay=v.y(f.anchor,pt,pb),cy=v.y(f.center(),pt,pb),lo=v.y(f.low(),pt,pb),hi=v.y(f.high(),pt,pb);
+                    line(c,px,ay,ex,ay,soft(),1,true);
+                    band.reset();band.moveTo(px,ay);band.lineTo(ex,hi);band.lineTo(ex,lo);band.close();p.setColor(0x386f9fc9);c.drawPath(band,p);
+                    line(c,px,ay,ex,cy,DesignSystem.accent(dark),1.5f*d,true);
+                    text(c,fmt(f.low())+"–"+fmt(f.high()),px,y1-2*d,8*d,soft());
+                }
+            }
+        }else{
+            for(int i=0;i<2;i++){
+                int h=AutoScalp.HORIZONS[i];AutoScalp.Forecast f=frame==null?null:frame.compatible(h,now,sample);
+                String v=f==null?"+"+h+"с: нет активного":"+"+h+"с: "+fmt(f.center())+" · "+String.format(Locale.US,"%+.2f б.п.",f.estimateBps);
+                text(c,v,left+3*d,top+(35+i*11)*d,9*d,soft());
+            }
+        }
+        c.restore();
     }
     private void drawStudies(Canvas c,ChartViewport.Time tv,ChartViewport.Price pv,float top,float bottom,float d){
         if(!boll&&!ema&&!vwap&&!range)return;

@@ -64,6 +64,35 @@ public final class MarketPresentation{
         }
         return out+"\nВозраст котировки "+r.quoteAgeMs+" мс · прогнозная сила не проверена";
     }
+    public static String autoKind(AutoScalp.Sample sample){
+        if(sample==null)return "Нет свежего согласованного входа";
+        String side=sample.sign>0?"покупки":"продажи";
+        switch(sample.kind){
+            case ALIGNED:return "Согласование: "+side;
+            case BOOK_TRADE_CONFLICT:return "Сделки ↔ стакан: "+side;
+            case PRICE_CONFLICT:return "Сделки ↔ цена: "+side;
+            case BUILDING:return "Цена в спреде: "+side;
+            default:return "Смешанный поток";
+        }
+    }
+    public static String autoScalp(Engine.View v,long now){
+        if(v==null)return "AutoScalp: нет данных";
+        AutoScalp.Sample sample=AutoScalp.Sample.from(v.livePressure,v.quote,v.observed);
+        if(sample!=null&&(sample.at>now||now-sample.at>2000))sample=null;
+        AutoScalp.Frame frame=v.autoScalp;
+        StringBuilder out=new StringBuilder("AutoScalp · ").append(autoKind(sample)).append("\nЭкспериментальные оценки, не подтверждённый прогноз");
+        if(frame==null||now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return out.append("\nОжидание записанного расчёта").toString();
+        for(int i=0;i<AutoScalp.HORIZONS.length;i++){
+            int h=AutoScalp.HORIZONS[i];AutoScalp.Forecast f=frame.compatible(h,now,sample);AutoScalp.Score score=frame.scores.get(i);
+            out.append("\n+").append(h).append("с: ");
+            if(f!=null)out.append(price(f.center())).append(" · ").append(price(f.low())).append("–").append(price(f.high())).append(" · n=").append(f.categoryN);
+            else out.append("нет активной оценки (набор / отмена / пауза)");
+            out.append(" · оценено ").append(score.n).append(" / пропусков ").append(score.missing);
+            if(score.n>0)out.append(String.format(Locale.US," · MAE %.2f / ноль %.2f / общий %.2f б.п.",score.modelMae,score.zeroMae,score.pooledMae));
+            if(score.rangeN>0)out.append(" · покрытие ").append(score.hits).append("/").append(score.rangeN);
+        }
+        return out.toString();
+    }
     public static String contextBrief(Engine.View v){
         if(v==null)return "Нет наблюдений";
         StringBuilder s=new StringBuilder();for(MarketContext.ClosedFrame f:v.closedFrames){

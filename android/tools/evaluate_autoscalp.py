@@ -2,6 +2,9 @@
 import argparse
 import collections
 import hashlib
+import gzip
+import sqlite3
+import tempfile
 import io
 import json
 import math
@@ -13,11 +16,11 @@ TRACKS = {"NONOVERLAP_TRAIN", "ROLLING_DISPLAY"}
 def finite(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
-def verify(z):
+def verify(z, max_bytes=LIMIT):
     names = z.namelist()
     if len(names) != len(set(names)) or len(names) > 1025:
         raise ValueError("Duplicate or too many ZIP entries")
-    if sum(x.file_size for x in z.infolist()) > LIMIT + 2 * 1024 * 1024:
+    if sum(x.file_size for x in z.infolist()) > max_bytes + 2 * 1024 * 1024:
         raise ValueError("Archive exceeds bounded export size")
     manifest = json.loads(z.read("manifest.json"))
     entries = manifest["entries"]
@@ -42,46 +45,70 @@ def key(row, f):
         raise ValueError("Invalid forecast identity")
     return (row["session"], row["market"], h, at, track)
 
-def evaluate(z):
-    manifest = verify(z)
+def pressure_lines(z):
+    # Read hot JSONL and verified compressed segments. Never use user filenames for extraction.
+    for path in z.namelist():
+        if path.startswith("09_live_pressure/") and path.endswith(".jsonl"):
+            with z.open(path) as stream:
+                yield from stream
+    path = "12_long_term/long-term-evidence.db"
+    if path not in z.namelist():
+        return
+    if path+"-wal" in z.namelist():
+        raise ValueError("Cold store contains WAL; offline recovery required")
+    with tempfile.TemporaryDirectory(prefix="ena-cold-") as directory:
+        from pathlib import Path
+        db = Path(directory)/"cold.db"
+        with z.open(path) as source, db.open("wb") as target:
+            for chunk in iter(lambda:source.read(65536),b""):
+                target.write(chunk)
+        with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True) as conn:
+            conn.execute("PRAGMA query_only=ON")
+            for identity,size,digest,payload in conn.execute("SELECT id,raw_bytes,sha256,gzip FROM evidence WHERE kind='pressure' ORDER BY id"):
+                if not identity.startswith("pressure/") or not 0<size<=1024*1024 or len(payload)>1088*1024:
+                    raise ValueError("Cold segment bounds")
+                with gzip.GzipFile(fileobj=io.BytesIO(payload)) as stream:
+                    raw=stream.read(size+1)
+                if len(raw)!=size or hashlib.sha256(raw).digest()!=digest:
+                    raise ValueError("Cold segment checksum: "+identity)
+                yield from io.BytesIO(raw)
+
+def evaluate(z, max_bytes=LIMIT):
+    manifest = verify(z, max_bytes)
     decisions, outcomes = {}, {}
     duplicates = conflicts = malformed = raw_rows = 0
     bad_keys = set()
-    for path in z.namelist():
-        if not path.startswith("09_live_pressure/") or not path.endswith(".jsonl"):
-            continue
-        with z.open(path) as stream:
-            for line in stream:
-                raw_rows += 1
-                try:
-                    row = json.loads(line)
-                    auto = row.get("auto_scalp")
-                    if not auto:
-                        continue
-                    for f in auto["decisions"]:
-                        k = key(row,f)
-                        if f["at"] != row["at"] or not finite(f["anchor"]) or f["anchor"] <= 0 or not finite(f["estimate_bps"]):
-                            raise ValueError("Decision invalid")
-                        value = (f,auto["version"])
-                        if k in decisions:
-                            duplicates += 1
-                            if decisions[k] != value:
-                                conflicts += 1
-                                bad_keys.add(k)
-                        else:
-                            decisions[k] = value
-                    for o in auto["outcomes"]:
-                        k = key(row,o["forecast"])
-                        value = (o,row.get("label_mid"),row["at"],row.get("generation"))
-                        if k in outcomes:
-                            duplicates += 1
-                            if outcomes[k] != value:
-                                conflicts += 1
-                                bad_keys.add(k)
-                        else:
-                            outcomes[k] = value
-                except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
-                    malformed += 1
+    for line in pressure_lines(z):
+        raw_rows += 1
+        try:
+            row = json.loads(line)
+            auto = row.get("auto_scalp")
+            if not auto:
+                continue
+            for f in auto["decisions"]:
+                k = key(row,f)
+                if f["at"] != row["at"] or not finite(f["anchor"]) or f["anchor"] <= 0 or not finite(f["estimate_bps"]):
+                    raise ValueError("Decision invalid")
+                value = (f,auto["version"])
+                if k in decisions:
+                    duplicates += 1
+                    if decisions[k] != value:
+                        conflicts += 1
+                        bad_keys.add(k)
+                else:
+                    decisions[k] = value
+            for o in auto["outcomes"]:
+                k = key(row,o["forecast"])
+                value = (o,row.get("label_mid"),row["at"],row.get("generation"))
+                if k in outcomes:
+                    duplicates += 1
+                    if outcomes[k] != value:
+                        conflicts += 1
+                        bad_keys.add(k)
+                else:
+                    outcomes[k] = value
+        except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
+            malformed += 1
     stats = collections.defaultdict(collections.Counter)
     previous = {}
     overlaps = 0
@@ -166,17 +193,37 @@ def self_test():
     with zipfile.ZipFile(buf) as z:
         r=evaluate(z)
         assert r["groups"][0]["mae_bps"]==1 and r["groups"][0]["zero_mae_bps"]==0 and r["groups"][0]["counts"]["matured"]==1
+    # Same frozen decision in hot tier and outcome in cold tier.
+    with tempfile.TemporaryDirectory() as d:
+        from pathlib import Path
+        db=Path(d)/"fixture.db"
+        outcome=(json.dumps(end)+"\n").encode()
+        with sqlite3.connect(db) as conn:
+            conn.execute("CREATE TABLE evidence(id TEXT,kind TEXT,raw_bytes INTEGER,sha256 BLOB,gzip BLOB)")
+            conn.execute("INSERT INTO evidence VALUES(?,?,?,?,?)",("pressure/fixture.jsonl","pressure",len(outcome),hashlib.sha256(outcome).digest(),gzip.compress(outcome)))
+        hot=(json.dumps(row)+"\n").encode()
+        cold=db.read_bytes()
+        files={path:hot,"12_long_term/long-term-evidence.db":cold}
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as z:
+            for name,data in files.items():
+                z.writestr(name,data)
+            z.writestr("manifest.json",json.dumps({"entries":[{"path":name,"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()} for name,data in files.items()]}))
+        with zipfile.ZipFile(buf) as z:
+            result=evaluate(z)
+            assert result["groups"][0]["counts"]["matured"]==1 and result["raw_rows"]==2
     print("AutoScalp ZIP evaluator self-test passed")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("zip",nargs="?")
     p.add_argument("--self-test",action="store_true")
+    p.add_argument("--max-gib",type=float,default=.5,help="Explicit local offline verifier input budget; raise for a large ZIP")
     args=p.parse_args()
     if args.self_test:
         self_test()
     elif args.zip:
         with zipfile.ZipFile(args.zip) as z:
-            print(json.dumps(evaluate(z),ensure_ascii=False,indent=2,allow_nan=False))
+            print(json.dumps(evaluate(z,int(args.max_gib*1024**3)),ensure_ascii=False,indent=2,allow_nan=False))
     else:
         p.error("Supply ZIP or --self-test")

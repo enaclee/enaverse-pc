@@ -172,13 +172,19 @@ public final class AutoScalp {
     }
     public static AutoScalp readMemory(DataInput in,long before)throws IOException{
         if(in.readInt()!=MEMORY_VERSION||!VERSION.equals(in.readUTF()))throw new IOException("Checkpoint version");
-        long through=in.readLong();if(through<=0||through>=before||before-through>7L*24*60*60*1000)throw new IOException("Checkpoint expired / future");
+        long through=in.readLong();if(through<=0||through>=before)throw new IOException("Checkpoint future / clock");
+        boolean stale=before-through>7L*24*60*60*1000;
         AutoScalp model=new AutoScalp();model.restoredThrough=through;model.memoryStatus="RESTORED";
         for(Lane lane:model.lanes){
             if(in.readInt()!=lane.h)throw new IOException("Horizon");
             for(Kind k:Kind.values())readMean(in,lane.groups.get(k));readMean(in,lane.pooled);
             readValues(in,lane.residuals,true);readValues(in,lane.ridgeResiduals,true);
             if(lane.ridge!=null){lane.ridge.read(in);lane.quality.read(in);}
+        }
+        if(stale){
+            // Old fitted rows are a warm start only. Require new calibration and recent quality evidence.
+            for(Lane lane:model.lanes){lane.residuals.clear();lane.ridgeResiduals.clear();if(lane.quality!=null)lane.quality.clear();}
+            model.memoryStatus="RESTORED_RECALIBRATION_REQUIRED";
         }
         return model;
     }

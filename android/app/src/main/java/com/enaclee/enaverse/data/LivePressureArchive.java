@@ -10,7 +10,7 @@ import java.util.*;
 
 /** Bounded sampled decision-time observations for later independent testing.
  * Appends off the feed/UI thread. A killed process may leave a truncated final JSONL line; readers must reject it.
- * Retention is rolling; no implied continuous tick history or independently verified predictive skill. */
+ * Hot segments roll into verified compressed cold storage; no implied continuous tick history or independently verified predictive skill. */
 public final class LivePressureArchive {
     public static final String DIR="live-pressure";
     public static final int CAP=72,MAX_SEGMENT_BYTES=512*1024;
@@ -113,7 +113,9 @@ public final class LivePressureArchive {
         File[] entries=dir.listFiles(LivePressureArchive::segment);
         if(entries==null)return false;
         Arrays.sort(entries,Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
-        boolean retained=true;for(int i=0;i<entries.length-CAP;i++)if(!entries[i].delete())retained=false;
+        boolean retained=true;
+        // Move at most one sealed segment per capture; a failure never deletes the source.
+        if(entries.length>CAP){File oldest=entries[0];if(!oldest.equals(file))try{retained=LongTermEvidence.preserve(c,"pressure",oldest);}catch(IOException ex){retained=false;}else retained=false;}
         return retained;
     }
 }

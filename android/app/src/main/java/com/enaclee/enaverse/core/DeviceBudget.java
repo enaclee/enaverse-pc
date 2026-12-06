@@ -30,5 +30,15 @@ public final class DeviceBudget {
         if(budget.sample()!=0)throw new java.io.IOException("Исследование отложено: "+budget.report());
     }
     public synchronized org.json.JSONObject json()throws org.json.JSONException{return measured==null?new org.json.JSONObject().put("state","UNAVAILABLE").put("mode",mode):new org.json.JSONObject(measured.toString()).put("state","OBSERVED");}
+    /** Cache policy only, not a statistical lookback or a hard process RAM quota. */
+    public static int learnerCapacity(long available,long heapHeadroom,boolean low){
+        if(low||heapHeadroom<32L*1024*1024||available<128L*1024*1024)return 2;
+        if(heapHeadroom>=128L*1024*1024&&available>=1024L*1024*1024)return 32;
+        return 16;
+    }
+    public synchronized int learnerCapacity(){
+        sample();Runtime r=Runtime.getRuntime();long headroom=r.maxMemory()-(r.totalMemory()-r.freeMemory());
+        return learnerCapacity(measured==null?0:measured.optLong("available_ram_bytes",0),headroom,measured==null||measured.optBoolean("low_memory",true));
+    }
     public synchronized String report(){return "Ресурсный режим: "+(mode==2?"исследования приостановлены":mode==1?"экономный":"обычный")+" · "+reason;}
 }

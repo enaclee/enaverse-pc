@@ -16,7 +16,7 @@ REQUIRED = {
     "com.enaclee.enaverse.data.HypothesisJournalDeviceTest": {"durableDuplicateAndRetestExecution"},
     "LifecycleStudyDeviceTest": {"fixedFitMaturedLabelsAndTestIsolation", "futureWindowAndInsufficientEvidence", "controlledDriftAndDelayedLabels", "researchChampionGateRejectsWeakOrUnmatchedEvidence", "datasetBoundVerificationRejectsSelfConsistentWrongTraining", "calibrationRefusesAlteredEvidence"},
     "com.enaclee.enaverse.data.ModelLifecycleDeviceTest": {"restartAndBlockedPromotionRace", "interruptedTrainingPreservesReservation", "actualPointerCasAndRollbackFixture"},
-    "com.enaclee.enaverse.data.ResearchZipDeviceTest": {"actualDatabaseArchiveAndManifest","completedPersistentJournalDoesNotBlockExportButUnknownJournalDoes","oneTouchDownloadsExportPublishesVerifiedArchive","segmentRotationAndSessionAuditRetainMissingEvidence","corruptLearningMemoryCannotBecomeTrainingState"},
+    "com.enaclee.enaverse.data.ResearchZipDeviceTest": {"actualDatabaseArchiveAndManifest","completedPersistentJournalDoesNotBlockExportButUnknownJournalDoes","oneTouchDownloadsExportPublishesVerifiedArchive","segmentRotationAndSessionAuditRetainMissingEvidence","corruptLearningMemoryCannotBecomeTrainingState","coldStorageVerifiesBeforeDeletingAndRejectsIdentityConflict"},
     "WorkspaceDeviceTest": {"actualWorkspacesKeepChartAndOfflineStates", "filteredJournalPreservesUnknownAndConflict", "scalpWorkspaceOfflineAndLocalNotes", "nativeChartDrawAndGesturesOnIsolatedObservedFixture", "designSystemTargetsAndTheme"},
     "PerformanceFixtureDeviceTest": {"burstSlowConsumerAndNativeParity", "concurrentBoundedQueueShutdown"},
     "CalibrationDeviceTest": {"intervalRankAndTemperatureHeldOut", "actualCalibrationDagExplanationAndTestIsolation"},

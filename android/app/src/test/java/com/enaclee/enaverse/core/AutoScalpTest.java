@@ -75,4 +75,22 @@ public class AutoScalpTest {
         assertTrue(f.ready());assertEquals(g.estimateBps,f.estimateBps,1e-8);
         try{AutoScalp.readMemory(new java.io.DataInputStream(new java.io.ByteArrayInputStream(b.toByteArray())),end+5000);fail("Future checkpoint");}catch(java.io.IOException expected){}
     }
+    @Test public void oldMemoryRetainsTrainingButRequiresNewCalibration()throws Exception{
+        AutoScalp a=new AutoScalp();long t=100000;
+        for(int i=0;i<=1300;i++)a.step(t+i*5000,buy(t+i*5000,100+i*.001),true);
+        long end=t+1300*5000;java.io.ByteArrayOutputStream b=new java.io.ByteArrayOutputStream();
+        a.writeMemory(new java.io.DataOutputStream(b),end);
+        long now=end+30L*24*60*60*1000;
+        AutoScalp restored=AutoScalp.readMemory(new java.io.DataInputStream(new java.io.ByteArrayInputStream(b.toByteArray())),now);
+        assertEquals("RESTORED_RECALIBRATION_REQUIRED",restored.memoryStatus());
+        AutoScalp.Frame f=restored.step(now,buy(now,100),false);
+        assertTrue(f.scores.get(2).ridgeTrainN>=60);assertEquals(0,f.scores.get(2).ridgeCalN);assertNull(f.visible(60,now));
+    }
+    @Test public void learnerCacheAdaptsToActualResources(){
+        long m=1024L*1024;
+        assertEquals(32,DeviceBudget.learnerCapacity(2048*m,256*m,false));
+        assertEquals(16,DeviceBudget.learnerCapacity(512*m,64*m,false));
+        assertEquals(2,DeviceBudget.learnerCapacity(4096*m,16*m,false));
+        assertEquals(2,DeviceBudget.learnerCapacity(4096*m,256*m,true));
+    }
 }

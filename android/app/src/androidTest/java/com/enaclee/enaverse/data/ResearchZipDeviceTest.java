@@ -47,6 +47,22 @@ public class ResearchZipDeviceTest{
         }finally{removeTree(root);}
     }
     private static void removeTree(File f){File[] children=f.listFiles();if(children!=null)for(File child:children)removeTree(child);f.delete();}
+    @Test public void coldStorageVerifiesBeforeDeletingAndRejectsIdentityConflict()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"cold-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
+        Context c=new ContextWrapper(app){@Override public File getDatabasePath(String name){return new File(root,name);}};
+        File source=new File(root,"pressure-fixture.jsonl");byte[] data="first\n".getBytes(StandardCharsets.UTF_8);
+        try{
+            java.nio.file.Files.write(source.toPath(),data);assertTrue(LongTermEvidence.preserve(c,"pressure",source));assertFalse(source.exists());
+            java.nio.file.Files.write(source.toPath(),data);assertTrue(LongTermEvidence.preserve(c,"pressure",source));assertFalse(source.exists());
+            java.nio.file.Files.write(source.toPath(),"different\n".getBytes(StandardCharsets.UTF_8));
+            try{LongTermEvidence.preserve(c,"pressure",source);fail("Conflicting content accepted");}catch(IOException expected){}
+            assertTrue(source.isFile());
+            try(SQLiteDatabase db=SQLiteDatabase.openDatabase(c.getDatabasePath(LongTermEvidence.NAME).getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY)){
+                assertEquals(1,android.database.DatabaseUtils.longForQuery(db,"SELECT count(*) FROM evidence",null));
+                try(android.database.Cursor r=db.rawQuery("SELECT raw_bytes,gzip FROM evidence",null)){assertTrue(r.moveToFirst());assertArrayEquals(data,LongTermEvidence.expand(r.getBlob(1),r.getInt(0)));}
+            }
+        }finally{removeTree(root);}
+    }
     @Test public void actualDatabaseArchiveAndManifest()throws Exception{
         Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"zip-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
         Context c=new ContextWrapper(app){@Override public File getDatabasePath(String name){return new File(root,name);}@Override public File getFilesDir(){return root;}};
@@ -131,6 +147,7 @@ public class ResearchZipDeviceTest{
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","RUNNING_CHECKPOINT"));
             assertEquals("RUNNING_CHECKPOINT",new JSONObject(new String(java.nio.file.Files.readAllBytes(MarketQualityFile.path(c).toPath()),StandardCharsets.UTF_8)).getString("status"));
             MarketQualityFile.write(c,new JSONObject().put("schema","market-quality-v1").put("status","STOPPED_SNAPSHOT"));
+            File coldFixture=new File(root,"pressure-cold-fixture.jsonl");java.nio.file.Files.write(coldFixture.toPath(),"{\"fixture\":true}\n".getBytes(StandardCharsets.UTF_8));assertTrue(LongTermEvidence.preserve(c,"pressure",coldFixture));
             ResearchZip.build(c,archive,"linear:BTCUSDT","fixture snapshot");
             try(ZipFile f=new ZipFile(archive)){
                 assertNull(f.getEntry("05_datasets/research-datasets/fixture.pending"));assertNotNull(f.getEntry("02_market/enacore7.db"));assertNotNull(f.getEntry("02_market/"+MarketObservationArchive.NAME));assertNotNull(f.getEntry("03_forecasts/"+ScenarioEventJournal.NAME));assertNotNull(f.getEntry("01_snapshot/evaluation-index.json"));
@@ -138,7 +155,7 @@ public class ResearchZipDeviceTest{
                 JSONArray entries=m.getJSONArray("entries");assertEquals(f.size()-1,entries.length());
                 for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String path=e.getString("path");assertFalse(path.contains("assistant"));byte[] bytes=read(f,path);assertEquals(bytes.length,e.getLong("bytes"));assertEquals(ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(bytes)),e.getString("sha256"));}
                 assertArrayEquals(expected,read(f,"05_datasets/research-datasets/fixture.end"));
-                assertNotNull(f.getEntry("10_learning/"+AutoScalpMemory.DIR+"/linear-BTCUSDT.json"));assertNotNull(f.getEntry("01_snapshot/evidence-contract.json"));
+                assertNotNull(f.getEntry("10_learning/"+AutoScalpMemory.DIR+"/linear-BTCUSDT.json"));assertNotNull(f.getEntry("01_snapshot/evidence-contract.json"));assertNotNull(f.getEntry("12_long_term/"+LongTermEvidence.NAME));
                 JSONObject pressureRow=new JSONObject(new String(read(f,pressurePath),StandardCharsets.UTF_8).trim());
                 assertEquals("NO_DATA",pressureRow.getString("state"));assertEquals("OBSERVATION_UNVALIDATED",pressureRow.getString("scope"));
                 assertTrue(pressureRow.isNull("bid"));assertEquals(session,pressureRow.getString("session"));assertEquals(3,pressureRow.getJSONArray("windows").length());

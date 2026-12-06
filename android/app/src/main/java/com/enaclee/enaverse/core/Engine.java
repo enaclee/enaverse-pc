@@ -28,7 +28,7 @@ public final class Engine implements AutoCloseable {
     private final ChartTape chartTape=new ChartTape();
     private long livePressureBucket=-1;private volatile String livePressureStatus="NOT_OBSERVED";
     // Learning is owned by the single live lane, immutable frames published under Engine monitor.
-    private final Map<String,AutoScalp> autoLearners=new LinkedHashMap<>();private String autoMarket="",lastAutoMarket="";private long autoGeneration,autoFrameGeneration=-1,lastAutoGeneration=-1;private AutoScalp.Frame autoFrame;
+    private final Map<String,AutoScalp> autoLearners=new LinkedHashMap<>(16,.75f,true);private String autoMarket="",lastAutoMarket="";private long autoGeneration,autoFrameGeneration=-1,lastAutoGeneration=-1;private AutoScalp.Frame autoFrame;
     private long automaticFeatureBucket=-1;private volatile String automaticFeatureStatus="NOT_OBSERVED";
     private long observationMinute=-1;private volatile String observationStatus="Rolling observations: waiting";
     private static class Feed{
@@ -121,9 +121,11 @@ public final class Engine implements AutoCloseable {
             AutoScalp learner=autoLearners.get(id);
             if(learner==null){
                 learner=com.enaclee.enaverse.data.LivePressureArchive.warmStart(qualityContext,id,prepareAt,scenarioSession);
-                if(autoLearners.size()>=16)autoLearners.remove(autoLearners.keySet().iterator().next());
                 autoLearners.put(id,learner);
             }
+            int cacheLimit=deviceBudget.learnerCapacity();
+            // Evict only inactive in-memory instances; committed learning/raw observations stay on disk.
+            while(autoLearners.size()>cacheLimit){String oldest=autoLearners.keySet().iterator().next();if(oldest.equals(id))break;autoLearners.remove(oldest);}
             phase="SNAPSHOT";
             // Read disk before obtaining the decision snapshot. No stale first sample after warm-start.
             final long now,elapsed;final Quote q,l1;final LiveMarketState.Snapshot observed;final LivePressure.Result result;final boolean instrumentReady;final LiveCrossContext.Snapshot cross;final LivePressure.Liquidity liquidity;

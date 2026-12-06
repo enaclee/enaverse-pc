@@ -26,6 +26,7 @@ final class MinuteQuality {
         double r=Math.abs(actual-f.ridgeBps);push(ridgeErrors.get(f.kind),r,AutoScalp.CAP);
         if(!replay){Error e=new Error(r,c,Math.abs(actual),f.ready(),f.ready()&&Math.abs(actual-f.estimateBps)<=f.radiusBps);push(global,e,CAP);push(groups.get(f.kind),e,CAP);}
     }
+    void clear(){global.clear();for(AutoScalp.Kind k:AutoScalp.Kind.values()){groups.get(k).clear();ridgeErrors.get(k).clear();categoryErrors.get(k).clear();}}
     Stats global(){return new Stats(global);}
     Stats kind(AutoScalp.Kind k){return new Stats(groups.get(k));}
     String state(AutoScalp.Kind k){Stats a=global(),b=kind(k);boolean badA=a.ridgeBad(MIN_GLOBAL),badB=b.ridgeBad(MIN_KIND);

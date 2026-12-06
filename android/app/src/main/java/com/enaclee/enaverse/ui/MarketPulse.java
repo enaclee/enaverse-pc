@@ -8,7 +8,8 @@ import com.enaclee.enaverse.core.*;
 public final class MarketPulse extends View{
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private MarketChart.PanelFrame frame;
-    private boolean deltaMode;
+    private boolean deltaMode,dark=true;
+    public void theme(boolean dark){this.dark=dark;postInvalidateOnAnimation();}
     public void deltaMode(boolean enabled){deltaMode=enabled;postInvalidateOnAnimation();}
     public MarketPulse(Context c){super(c);setContentDescription("Наблюдавшиеся исполнения · общий диапазон со свечами");}
     public void update(MarketChart.PanelFrame f){frame=f;postInvalidateOnAnimation();}
@@ -19,7 +20,7 @@ public final class MarketPulse extends View{
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
         MarketChart.PanelFrame f=frame;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;
-        int ink=f!=null&&!f.dark?0xff656565:0xffaaaaaa;
+        boolean night=f==null?dark:f.dark;int ink=DesignSystem.muted(night);c.drawColor(DesignSystem.surface(night));
         if(f==null||f.snapshot==null||f.time==null||f.width<=0){text(c,"Ожидание общего графика",4*d,16*d,11*d,ink);return;}
         ChartViewport.Time tv=f.time;float ratio=w/f.width,left=tv.left*ratio,right=tv.right*ratio;
         float top=24*d,bottom=h-10*d,zero=(top+bottom)/2;
@@ -41,8 +42,8 @@ public final class MarketPulse extends View{
             float x=tv.x(row.t)*ratio,r=tv.x(row.t+Market.MIN)*ratio;
             float padding=Math.min(d,(r-x)*.12f);x+=padding;r-=padding;
             if(r<=x)continue;
-            p.setColor(row.partial?0x7722a06b:0xff22a06b);c.drawRect(x,zero-(float)(row.buy/max)*(zero-top),r,zero,p);
-            p.setColor(row.partial?0x77d45e5e:0xffd45e5e);c.drawRect(x,zero,r,zero+(float)(row.sell/max)*(bottom-zero),p);
+            p.setColor(row.partial?(DesignSystem.buy(f.dark)&0xffffff)|0x77000000:DesignSystem.buy(f.dark));c.drawRect(x,zero-(float)(row.buy/max)*(zero-top),r,zero,p);
+            p.setColor(row.partial?(DesignSystem.sell(f.dark)&0xffffff)|0x77000000:DesignSystem.sell(f.dark));c.drawRect(x,zero,r,zero+(float)(row.sell/max)*(bottom-zero),p);
         }
         if(f.selection>=tv.start&&f.selection<tv.end){float x=tv.x(f.selection+tv.width/2)*ratio;p.setColor(ink);c.drawLine(x,top,x,bottom,p);}
         c.restore();
@@ -63,7 +64,7 @@ public final class MarketPulse extends View{
         for(FlowSeries.Point row:rows){
             float x=tv.x(row.t)*ratio,r=tv.x(row.t+Market.MIN)*ratio,center=(x+r)/2;
             float pad=Math.min(d,(r-x)*.12f),dy=(float)(row.delta/md)*(middle-top)*.43f;
-            p.setColor(row.delta>=0?(row.partial?0x7722a06b:0xff22a06b):(row.partial?0x77d45e5e:0xffd45e5e));
+            p.setColor(row.delta>=0?(row.partial?(DesignSystem.buy(f.dark)&0xffffff)|0x77000000:DesignSystem.buy(f.dark)):(row.partial?(DesignSystem.sell(f.dark)&0xffffff)|0x77000000:DesignSystem.sell(f.dark)));
             if(dy!=0&&r-pad>x+pad)c.drawRect(x+pad,Math.min(zero,zero-dy),r-pad,Math.max(zero,zero-dy),p);
             Market.Bar bar=bars.get(row.t);if(!row.partial&&bar!=null&&row.delta!=0&&Double.compare(bar.c,bar.o)*Math.signum(row.delta)<0){opposing++;p.setColor(0xffd5a35b);c.drawCircle(center,zero,1.7f*d,p);}
             if(f.selection==row.t)chosen=row;

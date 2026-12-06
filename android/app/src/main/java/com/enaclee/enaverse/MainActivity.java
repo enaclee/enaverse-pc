@@ -3,6 +3,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import com.enaclee.enaverse.ui.MicrostructureChart;
+import com.enaclee.enaverse.ui.DesignSystem;
 import android.net.Uri;
 import java.io.*;
 import com.enaclee.enaverse.data.Store;
@@ -106,7 +107,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
     @Override protected void onStop(){saveViewport();visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override protected void onDestroy(){if(microDialog!=null)microDialog.dismiss();if(Build.VERSION.SDK_INT>=33)updateBackCallback(false);snapshots.shutdownNow();super.onDestroy();}
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);windowMode();}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);windowMode();if(!full&&microDialog==null&&chart!=null){saveViewport();build();render();}}
     private boolean handleInternalBack(){if(full){toggleFull();return true;}if(workspace!=Workspace.MARKET){selectWorkspace(workspace==Workspace.RESEARCH||workspace==Workspace.HISTORY?Workspace.EXPORT:Workspace.MARKET);return true;}return false;}
     // Android 8–12 have no OnBackInvokedDispatcher; keep their framework Back behavior.
     @SuppressWarnings("deprecation")
@@ -124,21 +125,26 @@ public final class MainActivity extends Activity {
     private void syncBack(){if(Build.VERSION.SDK_INT>=33)updateBackCallback(full||workspace!=Workspace.MARKET);}
     private void detach(){if(listening!=null){listening.listen(null);listening=null;}}
     private Engine engine(){return service==null?null:service.engine();}
-    private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
-    private int fg(){return dark?0xfffafafa:0xff09090b;}private int bg(){return dark?Color.BLACK:0xfffafafa;}
-    private int surface(){return dark?0xff101010:Color.WHITE;}private int muted(){return dark?0xffa3a3a3:0xff52525b;}
-    private int border(){return dark?0xff303030:0xffe4e4e7;}
-    private GradientDrawable shape(int color,int edge,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));d.setStroke(dp(1),edge);return d;}
-    private TextView text(String s,int size,boolean secondary){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(secondary?muted():fg());v.setLineSpacing(dp(3),1f);v.setPadding(0,dp(3),0,dp(3));return v;}
-    private void set(TextView v,String s){if(v!=null&&!s.contentEquals(v.getText()))v.setText(s);}
-    private Button btn(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(13);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(10),dp(5),dp(10),dp(5));b.setElevation(0);style(b,false);return b;}
-    private void style(Button b,boolean active){if(b.getTag() instanceof Boolean&&((Boolean)b.getTag())==active)return;b.setTag(active);b.setTextColor(active?bg():fg());b.setBackground(shape(active?fg():surface(),active?fg():border(),6));b.setBackgroundTintList(null);}
+    private int dp(float x){return DesignSystem.dp(this,x);}
+    private int widthDp(){return getResources().getConfiguration().screenWidthDp;}
+    private int pageInset(){return DesignSystem.pageInset(widthDp());}
+    private int fg(){return DesignSystem.ink(dark);}private int bg(){return DesignSystem.background(dark);}
+    private int surface(){return DesignSystem.surface(dark);}private int muted(){return DesignSystem.muted(dark);}
+    private int border(){return DesignSystem.border(dark);}
+    private GradientDrawable shape(int color,int edge,int radius){return DesignSystem.shape(this,color,edge,radius);}
+    private AlertDialog.Builder dialog(){return new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);}
+    private TextView text(String s,int size,boolean secondary){TextView v=new TextView(this);v.setText(s);DesignSystem.typography(v,size,secondary,dark);v.setPadding(0,dp(DesignSystem.XS),0,dp(DesignSystem.XS));return v;}
+    private void set(TextView v,String s){if(v!=null&&!s.contentEquals(v.getText()))v.setText(s);if(v!=null&&(v==maintenanceStatus||v==marketUnknown||v==pulseSummary||v==footprint))v.setVisibility(s.isEmpty()?View.GONE:View.VISIBLE);}
+    private Button btn(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);DesignSystem.typography(b,DesignSystem.CONTROL,false,dark);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setGravity(Gravity.CENTER);b.setElevation(0);style(b,false);return b;}
+    private void style(Button b,boolean active){if(b.getTag() instanceof Boolean&&((Boolean)b.getTag())==active)return;b.setTag(active);DesignSystem.control(b,dark,active);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private LinearLayout horizontal(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
-    private void addButton(LinearLayout row,Button b){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,0,dp(6),0);row.addView(b,lp);}
-    private void horizontalScroll(LinearLayout parent,LinearLayout row){HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);scroll.addView(row);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);parent.addView(scroll,lp);}
-    private LinearLayout card(String title){LinearLayout box=column();box.setPadding(dp(13),dp(10),dp(13),dp(10));box.setBackground(shape(surface(),border(),10));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(10);root.addView(box,lp);TextView header=text(title,15,false);header.setTypeface(null,Typeface.BOLD);box.addView(header);return box;}
-    private TextView cardBody(String title){LinearLayout box=card(title);TextView body=text("—",14,false);box.addView(body);return body;}
+    private void addButton(LinearLayout row,Button b){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,0,dp(DesignSystem.XS),0);row.addView(b,lp);}
+    private HorizontalScrollView scroller(LinearLayout row){HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);scroll.setFillViewport(false);scroll.addView(row,new android.widget.FrameLayout.LayoutParams(-2,-2));return scroll;}
+    private void horizontalScroll(LinearLayout parent,LinearLayout row){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(DesignSystem.XS);parent.addView(scroller(row),lp);}
+    private void section(LinearLayout parent,View view,int height){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,height<0?height:dp(height));lp.bottomMargin=dp(DesignSystem.S);parent.addView(view,lp);}
+    private LinearLayout card(String title){LinearLayout box=column();box.setPadding(dp(DesignSystem.L),dp(DesignSystem.M),dp(DesignSystem.L),dp(DesignSystem.M));box.setBackground(shape(surface(),border(),DesignSystem.CARD_RADIUS));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(DesignSystem.M);root.addView(box,lp);TextView header=text(title,DesignSystem.TITLE,false);header.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));if(Build.VERSION.SDK_INT>=28)header.setAccessibilityHeading(true);box.addView(header);return box;}
+    private TextView cardBody(String title){LinearLayout box=card(title);TextView body=text("—",DesignSystem.BODY,false);box.addView(body);return body;}
     private TextView collapsible(String title,String hint,boolean opened,Runnable action){LinearLayout box=card(title);Button toggle=btn(opened?"Свернуть":"Подробнее");if(title.startsWith("Выбранная свеча"))footToggle=toggle;box.addView(toggle);TextView body=text(hint,13,false);body.setVisibility(opened?View.VISIBLE:View.GONE);box.addView(body);toggle.setOnClickListener(v->{action.run();boolean open=body.getVisibility()!=View.VISIBLE;body.setVisibility(open?View.VISIBLE:View.GONE);toggle.setText(open?"Свернуть":"Подробнее");render();});return body;}
     private void windowMode(){
         Window window=getWindow();
@@ -156,7 +162,7 @@ public final class MainActivity extends Activity {
     private void protectInsets(View target,boolean immersive){
         ViewCompat.setOnApplyWindowInsetsListener(target,(v,i)->{
             Insets safe=i.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout());
-            int side=immersive?dp(8):0,vertical=immersive?dp(3):0;
+            int side=immersive?dp(DesignSystem.S):0,vertical=immersive?dp(DesignSystem.XS):0;
             v.setPadding(side+safe.left,vertical+safe.top,side+safe.right,vertical+safe.bottom);return i;
         });
         ViewCompat.requestApplyInsets(target);
@@ -182,31 +188,31 @@ public final class MainActivity extends Activity {
     private void refreshStudyButtons(){for(Map.Entry<String,Button> e:studyButtons.entrySet()){if(e.getKey().equals("FILTER"))e.getValue().setText("×"+printFilter);else style(e.getValue(),studyActive(e.getKey()));}}
     private void showPrintFilter(){
         int[] values={1,2,5};int index=printFilter==5?2:printFilter==2?1:0;
-        new AlertDialog.Builder(this).setTitle("Крупные исполнения: порог от P99").setSingleChoiceItems(new String[]{"Авто ×1","×2","×5"},index,(dialog,i)->{
+        dialog().setTitle("Крупные исполнения: порог от P99").setSingleChoiceItems(new String[]{"Авто ×1","×2","×5"},index,(dialog,i)->{
             printFilter=values[i];saveStudies();dialog.dismiss();
         }).setNegativeButton("Отмена",null).show();
     }
     private void showStudies(){
         String[] keys={"OF","BOLL","EMA","VWAP","RNG","LVL","VP"};
         boolean[] active=new boolean[keys.length];for(int i=0;i<keys.length;i++)active[i]=studyActive(keys[i]);
-        new AlertDialog.Builder(this).setTitle("Слои графика").setMultiChoiceItems(new String[]{"Крупные исполнения","BOLL (20, 2)","EMA 20","VWAP ≈ HLC3 / 20м","Диапазон 10 свечей","Уровни","Volume Profile"},active,(d,i,on)->{if(studyActive(keys[i])!=on)toggleStudy(keys[i]);})
+        dialog().setTitle("Слои графика").setMultiChoiceItems(new String[]{"Крупные исполнения","BOLL (20, 2)","EMA 20","VWAP ≈ HLC3 / 20м","Диапазон 10 свечей","Уровни","Volume Profile"},active,(d,i,on)->{if(studyActive(keys[i])!=on)toggleStudy(keys[i]);})
             .setNeutralButton("Фильтр OF",(d,w)->showPrintFilter()).setPositiveButton("Готово",null).show();
     }
     private void addStudyRail(LinearLayout plot){
         ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
         LinearLayout rail=column();scroll.addView(rail);
         for(String key:new String[]{"OF","FILTER","BOLL","EMA","VWAP","RNG","LVL","VP","FP","HM"}){
-            Button b=btn(key.equals("FILTER")?"×"+printFilter:key);b.setTextSize(10);b.setMinHeight(dp(34));b.setMinimumHeight(dp(34));b.setPadding(dp(2),0,dp(2),0);
+            Button b=smallControl(key.equals("FILTER")?"×"+printFilter:key);b.setTextSize(12);
             b.setContentDescription(key.equals("FILTER")?"Фильтр крупных исполнений":key.equals("FP")?"Footprint на весь экран":key.equals("HM")?"Heatmap на весь экран":key);
             rail.addView(b,new LinearLayout.LayoutParams(-1,-2));
             if(key.equals("FP")||key.equals("HM"))b.setOnClickListener(v->openMicro(key.equals("FP")?MicrostructureChart.Mode.FOOTPRINT:MicrostructureChart.Mode.HEATMAP));
             else{studyButtons.put(key,b);b.setOnClickListener(v->{if(key.equals("FILTER"))showPrintFilter();else toggleStudy(key);});}
         }
-        plot.addView(scroll,new LinearLayout.LayoutParams(dp(54),-1));refreshStudyButtons();
+        LinearLayout.LayoutParams railParams=new LinearLayout.LayoutParams(dp(64),-1);railParams.leftMargin=dp(DesignSystem.XS);plot.addView(scroll,railParams);refreshStudyButtons();
     }
     private int chartMode(){return layers[1]?1:layers[2]?2:0;}
     private void layerDialog(){
-        new AlertDialog.Builder(this).setTitle("Основной график").setSingleChoiceItems(new String[]{"Свечи","Volume Profile","Свечи + уровни"},chartMode(),(dialog,index)->{
+        dialog().setTitle("Основной график").setSingleChoiceItems(new String[]{"Свечи","Volume Profile","Свечи + уровни"},chartMode(),(dialog,index)->{
             layers=new boolean[]{false,index==1,index==2,false};
             getPreferences(MODE_PRIVATE).edit().putBoolean("profileOnly",index==1).putBoolean("structureOnly",index==2).apply();
             layoutRevision++;syncChartMode();refreshStudyButtons();dialog.dismiss();render();
@@ -215,34 +221,34 @@ public final class MainActivity extends Activity {
     private void addExecutionPanel(LinearLayout parent){
         liveFootprint=new com.enaclee.enaverse.ui.MicrostructureChart(this,com.enaclee.enaverse.ui.MicrostructureChart.Mode.FOOTPRINT);
         liveHeatmap=new com.enaclee.enaverse.ui.MicrostructureChart(this,com.enaclee.enaverse.ui.MicrostructureChart.Mode.HEATMAP);
-        liveHeatmap.preferredHeatWindow(heatPreset);
-        LinearLayout fpTools=horizontal();TextView fpTitle=text("Footprint",12,true);fpTools.addView(fpTitle,new LinearLayout.LayoutParams(0,-2,1));
+        liveFootprint.update(null,dark,null);liveHeatmap.update(null,dark,null);liveHeatmap.preferredHeatWindow(heatPreset);
+        LinearLayout fpTools=horizontal();TextView fpTitle=text("Footprint",DesignSystem.TITLE,false);if(Build.VERSION.SDK_INT>=28)fpTitle.setAccessibilityHeading(true);fpTools.addView(fpTitle,new LinearLayout.LayoutParams(0,-2,1));
         Button fpFull=smallControl("На весь экран");fpFull.setContentDescription("Footprint на весь экран");fpFull.setOnClickListener(v->openMicro(MicrostructureChart.Mode.FOOTPRINT));fpTools.addView(fpFull);parent.addView(fpTools);
-        parent.addView(liveFootprint,new LinearLayout.LayoutParams(-1,dp(300)));
+        section(parent,liveFootprint,DesignSystem.panelHeight(widthDp(),320,384));
         LinearLayout heatTools=horizontal();
-        TextView heatTitle=text("Масштаб Heatmap",12,true);heatTools.addView(heatTitle,new LinearLayout.LayoutParams(0,-2,1));
+        TextView heatTitle=text("Heatmap",DesignSystem.TITLE,false);if(Build.VERSION.SDK_INT>=28)heatTitle.setAccessibilityHeading(true);heatTools.addView(heatTitle,new LinearLayout.LayoutParams(0,-2,1));
         Button hmFull=smallControl("На весь экран");hmFull.setContentDescription("Heatmap на весь экран");hmFull.setOnClickListener(v->openMicro(MicrostructureChart.Mode.HEATMAP));heatTools.addView(hmFull);
-        parent.addView(heatTools);addHeatTools(parent,liveHeatmap);parent.addView(liveHeatmap,new LinearLayout.LayoutParams(-1,dp(260)));
-        pulse=new com.enaclee.enaverse.ui.MarketPulse(this);pulse.setTag("market-flow-panel");pulse.deltaMode(true);
-        parent.addView(pulse,new LinearLayout.LayoutParams(-1,dp(156)));
+        parent.addView(heatTools);addHeatTools(parent,liveHeatmap);section(parent,liveHeatmap,DesignSystem.panelHeight(widthDp(),280,352));
+        pulse=new com.enaclee.enaverse.ui.MarketPulse(this);pulse.setTag("market-flow-panel");pulse.deltaMode(true);pulse.theme(dark);
+        section(parent,pulse,176);
         for(com.enaclee.enaverse.ui.AnalyticsPanel.Mode mode:com.enaclee.enaverse.ui.AnalyticsPanel.Mode.values()){
             if(mode==com.enaclee.enaverse.ui.AnalyticsPanel.Mode.NONE)continue;
             com.enaclee.enaverse.ui.AnalyticsPanel panel=new com.enaclee.enaverse.ui.AnalyticsPanel(this);
-            panel.setTag("market-analytics-"+mode.name());panel.mode(mode);analytics.add(panel);
-            parent.addView(panel,new LinearLayout.LayoutParams(-1,dp(mode==com.enaclee.enaverse.ui.AnalyticsPanel.Mode.FORECAST?104:156)));
+            panel.setTag("market-analytics-"+mode.name());panel.mode(mode);panel.theme(dark);analytics.add(panel);
+            section(parent,panel,mode==com.enaclee.enaverse.ui.AnalyticsPanel.Mode.FORECAST?120:176);
         }
         chart.onPanelFrame(frame->{pulse.update(frame);for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.update(frame);});
     }
-    private Button smallControl(String label){Button b=btn(label);b.setTextSize(11);b.setMinHeight(dp(34));b.setMinimumHeight(dp(34));b.setPadding(dp(7),0,dp(7),0);return b;}
+    private Button smallControl(String label){Button b=btn(label);b.setTextSize(12);return b;}
     private void addHeatTools(LinearLayout parent,MicrostructureChart target){
         LinearLayout row=horizontal();
         for(int seconds:new int[]{60,180,300,600}){
-            Button b=smallControl(seconds/60+"м");b.setContentDescription("Heatmap "+seconds/60+" минут");
-            b.setOnClickListener(v->{heatPreset=seconds;getPreferences(MODE_PRIVATE).edit().putInt("heatPreset",seconds).apply();target.preferredHeatWindow(seconds);if(liveHeatmap!=null&&liveHeatmap!=target)liveHeatmap.preferredHeatWindow(seconds);});
+            Button b=smallControl(seconds/60+"м");b.setContentDescription("Heatmap "+seconds/60+" минут");style(b,seconds==heatPreset);
+            b.setOnClickListener(v->{heatPreset=seconds;getPreferences(MODE_PRIVATE).edit().putInt("heatPreset",seconds).apply();target.preferredHeatWindow(seconds);if(liveHeatmap!=null&&liveHeatmap!=target)liveHeatmap.preferredHeatWindow(seconds);for(int i=0;i<row.getChildCount()-1;i++){View child=row.getChildAt(i);if(child instanceof Button)style((Button)child,child==b);}});
             addButton(row,b);
         }
         Button reset=smallControl("↺");reset.setContentDescription("Сброс масштаба Heatmap");reset.setOnClickListener(v->target.resetHeat());row.addView(reset);
-        parent.addView(row);
+        horizontalScroll(parent,row);
     }
     private void openMicro(MicrostructureChart.Mode mode){
         if(microDialog!=null)return;
@@ -264,7 +270,7 @@ public final class MainActivity extends Activity {
         if(liveHeatmap!=null)liveHeatmap.update(view,dark,evidence);
         if(expandedMicro!=null)expandedMicro.update(view,dark,evidence);
     }
-    private void compactChartControl(Button b){if(full){b.setMinimumHeight(dp(30));b.setMinHeight(dp(30));b.setPadding(dp(6),0,dp(6),0);b.setTextSize(11);}}
+    private void compactChartControl(Button b){if(full)b.setTextSize(12);}
     private void toolbar(LinearLayout parent){
         intervalRow=horizontal();intervals.clear();for(int sec:ChartSeries.INTERVALS){Button b=btn(MarketChart.label(sec));compactChartControl(b);intervals.put(sec,b);style(b,sec==interval);b.setOnClickListener(v->setInterval(sec));addButton(intervalRow,b);}horizontalScroll(parent,intervalRow);
         if(full)return;
@@ -276,40 +282,47 @@ public final class MainActivity extends Activity {
     private void build(){
         layoutRevision++;studyButtons.clear();panels.clear();navigation.clear();chartPanel=null;workspaceScroll=null;marketFacts=marketUnknown=historyIntro=null;pulse=null;analytics.clear();liveFootprint=liveHeatmap=null;pulseSummary=null;footprint=null;fullInfo=null;
         windowMode();sourceKey="";assets.clear();sources.clear();scalpCard=null;scalpInfo=null;
-        root=column();root.setBackgroundColor(bg());root.setPadding(dp(12),dp(10),dp(12),dp(10));
+        root=column();root.setBackgroundColor(bg());root.setPadding(dp(pageInset()),dp(DesignSystem.S),dp(pageInset()),dp(DesignSystem.L));
         if(full){
             ScrollView fullScroll=new ScrollView(this);fullScroll.setFillViewport(true);fullScroll.setVerticalScrollBarEnabled(false);fullScroll.addView(root);setContentView(fullScroll);protectInsets(root,true);
             LinearLayout header=column(),top=horizontal();root.addView(header);header.addView(top);
-            price=text(selected,16,false);price.setSingleLine(true);price.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(price,new LinearLayout.LayoutParams(0,-2,1));
+            price=text(selected,DesignSystem.TITLE,false);price.setMaxLines(2);price.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(price,new LinearLayout.LayoutParams(0,-2,1));
             Button layer=btn("График"),minus=btn("−"),plus=btn("+"),exit=btn("Выйти");
-            for(Button button:Arrays.asList(layer,minus,plus,exit)){compactChartControl(button);addButton(top,button);}
+            LinearLayout actions=horizontal();for(Button button:Arrays.asList(layer,minus,plus,exit)){compactChartControl(button);addButton(actions,button);}
+            HorizontalScrollView actionScroll=scroller(actions);top.addView(actionScroll,new LinearLayout.LayoutParams(-2,-2));
+            final TextView fullPrice=price;
+            top.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                boolean stack=(r-l)<dp(440)||getResources().getConfiguration().fontScale>1.3f;
+                int wanted=stack?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL;
+                if(top.getOrientation()!=wanted){top.setOrientation(wanted);fullPrice.setLayoutParams(stack?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));actionScroll.setLayoutParams(new LinearLayout.LayoutParams(stack?-1:-2,-2));}
+            });
             layer.setOnClickListener(v->layerDialog());minus.setOnClickListener(v->chart.zoom(.75f));plus.setOnClickListener(v->chart.zoom(1.33f));exit.setOnClickListener(v->toggleFull());
-            toolbar(header);
-            chart=new MarketChart(this);chart.setTag("market-chart");chart.setContentDescription("График рынка; касание — свеча; масштаб двумя пальцами; двойное касание — к текущей цене");
+            LinearLayout timeAndCalc=horizontal();header.addView(timeAndCalc);LinearLayout times=column();timeAndCalc.addView(times,new LinearLayout.LayoutParams(0,-2,1));toolbar(times);
+            Button lower=smallControl("Расчёты ↓");timeAndCalc.addView(lower);
+            chart=new MarketChart(this);chart.update(null,dark);chart.setTag("market-chart");chart.setContentDescription("График рынка; касание — свеча; масштаб двумя пальцами; двойное касание — к текущей цене");
             chart.expanded(true);chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);
             LinearLayout plot=horizontal();root.addView(plot,new LinearLayout.LayoutParams(-1,dp(260)));plot.addView(chart,new LinearLayout.LayoutParams(0,-1,1));addStudyRail(plot);
-            Button lower=btn("Расчёты ↓");compactChartControl(lower);root.addView(lower);
-            fullInfo=text("",13,false);root.addView(fullInfo);
+            fullInfo=text("",DesignSystem.BODY,false);fullInfo.setPadding(dp(DesignSystem.S),dp(DesignSystem.M),dp(DesignSystem.S),dp(DesignSystem.M));fullInfo.setBackground(shape(surface(),border(),DesignSystem.CARD_RADIUS));section(root,fullInfo,-2);
             Button upper=btn("↑ К графику");compactChartControl(upper);root.addView(upper);
             addExecutionPanel(root);
             lower.setOnClickListener(v->fullScroll.smoothScrollTo(0,fullInfo.getTop()));upper.setOnClickListener(v->fullScroll.smoothScrollTo(0,0));
             final MarketChart expandedChart=chart;final LinearLayout expandedRoot=root;
             Runnable resize=()->{
                 if(chart!=expandedChart||!full)return;
-                int h=Math.max(dp(120),fullScroll.getHeight()-expandedRoot.getPaddingTop()-expandedRoot.getPaddingBottom()-header.getHeight()-lower.getHeight());
+                int h=Math.max(dp(120),fullScroll.getHeight()-expandedRoot.getPaddingTop()-expandedRoot.getPaddingBottom()-header.getHeight());
                 ViewGroup.LayoutParams lp=plot.getLayoutParams();if(h>0&&lp.height!=h){lp.height=h;plot.setLayoutParams(lp);}
             };
             fullScroll.addOnLayoutChangeListener((v,l,t,r,bot,ol,ot,or,ob)->resize.run());header.addOnLayoutChangeListener((v,l,t,r,bot,ol,ot,or,ob)->resize.run());fullScroll.post(resize);
             return;}
         LinearLayout content=root,shell=column();shell.setBackgroundColor(bg());setContentView(shell);
         protectInsets(shell,false);
-        LinearLayout title=horizontal();title.setPadding(dp(12),dp(4),dp(12),dp(2));TextView name=text("enaverse",25,false);name.setTypeface(null,Typeface.BOLD);title.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        workspaceTitle=text(workspace.label,14,true);title.addView(workspaceTitle);Button menu=btn("⋯");menu.setContentDescription("Настройки");menu.setOnClickListener(v->selectWorkspace(Workspace.SETTINGS));title.addView(menu);shell.addView(title);
+        LinearLayout title=horizontal();title.setPadding(dp(pageInset()),dp(DesignSystem.XS),dp(pageInset()),dp(DesignSystem.XS));TextView name=text("enaverse",DesignSystem.BRAND,false);name.setTypeface(null,Typeface.BOLD);title.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        workspaceTitle=text(workspace.label,DesignSystem.CAPTION,true);workspaceTitle.setPadding(dp(DesignSystem.S),0,dp(DesignSystem.S),0);title.addView(workspaceTitle);Button menu=btn("⋯");menu.setContentDescription("Настройки");menu.setOnClickListener(v->selectWorkspace(Workspace.SETTINGS));title.addView(menu);shell.addView(title);
         workspaceScroll=new ScrollView(this);workspaceScroll.setFillViewport(true);workspaceScroll.setBackgroundColor(bg());workspaceScroll.addView(content);shell.addView(workspaceScroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout nav=horizontal();nav.setPadding(dp(6),dp(4),dp(6),dp(4));
+        LinearLayout nav=horizontal();nav.setPadding(dp(pageInset()),dp(DesignSystem.XS),dp(pageInset()),dp(DesignSystem.XS));nav.setBackgroundColor(surface());
         for(Workspace w:new Workspace[]{Workspace.MARKET,Workspace.EXPORT,Workspace.SETTINGS}){
-            Button button=btn(w.label);button.setTextSize(11);button.setPadding(dp(2),dp(4),dp(2),dp(4));button.setContentDescription(w.label);button.setId(View.generateViewId());navigation.put(w,button);
-            button.setOnClickListener(v->selectWorkspace(w));nav.addView(button,new LinearLayout.LayoutParams(0,-2,1));
+            Button button=btn(w.label);button.setTextSize(12);button.setContentDescription(w.label);button.setId(View.generateViewId());navigation.put(w,button);
+            button.setOnClickListener(v->selectWorkspace(w));LinearLayout.LayoutParams navParams=new LinearLayout.LayoutParams(0,-2,1);if(w!=Workspace.SETTINGS)navParams.rightMargin=dp(DesignSystem.XS);nav.addView(button,navParams);
         }shell.addView(nav);
         shell.requestApplyInsets();
         root=content;marketHeader=column();content.addView(marketHeader);root=marketHeader;
@@ -318,12 +331,12 @@ public final class MainActivity extends Activity {
         assetRow=horizontal();for(String a:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE","GOLD")){Button b=btn(a);assets.put(a,b);b.setOnClickListener(v->choose("linear:"+(a.equals("GOLD")?"XAUUSDT":a+"USDT")));addButton(assetRow,b);}horizontalScroll(root,assetRow);
         sourceRow=horizontal();horizontalScroll(root,sourceRow);root=content;
         chartPanel=column();chartPanel.setTag("panel-CHART");content.addView(chartPanel);root=chartPanel;
-        LinearLayout quote=horizontal();price=text("—",24,false);price.setTypeface(null,Typeface.BOLD);quote.addView(price,new LinearLayout.LayoutParams(0,-2,1));quoteNote=text("Нет котировки",12,true);quote.addView(quoteNote);root.addView(quote);
+        LinearLayout quote=horizontal();price=text("—",DesignSystem.PRICE,false);price.setTypeface(null,Typeface.BOLD);quote.addView(price,new LinearLayout.LayoutParams(0,-2,1));quoteNote=text("Нет котировки",DesignSystem.CAPTION,true);quoteNote.setMaxWidth(dp(Math.max(100,widthDp()/3)));quoteNote.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);quote.addView(quoteNote);section(root,quote,-2);
         marketFacts=text("Ожидание данных",14,false);marketUnknown=text("",12,true);
         toolbar(root);
-        chart=new MarketChart(this);chart.setTag("market-chart");chart.setContentDescription("График рынка; масштаб двумя пальцами; двойное касание — к текущей цене");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);root.addView(chart,new LinearLayout.LayoutParams(-1,dp(330)));
+        chart=new MarketChart(this);chart.update(null,dark);chart.setTag("market-chart");chart.setContentDescription("График рынка; масштаб двумя пальцами; двойное касание — к текущей цене");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);section(root,chart,DesignSystem.portraitChartHeight(widthDp(),getResources().getConfiguration().screenHeightDp));
 
-        scalpInfo=text("Ожидание свежих данных",14,false);root.addView(scalpInfo);
+        scalpInfo=text("Ожидание свежих данных",DesignSystem.BODY,false);LinearLayout quick=card("Рыночное давление");quick.addView(scalpInfo);
         addExecutionPanel(root);
         LinearLayout facts=card("Наблюдаемое состояние");facts.addView(marketFacts);facts.addView(marketUnknown);
         pulseSummary=text("Нет наблюдавшихся сделок.",13,true);root.addView(pulseSummary);
@@ -332,16 +345,16 @@ public final class MainActivity extends Activity {
         root=panel(content,Workspace.EXPORT);
         LinearLayout export=card("Экспорт для проверки");
         exportNote=text("Все сохранённые рыночные данные и диагностика одним архивом. Анализ автоматически остановится.",13,true);export.addView(exportNote);
-        zipButton=btn("Сохранить ZIP");zipButton.setContentDescription("Сохранить ZIP");zipButton.setOnClickListener(v->chooseZip());export.addView(zipButton);
+        zipButton=btn("Сохранить ZIP");style(zipButton,true);zipButton.setContentDescription("Сохранить ZIP");zipButton.setOnClickListener(v->chooseZip());export.addView(zipButton);
         root=panel(content,Workspace.SETTINGS);
-        theme=btn(dark?"Светлая тема":"Тёмная тема");theme.setOnClickListener(v->{saveViewport();dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();build();render();});root.addView(theme);
+        theme=btn(dark?"Светлая тема":"Тёмная тема");theme.setOnClickListener(v->{saveViewport();dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();build();render();});section(root,theme,-2);
         LinearLayout updates=card("Обновление приложения");
         updateStatus=text("Установлено: "+AppUpdater.installedName(this),13,true);updates.addView(updateStatus);
         updateButton=btn("Проверить обновления");updateButton.setOnClickListener(v->checkUpdate());if(BuildConfig.APPLICATION_ID.equals("com.enaclee.enaverse"))updates.addView(updateButton);else updates.addView(text("Тестовая версия установлена отдельно. Старая версия и её данные не изменяются.",12,true));
         maintenanceStatus=text("",12,true);root.addView(maintenanceStatus);
         root=panels.get(Workspace.SETTINGS);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);
-        Button about=btn("О приложении");about.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("О приложении").setMessage(BuildIdentity.report()).setPositiveButton("Закрыть",null).show());diagnostics.addView(about);
+        Button about=btn("О приложении");about.setOnClickListener(v->dialog().setTitle("О приложении").setMessage(BuildIdentity.report()).setPositiveButton("Закрыть",null).show());diagnostics.addView(about);
         Button copy=btn("Копировать диагностику");copy.setOnClickListener(v->{Engine e=engine();String d=e==null?BuildIdentity.report()+"\nАнализ остановлен":e.diagnostics(System.currentTimeMillis());((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENACORE",d));Toast.makeText(this,"Диагностика скопирована",Toast.LENGTH_SHORT).show();});diagnostics.addView(copy);
         diag=text("",12,true);diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagnostics.addView(diag);diagToggle.setOnClickListener(v->{showDiag=!showDiag;diag.setVisibility(showDiag?View.VISIBLE:View.GONE);diagToggle.setText(showDiag?"Свернуть":"Показать технические данные");render();});
         root=content;applyWorkspace();populateSources(Market.defaults(),selected);
@@ -349,22 +362,22 @@ public final class MainActivity extends Activity {
     private void compareMarkets(){
         Engine e=engine();if(e==null){Toast.makeText(this,"Запусти анализ для синхронного сравнения.",Toast.LENGTH_LONG).show();return;}
         final String first=selected;List<String> ids=new ArrayList<>();for(Market m:e.markets())if(!first.equals(m.id))ids.add(m.id);
-        new AlertDialog.Builder(this).setTitle("Сравнить с "+first).setItems(ids.toArray(new String[0]),(d,n)->{
-            final String second=ids.get(n);snapshots.execute(()->{try{List<Engine.QuoteObservation> pair=e.observeQuotes(first,second);String report=MarketPresentation.comparison(pair.get(0),pair.get(1));ui.post(()->{if(!isDestroyed()&&visible)new AlertDialog.Builder(this).setTitle("Синхронное наблюдение").setMessage(report).setPositiveButton("Закрыть",null).show();});}catch(Exception ex){ui.post(()->{if(!isDestroyed())Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();});}});
+        dialog().setTitle("Сравнить с "+first).setItems(ids.toArray(new String[0]),(d,n)->{
+            final String second=ids.get(n);snapshots.execute(()->{try{List<Engine.QuoteObservation> pair=e.observeQuotes(first,second);String report=MarketPresentation.comparison(pair.get(0),pair.get(1));ui.post(()->{if(!isDestroyed()&&visible)dialog().setTitle("Синхронное наблюдение").setMessage(report).setPositiveButton("Закрыть",null).show();});}catch(Exception ex){ui.post(()->{if(!isDestroyed())Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();});}});
         }).setNegativeButton("Отмена",null).show();
     }
     private void captureObservation(){
         Engine e=engine();if(e==null){Toast.makeText(this,"Запусти анализ, чтобы сохранить наблюдение.",Toast.LENGTH_LONG).show();return;}
         final String id=selected;snapshots.execute(()->{try{org.json.JSONObject observed=MarketPresentation.observation(e.observeQuotes(id,null).get(0));ui.post(()->{if(isDestroyed()||!visible)return;EditText note=new EditText(this);note.setHint("Что заметил на рынке?");note.setMaxLines(5);note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(com.enaclee.enaverse.data.ObservationNotes.MAX_NOTE)});
-            new AlertDialog.Builder(this).setTitle("Заметка · "+id).setMessage("Снимок "+java.time.Instant.ofEpochMilli(observed.optLong("captured"))+"\n"+observed.optString("state")+"\nЭто личное наблюдение, не доказательство модели.").setView(note).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{
+            dialog().setTitle("Заметка · "+id).setMessage("Снимок "+java.time.Instant.ofEpochMilli(observed.optLong("captured"))+"\n"+observed.optString("state")+"\nЭто личное наблюдение, не доказательство модели.").setView(note).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{
                 final String value=note.getText().toString();Context app=getApplicationContext();snapshots.execute(()->{String error=null;try{com.enaclee.enaverse.data.ObservationNotes.save(app,observed,value);}catch(Exception ex){error=ex.getMessage();}final String result=error;ui.post(()->{if(!isDestroyed())Toast.makeText(this,result==null?"Наблюдение сохранено":result,Toast.LENGTH_LONG).show();});});
             }).show();});}catch(Exception ex){ui.post(()->{if(!isDestroyed())Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();});}});
     }
     private void showObservations(){
         try{org.json.JSONArray a=com.enaclee.enaverse.data.ObservationNotes.read(this);ScrollView scroll=new ScrollView(this);LinearLayout list=column();list.setPadding(dp(16),dp(10),dp(16),dp(10));list.setBackgroundColor(bg());scroll.addView(list);
             list.addView(text("Локальные личные наблюдения · "+a.length()+"/"+com.enaclee.enaverse.data.ObservationNotes.MAX+"\nНе входят в обучение или резервную копию рынка. Экспортируются отдельно.",13,true));
-            for(int i=a.length()-1;i>=0;i--){org.json.JSONObject r=a.getJSONObject(i),o=r.getJSONObject("observation");list.addView(text(o.getString("market")+" · "+java.time.Instant.ofEpochMilli(o.getLong("captured")),14,false));list.addView(text(r.getString("note"),14,false));Button details=btn("Снимок источника");details.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Наблюдение").setMessage(o.toString()).setPositiveButton("Закрыть",null).show());list.addView(details);}
-            org.json.JSONObject export=new org.json.JSONObject().put("kind","user-observations-v1").put("rows",a);new AlertDialog.Builder(this).setTitle("Наблюдения").setView(scroll).setNeutralButton("Экспорт JSON",(d,w)->exportHistoryPage(export)).setPositiveButton("Закрыть",null).show();
+            for(int i=a.length()-1;i>=0;i--){org.json.JSONObject r=a.getJSONObject(i),o=r.getJSONObject("observation");list.addView(text(o.getString("market")+" · "+java.time.Instant.ofEpochMilli(o.getLong("captured")),14,false));list.addView(text(r.getString("note"),14,false));Button details=btn("Снимок источника");details.setOnClickListener(v->dialog().setTitle("Наблюдение").setMessage(o.toString()).setPositiveButton("Закрыть",null).show());list.addView(details);}
+            org.json.JSONObject export=new org.json.JSONObject().put("kind","user-observations-v1").put("rows",a);dialog().setTitle("Наблюдения").setView(scroll).setNeutralButton("Экспорт JSON",(d,w)->exportHistoryPage(export)).setPositiveButton("Закрыть",null).show();
         }catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
     }
     private LinearLayout panel(LinearLayout parent,Workspace w){LinearLayout l=column();l.setTag("panel-"+w.name());parent.addView(l);panels.put(w,l);return l;}
@@ -391,9 +404,9 @@ public final class MainActivity extends Activity {
     private String historyMarket="";
     private String archiveSelection(){return historyMarket.isEmpty()?selected:historyMarket;}
     private void archiveMarkets(String after){
-        final Context app=getApplicationContext();Engine e=engine();snapshots.execute(()->{try{org.json.JSONObject r;if(e!=null)r=e.archivedMarkets(after,50);else try(Store store=new Store(app)){r=store.archivedMarkets(after,50);}org.json.JSONArray rows=r.getJSONArray("markets");List<String> names=new ArrayList<>();for(int i=0;i<rows.length();i++)names.add(rows.getString(i));if(r.getBoolean("has_more"))names.add("Следующая страница");ui.post(()->{if(isDestroyed()||!visible)return;new AlertDialog.Builder(this).setTitle("Архивные рынки").setItems(names.toArray(new String[0]),(d,n)->{if(n==rows.length()){archiveMarkets(r.optString("next_after"));return;}historyMarket=names.get(n);set(historyIntro,"Архив: "+historyMarket+" · отдельно от live");}).setNeutralButton("Текущий рынок",(d,n)->{historyMarket="";applyWorkspace();}).setNegativeButton("Закрыть",null).show();});}catch(Exception ex){ui.post(()->{if(!isDestroyed())Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();});}});
+        final Context app=getApplicationContext();Engine e=engine();snapshots.execute(()->{try{org.json.JSONObject r;if(e!=null)r=e.archivedMarkets(after,50);else try(Store store=new Store(app)){r=store.archivedMarkets(after,50);}org.json.JSONArray rows=r.getJSONArray("markets");List<String> names=new ArrayList<>();for(int i=0;i<rows.length();i++)names.add(rows.getString(i));if(r.getBoolean("has_more"))names.add("Следующая страница");ui.post(()->{if(isDestroyed()||!visible)return;dialog().setTitle("Архивные рынки").setItems(names.toArray(new String[0]),(d,n)->{if(n==rows.length()){archiveMarkets(r.optString("next_after"));return;}historyMarket=names.get(n);set(historyIntro,"Архив: "+historyMarket+" · отдельно от live");}).setNeutralButton("Текущий рынок",(d,n)->{historyMarket="";applyWorkspace();}).setNegativeButton("Закрыть",null).show();});}catch(Exception ex){ui.post(()->{if(!isDestroyed())Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();});}});
     }
-    private void historyQuality(){final String id=archiveSelection();final Context app=getApplicationContext();boolean ok=AnalysisService.maintain(service,()->{long end=System.currentTimeMillis()/MIN*MIN;try(Store store=new Store(app)){String r=store.historyCoverage(id,end-7*1440*MIN,end);ui.post(()->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle("Качество M1 · "+id).setMessage(r).setPositiveButton("Закрыть",null).show();});}},error->{if(error!=null&&!isDestroyed())Toast.makeText(this,error,Toast.LENGTH_LONG).show();});if(!ok)Toast.makeText(this,"Останови анализ для проверки архива.",Toast.LENGTH_LONG).show();}
+    private void historyQuality(){final String id=archiveSelection();final Context app=getApplicationContext();boolean ok=AnalysisService.maintain(service,()->{long end=System.currentTimeMillis()/MIN*MIN;try(Store store=new Store(app)){String r=store.historyCoverage(id,end-7*1440*MIN,end);ui.post(()->{if(!isDestroyed())dialog().setTitle("Качество M1 · "+id).setMessage(r).setPositiveButton("Закрыть",null).show();});}},error->{if(error!=null&&!isDestroyed())Toast.makeText(this,error,Toast.LENGTH_LONG).show();});if(!ok)Toast.makeText(this,"Останови анализ для проверки архива.",Toast.LENGTH_LONG).show();}
     private ArrayAdapter<String> historyAdapter(String[] labels){return new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels){@Override public View getView(int p,View old,android.view.ViewGroup parent){TextView v=text(getItem(p),15,false);v.setPadding(dp(6),dp(10),dp(6),dp(10));return v;}@Override public View getDropDownView(int p,View old,android.view.ViewGroup parent){TextView v=text(getItem(p),15,false);v.setBackgroundColor(surface());v.setPadding(dp(12),dp(12),dp(12),dp(12));return v;}};}
     private void attemptHistoryDialog(){
         final String id=archiveSelection();
@@ -414,7 +427,7 @@ public final class MainActivity extends Activity {
             @Override public void onNothingSelected(android.widget.AdapterView<?> p){reason.setVisibility(View.GONE);}
         });
         form.addView(text("Одна минута может содержать несколько статусов. Пропущенные записи не означают отказ модели. Это не статистика точности.",12,false));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Статусы · "+id).setView(scroll).setNegativeButton("Отмена",null).setPositiveButton("Открыть",null).create();dialog.show();
+        AlertDialog dialog=dialog().setTitle("Статусы · "+id).setView(scroll).setNegativeButton("Отмена",null).setPositiveButton("Открыть",null).create();dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             int pos=statuses.getSelectedItemPosition();String filter=pos==0?"NOT_PUBLISHED":pos==1?"":pos==2?"PUBLISHED":reason.getText().toString().trim().toUpperCase(Locale.ROOT);
             if(pos==3&&(!filter.matches("[A-Z0-9_]{1,80}")||"NOT_PUBLISHED".equals(filter))){reason.setError("Введи точный код причины");return;}
@@ -430,7 +443,7 @@ public final class MainActivity extends Activity {
             org.json.JSONObject result=null;String error=null;
             try{if(e!=null)result=e.attemptHistory(id,family,days,build,filter,asOf);else try(ModelAttemptJournal j=new ModelAttemptJournal(app,ModelAttemptJournal.NAME)){result=j.statusHistory(id,family,days,build,filter,asOf);}}catch(Exception ex){error=ex.getClass().getSimpleName()+": "+ex.getMessage();}
             final org.json.JSONObject page=result;final String failure=error;
-            ui.post(()->{historyBusy=false;if(isDestroyed()||!visible||workspace!=Workspace.HISTORY)return;if(failure!=null){new AlertDialog.Builder(this).setMessage(failure).setPositiveButton("Закрыть",null).show();return;}showAttemptHistory(page);});
+            ui.post(()->{historyBusy=false;if(isDestroyed()||!visible||workspace!=Workspace.HISTORY)return;if(failure!=null){dialog().setMessage(failure).setPositiveButton("Закрыть",null).show();return;}showAttemptHistory(page);});
         });
     }
     private void showAttemptHistory(org.json.JSONObject p){
@@ -441,8 +454,8 @@ public final class MainActivity extends Activity {
         for(int i=0;i<summary.length();i++){org.json.JSONObject r=summary.optJSONObject(i);list.addView(text(attemptLabel(r.optString("status"))+" · "+r.optLong("count")+"\n"+r.optString("status"),13,false));}
         if(p.optBoolean("summary_truncated"))list.addView(text("Показано 50 наиболее частых статусов.",12,false));
         list.addView(text("Последние "+rows.length()+" записей"+(p.optBoolean("details_truncated")?" (выборка ограничена)":""),14,true));
-        for(int i=0;i<rows.length();i++){org.json.JSONObject r=rows.optJSONObject(i);Button item=btn(java.time.Instant.ofEpochMilli(r.optLong("observed"))+"\n"+r.optString("family")+" · "+attemptLabel(r.optString("status")));item.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Запись статуса · UTC").setMessage(r.toString()).setPositiveButton("Закрыть",null).show());list.addView(item);}
-        new AlertDialog.Builder(this).setTitle("Причины и статусы").setView(scroll).setNeutralButton("Экспорт JSON",(d,w)->exportHistoryPage(p)).setPositiveButton("Закрыть",null).show();
+        for(int i=0;i<rows.length();i++){org.json.JSONObject r=rows.optJSONObject(i);Button item=btn(java.time.Instant.ofEpochMilli(r.optLong("observed"))+"\n"+r.optString("family")+" · "+attemptLabel(r.optString("status")));item.setOnClickListener(v->dialog().setTitle("Запись статуса · UTC").setMessage(r.toString()).setPositiveButton("Закрыть",null).show());list.addView(item);}
+        dialog().setTitle("Причины и статусы").setView(scroll).setNeutralButton("Экспорт JSON",(d,w)->exportHistoryPage(p)).setPositiveButton("Закрыть",null).show();
     }
     private static String attemptLabel(String code){switch(code){case "PUBLISHED":return "Опубликован исследовательский прогноз";case "QUOTE_UNAVAILABLE":return "Нет свежей котировки";case "INSTRUMENT_BLOCKED":return "Источник не готов";case "PROVENANCE_UNAVAILABLE":return "Нет подтверждённого происхождения входов";case "ORIGIN_CHANGED":return "Начальная свеча изменилась";case "CALCULATION_NO_RESULT":return "Нет результата расчёта";case "JOURNAL_REJECTED":return "Журнал отклонил публикацию";default:return code;}}
     private void historyDialog(){
@@ -459,7 +472,7 @@ public final class MainActivity extends Activity {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long itemId){sha.setVisibility(position==3?View.VISIBLE:View.GONE);sha.setError(null);}
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent){sha.setVisibility(View.GONE);}
         });
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("История · "+requestedMarket).setView(filters).setNegativeButton("Отмена",null).setPositiveButton("Открыть",null).create();
+        AlertDialog dialog=dialog().setTitle("История · "+requestedMarket).setView(filters).setNegativeButton("Отмена",null).setPositiveButton("Открыть",null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String build=builds.getSelectedItemPosition()==0?"":builds.getSelectedItemPosition()==1?BuildConfig.SOURCE_SHA:builds.getSelectedItemPosition()==2?"UNKNOWN":sha.getText().toString().trim().toLowerCase(Locale.ROOT);
@@ -475,7 +488,7 @@ public final class MainActivity extends Activity {
             org.json.JSONObject result=null;String error=null;
             try{if(e!=null)result=e.historyPage(id,model,h,days,build,before,asOf);else try(Store store=new Store(app)){result=store.historyPage(id,model,h,days,build,before,asOf);}}catch(Exception ex){error=ex.getClass().getSimpleName()+": "+ex.getMessage();}
             final org.json.JSONObject page=result;final String failure=error;
-            ui.post(()->{historyBusy=false;if(isDestroyed()||!visible)return;if(failure!=null){new AlertDialog.Builder(this).setMessage(failure).setPositiveButton("Закрыть",null).show();return;}showHistory(page,id,model,h,days,build,asOf);});
+            ui.post(()->{historyBusy=false;if(isDestroyed()||!visible)return;if(failure!=null){dialog().setMessage(failure).setPositiveButton("Закрыть",null).show();return;}showHistory(page,id,model,h,days,build,asOf);});
         });
     }
     private void showHistory(org.json.JSONObject p,String id,String model,int h,int days,String build,long asOf){
@@ -487,10 +500,10 @@ public final class MainActivity extends Activity {
         for(int i=0;i<rows.length();i++){org.json.JSONObject r=rows.optJSONObject(i);if(r==null)continue;LinearLayout item=column();item.setPadding(dp(10),dp(8),dp(10),dp(8));item.setBackground(shape(surface(),border(),8));
             item.addView(text(java.time.Instant.ofEpochMilli(r.optLong("origin"))+" · "+historyState(r.optString("state")),13,false));
             item.addView(text("Прогноз "+price(r.optDouble("median"))+" · факт "+price(r.optDouble("actual"))+"\nP10–P90 "+price(r.optDouble("low"))+" – "+price(r.optDouble("high"))+"\nBuild "+(r.isNull("build")?"неизвестен":r.optString("build")),12,true));
-            Button details=btn("Данные и доказательства");details.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Запись · UTC").setMessage(r.toString()).setPositiveButton("Закрыть",null).show());item.addView(details);
+            Button details=btn("Данные и доказательства");details.setOnClickListener(v->dialog().setTitle("Запись · UTC").setMessage(r.toString()).setPositiveButton("Закрыть",null).show());item.addView(details);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);list.addView(item,lp);
         }
-        AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Опубликованные прогнозы").setView(scroll).setNegativeButton("Закрыть",null).setNeutralButton("Экспорт JSON",(x,w)->exportHistoryPage(p));
+        AlertDialog.Builder d=dialog().setTitle("Опубликованные прогнозы").setView(scroll).setNegativeButton("Закрыть",null).setNeutralButton("Экспорт JSON",(x,w)->exportHistoryPage(p));
         if(p.optBoolean("more"))d.setPositiveButton("Ранее",(x,w)->loadHistory(id,model,h,days,build,p.optLong("next_before"),asOf));d.show();
     }
     private static String historyState(String s){switch(s){case "SCORED":return "Исход проверен";case "CONFLICT_QUARANTINED":return "Конфликт данных";case "NOT_DUE":return "Горизонт не завершён";case "UNRESOLVED":return "Нет исхода";case "UNKNOWN_OUTCOME_TIME":return "Время исхода неизвестно";case "OFF_GRID":return "Вне независимой сетки";case "ANCHOR_UNVERIFIED":return "Якорь не проверен";case "TARGET_UNVERIFIED":return "Исход не проверен";default:return s;}}
@@ -506,8 +519,8 @@ public final class MainActivity extends Activity {
     }
     private void researchIndex(){
         final Context app=getApplicationContext();final String id=selected;final org.json.JSONArray[] report={null};
-        boolean ok=AnalysisService.maintain(service,()->{try(com.enaclee.enaverse.data.HypothesisJournal j=new com.enaclee.enaverse.data.HypothesisJournal(app);com.enaclee.enaverse.data.ModelLifecycle life=new com.enaclee.enaverse.data.ModelLifecycle(app)){org.json.JSONArray a=j.workspaceRows(id),b=life.workspaceRows(id);for(int i=0;i<b.length();i++)a.put(b.getJSONObject(i));report[0]=a;}},error->{if(!isDestroyed()){if(error==null)showResearchRows(id,report[0]);else new AlertDialog.Builder(this).setTitle("Исследования · "+id).setMessage(error).setPositiveButton("Закрыть",null).show();}});
-        if(!ok)new AlertDialog.Builder(this).setMessage("Для чтения полного сохранённого реестра останови анализ. Рыночные данные сохраняются.").setPositiveButton("Закрыть",null).show();
+        boolean ok=AnalysisService.maintain(service,()->{try(com.enaclee.enaverse.data.HypothesisJournal j=new com.enaclee.enaverse.data.HypothesisJournal(app);com.enaclee.enaverse.data.ModelLifecycle life=new com.enaclee.enaverse.data.ModelLifecycle(app)){org.json.JSONArray a=j.workspaceRows(id),b=life.workspaceRows(id);for(int i=0;i<b.length();i++)a.put(b.getJSONObject(i));report[0]=a;}},error->{if(!isDestroyed()){if(error==null)showResearchRows(id,report[0]);else dialog().setTitle("Исследования · "+id).setMessage(error).setPositiveButton("Закрыть",null).show();}});
+        if(!ok)dialog().setMessage("Для чтения полного сохранённого реестра останови анализ. Рыночные данные сохраняются.").setPositiveButton("Закрыть",null).show();
     }
     private void showResearchRows(String id,org.json.JSONArray records){
         LinearLayout view=column();view.setPadding(dp(12),dp(8),dp(12),dp(8));view.setBackgroundColor(bg());EditText search=new EditText(this);search.setSingleLine(true);search.setTextColor(fg());search.setHintTextColor(muted());search.setHint("Поиск по гипотезе, модели, статусу");view.addView(search);
@@ -518,11 +531,11 @@ public final class MainActivity extends Activity {
                 item.addView(text(("model".equals(kind)?"Ridge · модель":"Гипотезы · "+r.optString("scope"))+" · +"+r.optInt("horizon")+"м",15,false));item.addView(text(state+"\n"+java.time.Instant.ofEpochMilli(r.optLong("start"))+" — "+java.time.Instant.ofEpochMilli(r.optLong("end"))+"\n"+java.time.Instant.ofEpochMilli(r.optLong("created")),12,true));
                 if(r.has("training")){for(String stage:new String[]{"training","oos","forward"}){org.json.JSONObject m=r.optJSONObject(stage);if(m!=null)item.addView(text(stage+" · "+m.optString("state")+" · n="+m.optInt("scored")+"/"+m.optInt("scheduled")+"\nMAE "+m.optString("mae")+" / "+m.optString("zero_mae")+" · покрытие "+m.optString("coverage"),13,false));}}
                 org.json.JSONObject metrics=r.optJSONObject("metrics");if(metrics!=null)for(CandidateGenerator.Template t:CandidateGenerator.Template.values()){org.json.JSONObject m=metrics.optJSONObject(t.id());if(m!=null&&(q.isEmpty()||t.id().contains(q)||m.toString().toLowerCase(Locale.ROOT).contains(q)||state.toLowerCase(Locale.ROOT).contains(q)))item.addView(text(t.id()+" · "+m.optString("state")+"\nn="+m.optInt("scored")+" · MAE "+m.optString("mae_augmented")+" / "+m.optString("mae_base"),12,false));}
-                Button detail=btn("Методика и доказательства");detail.setOnClickListener(v->{String detailText;try{detailText=r.toString(2);}catch(Exception ex){detailText=r.toString();}new AlertDialog.Builder(this).setTitle("Проверенная запись").setMessage(detailText).setPositiveButton("Закрыть",null).show();});item.addView(detail);
+                Button detail=btn("Методика и доказательства");detail.setOnClickListener(v->{String detailText;try{detailText=r.toString(2);}catch(Exception ex){detailText=r.toString();}dialog().setTitle("Проверенная запись").setMessage(detailText).setPositiveButton("Закрыть",null).show();});item.addView(detail);
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);list.addView(item,lp);
             }if(list.getChildCount()==0)list.addView(text("Нет результатов по запросу.",14,true));};
         search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){refresh.run();}public void afterTextChanged(android.text.Editable e){}});refresh.run();
-        new AlertDialog.Builder(this).setTitle("Исследования · "+id).setView(view).setPositiveButton("Закрыть",null).show();
+        dialog().setTitle("Исследования · "+id).setView(view).setPositiveButton("Закрыть",null).show();
     }
     private void updateMessage(String message){if(!isDestroyed()){set(updateStatus,message);if(updateButton!=null)updateButton.setEnabled(!updating);}}
     private void checkUpdate(){
@@ -531,7 +544,7 @@ public final class MainActivity extends Activity {
             try{AppUpdater.Release release=AppUpdater.check(getApplicationContext());ui.post(()->{updating=false;if(isDestroyed())return;
                 if(release==null){updateMessage("Нет опубликованной более новой подписанной версии.");return;}
                 updateMessage("Доступна версия "+release.version);
-                new AlertDialog.Builder(this).setTitle("Обновление ENAVERSE").setMessage("Скачать проверяемый APK напрямую? Рекомендуется заранее сохранить резервную копию. Android запросит подтверждение установки.").setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,w)->downloadUpdate(release)).show();
+                dialog().setTitle("Обновление ENAVERSE").setMessage("Скачать проверяемый APK напрямую? Рекомендуется заранее сохранить резервную копию. Android запросит подтверждение установки.").setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,w)->downloadUpdate(release)).show();
             });}catch(Exception e){ui.post(()->{updating=false;updateMessage("Не удалось проверить: "+e.getMessage());});}
         },"enaverse-update-check").start();
     }
@@ -544,7 +557,7 @@ public final class MainActivity extends Activity {
         if(updating||pendingApk==null||!pendingApk.isFile()||pendingRelease==null)return;
         if(AnalysisService.maintenance()||service==null||service.active()){updateMessage("Останови анализ и заверши обслуживание перед установкой. Повтори проверку обновления.");return;}
         if(!getPackageManager().canRequestPackageInstalls()){
-            new AlertDialog.Builder(this).setTitle("Разрешение установки").setMessage("Разреши ENAVERSE устанавливать обновления. Установка всегда требует твоего подтверждения.").setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(d,w)->startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),712)).show();return;
+            dialog().setTitle("Разрешение установки").setMessage("Разреши ENAVERSE устанавливать обновления. Установка всегда требует твоего подтверждения.").setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(d,w)->startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),712)).show();return;
         }
         final File apk=pendingApk;final AppUpdater.Release release=pendingRelease;updating=true;updateMessage("Повторная проверка SHA-256 и подписи…");
         new Thread(()->{
@@ -560,11 +573,11 @@ public final class MainActivity extends Activity {
         },"enaverse-update-recheck").start();
     }
     private void showFeatures(Button button){
-        Engine e=engine();if(e==null){new AlertDialog.Builder(this).setTitle("Признаки").setMessage("Запусти анализ или используй Replay сохранённого датасета.").setPositiveButton("Закрыть",null).show();return;}
+        Engine e=engine();if(e==null){dialog().setTitle("Признаки").setMessage("Запусти анализ или используй Replay сохранённого датасета.").setPositiveButton("Закрыть",null).show();return;}
         String id=selected;button.setEnabled(false);
         snapshots.execute(()->{
             String report;boolean ok;try{report=e.features(id).report();ok=true;}catch(RuntimeException ex){report="Расчёт недоступен: "+ex.getClass().getSimpleName();ok=false;}
-            final String result=report;final boolean success=ok;ui.post(()->{if(isDestroyed())return;button.setEnabled(true);if(engine()!=e||!selected.equals(id))return;new AlertDialog.Builder(this).setTitle(success?"Признаки · "+id:"Ошибка признаков").setMessage(result).setPositiveButton("Закрыть",null).show();});
+            final String result=report;final boolean success=ok;ui.post(()->{if(isDestroyed())return;button.setEnabled(true);if(engine()!=e||!selected.equals(id))return;dialog().setTitle(success?"Признаки · "+id:"Ошибка признаков").setMessage(result).setPositiveButton("Закрыть",null).show();});
         });
     }
     private void researchIntegrity(){
@@ -576,33 +589,33 @@ public final class MainActivity extends Activity {
             try(com.enaclee.enaverse.data.HoldoutRegistry registry=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){s.append("\n\n").append(registry.history());}
             s.append("\n\nСвободно на устройстве: ").append(app.getFilesDir().getUsableSpace()/1048576).append(" МиБ. Физический размер БД и WAL не равен логическому бюджету.");
             report[0]=s.toString();
-        },error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Целостность исследований").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+        },error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle("Целостность исследований").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
             if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Research integrity",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void attemptReport(){
         final Context app=getApplicationContext();final String id=selected;final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{try(ModelAttemptJournal j=new ModelAttemptJournal(app,ModelAttemptJournal.NAME)){report[0]=j.report(id,System.currentTimeMillis());}},
-            error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Происхождение прогнозов").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+            error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle("Происхождение прогнозов").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                 if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENAVERSE input audit",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void flowAblationDialog(){
         final String id=selected;final Context app=getApplicationContext();
-        new AlertDialog.Builder(this).setTitle("Поток исполнений · "+id+" · горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(d,i)->{
+        dialog().setTitle("Поток исполнений · "+id+" · горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(d,i)->{
             final int h=i+1;final long end=System.currentTimeMillis()/MIN*MIN,start=end-4320*MIN;final File datasets=datasetDirectory(),reports=new File(getFilesDir(),"walk-forward");final String[] report={null};
             boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(app);try(Store store=new Store(app)){report[0]=store.freezeFlowStudy(id,start,end,h,datasets,reports);}},
-                error->{if(!isDestroyed()){AlertDialog.Builder a=new AlertDialog.Builder(this).setTitle(error==null?"L07 · Trade imbalance":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+                error->{if(!isDestroyed()){AlertDialog.Builder a=dialog().setTitle(error==null?"L07 · Trade imbalance":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                     if(error==null)a.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Flow ablation",report[0])));a.show();}});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         }).setNegativeButton("Отмена",null).show();
     }
     private void multiMarketDialog(int mode){
         final String id=selected;final Context app=getApplicationContext();
-        new AlertDialog.Builder(this).setTitle((mode==2?"Калибровка CScalp · ":mode==1?"CScalp v2 · ":"Многорыночный replay · ")+id).setMessage("Последние 72 часа фиксированного каталога. До 32 внешних окон, без TEST, без публикации прогнозов. Только локальные фактические данные; отсутствующие источники не заполняются. Останови анализ перед запуском.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать и проверить",(x,y)->{
+        dialog().setTitle((mode==2?"Калибровка CScalp · ":mode==1?"CScalp v2 · ":"Многорыночный replay · ")+id).setMessage("Последние 72 часа фиксированного каталога. До 32 внешних окон, без TEST, без публикации прогнозов. Только локальные фактические данные; отсутствующие источники не заполняются. Останови анализ перед запуском.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать и проверить",(x,y)->{
             final long end=System.currentTimeMillis()/MIN*MIN,start=end-4320*MIN;final File dir=new File(getFilesDir(),"multi-market-research");final String[] report={null};
             boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(app);try(Store store=new Store(app)){com.enaclee.enaverse.core.MultiMarketStudy.Dataset ds=store.freezeMultiMarket(id,start,end);report[0]=mode==2?com.enaclee.enaverse.data.MultiMarketArchive.runScalpCalibration(dir,ds):mode==1?com.enaclee.enaverse.data.MultiMarketArchive.runScalpV2(dir,ds):com.enaclee.enaverse.data.MultiMarketArchive.run(dir,ds);}},
-                error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?"Многорыночный replay":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+                error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle(error==null?"Многорыночный replay":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                     if(error==null)d.setPositiveButton("Копировать",(a,b)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Multi-market replay",report[0])));d.show();}});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         }).show();
@@ -611,16 +624,16 @@ public final class MainActivity extends Activity {
         final Context app=getApplicationContext();final String id=selected;final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{try(Store store=new Store(app)){report[0]=store.journalValidation(id,System.currentTimeMillis());}},
             error->{if(!isDestroyed()){
-                AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?"Проверка моделей · "+id:"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+                AlertDialog.Builder d=dialog().setTitle(error==null?"Проверка моделей · "+id:"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                 if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ENAVERSE journal audit",report[0])));
                 d.show();
             }});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void actualCohortDialog(){
-        new AlertDialog.Builder(this).setTitle("Будущая проверка моделей")
+        dialog().setTitle("Будущая проверка моделей")
             .setItems(new String[]{"Зарегистрировать","Статус","Зафиксировать итог / экспорт"},(d,i)->{
-                if(i==0)new AlertDialog.Builder(this).setTitle("Когорта · "+selected).setMessage("Один неизменяемый локальный эксперимент: 14 суток, 672 окна с шагом 30 минут, горизонты 1–5 минут. Это длительный сбор, не гарантия достаточности данных. Старые зарегистрированные когорты не меняются. Останови анализ, зарегистрируй, затем запусти снова. CScalp должен оставаться выбран на этом рынке. Не обновляй сборку до окончания. Никаких сделок.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",(x,y)->actualCohortAction(0)).show();
+                if(i==0)dialog().setTitle("Когорта · "+selected).setMessage("Один неизменяемый локальный эксперимент: 14 суток, 672 окна с шагом 30 минут, горизонты 1–5 минут. Это длительный сбор, не гарантия достаточности данных. Старые зарегистрированные когорты не меняются. Останови анализ, зарегистрируй, затем запусти снова. CScalp должен оставаться выбран на этом рынке. Не обновляй сборку до окончания. Никаких сделок.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",(x,y)->actualCohortAction(0)).show();
                 else actualCohortAction(i);
             }).setNegativeButton("Отмена",null).show();
     }
@@ -628,7 +641,7 @@ public final class MainActivity extends Activity {
         final Context app=getApplicationContext();final String id=selected;final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{try(ActualModelCohort j=new ActualModelCohort(app,ActualModelCohort.NAME);Store store=new Store(app)){
             if(action==0)j.register(id);report[0]=action==2?j.seal(store):j.status()+"\n\n"+store.cohortCapacity(System.currentTimeMillis());
-        }},error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Будущая проверка моделей").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+        }},error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle("Будущая проверка моделей").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
             if(error==null&&action==2)d.setPositiveButton("Экспорт",(x,w)->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ENAVERSE-actual-cohort.env");try{startActivityForResult(i,EXPORT_ACTUAL_COHORT);}catch(ActivityNotFoundException ex){set(maintenanceStatus,"Выбор файла недоступен");}});d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
@@ -644,7 +657,7 @@ public final class MainActivity extends Activity {
     }
     private void prospectiveDialog(){
         final String id=selected;final Context app=getApplicationContext();
-        new AlertDialog.Builder(this).setTitle("Будущая проверка")
+        dialog().setTitle("Будущая проверка")
             .setMessage("Один неизменяемый локальный эксперимент: "+id+" · 24 часа · горизонт 5 минут. Останови анализ для регистрации, затем снова запусти. Никаких сделок. Изменение сборки остановит сбор. Итог доступен после окончания + 30 минут; не удаляй данные приложения.")
             .setNegativeButton("Отмена",null).setNeutralButton("Статус",(d,w)->prospectiveAction(app,id,false))
             .setPositiveButton("Зафиксировать",(d,w)->prospectiveAction(app,id,true)).show();
@@ -655,7 +668,7 @@ public final class MainActivity extends Activity {
             try(ProspectiveJournal journal=new ProspectiveJournal(app,ProspectiveJournal.NAME)){
                 if(register)journal.register(id);report[0]=journal.report();
             }
-        },error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Будущая проверка":"Проверка недоступна").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+        },error->{if(!isDestroyed())dialog().setTitle(error==null?"Будущая проверка":"Проверка недоступна").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void prospectiveResult(){
@@ -663,7 +676,7 @@ public final class MainActivity extends Activity {
         boolean ok=AnalysisService.maintain(service,()->{
             try(Store store=new Store(app);ProspectiveJournal journal=new ProspectiveJournal(app,ProspectiveJournal.NAME)){report[0]=journal.seal(store);}
         },error->{if(!isDestroyed()){
-            AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?"Итог будущей проверки":"Итог недоступен").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+            AlertDialog.Builder d=dialog().setTitle(error==null?"Итог будущей проверки":"Итог недоступен").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
             if(error==null)d.setPositiveButton("Экспорт",(x,w)->{
                 Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ENAVERSE-prospective.env");
                 try{startActivityForResult(i,EXPORT_PROSPECTIVE);}catch(ActivityNotFoundException ex){set(maintenanceStatus,"Выбор файла недоступен");}
@@ -694,7 +707,7 @@ public final class MainActivity extends Activity {
         EditText lookback=new EditText(this);lookback.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);lookback.setText("60");lookback.setHint("Lookback минут");form.addView(lookback);
         EditText horizon=new EditText(this);horizon.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);horizon.setText("5");horizon.setHint("Горизонт: 1–5");form.addView(horizon);
         EditText delay=new EditText(this);delay.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);delay.setText("5000");delay.setHint("Задержка решения, мс (0–30000)");form.addView(delay);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Датасет "+id).setMessage("Любой сохранённый диапазон 1–14 суток до указанной UTC-минуты. Разделение 60/20/20 по времени, embargo = горизонт, входы и исходы не пересекают границы. Локальная доступность; старые данные могут дать 0 пригодных примеров.").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",null).create();
+        AlertDialog dialog=dialog().setTitle("Датасет "+id).setMessage("Любой сохранённый диапазон 1–14 суток до указанной UTC-минуты. Разделение 60/20/20 по времени, embargo = горизонт, входы и исходы не пересекают границы. Локальная доступность; старые данные могут дать 0 пригодных примеров.").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             int n,l,h,ms;try{n=Integer.parseInt(days.getText().toString());l=Integer.parseInt(lookback.getText().toString());h=Integer.parseInt(horizon.getText().toString());ms=Integer.parseInt(delay.getText().toString());if(ms<0||ms>30000||n<1||n>14||l<1||l>4500||h<1||h>5||n*1440/5<l+2*h)throw new NumberFormatException();}catch(NumberFormatException e){days.setError("Проверь диапазон и длину разделов");return;}
             long end;try{end=java.time.Instant.parse(until.getText().toString().trim()).toEpochMilli();if(end%MIN!=0||end>System.currentTimeMillis()||end<=n*1440L*MIN)throw new IllegalArgumentException();}catch(RuntimeException e){until.setError("Нужна прошедшая точная UTC-минута");return;}
@@ -710,17 +723,17 @@ public final class MainActivity extends Activity {
                 File f=DatasetArchive.save(dir,ds);DatasetArchive.Verified v=DatasetArchive.open(dir,f.getName());
                 report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;
             }
-        },error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Датасет сохранён":"Датасет не сохранён").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+        },error->{if(!isDestroyed())dialog().setTitle(error==null?"Датасет сохранён":"Датасет не сохранён").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void browseDatasets(){
         if(service==null||service.active()||AnalysisService.maintenance()){set(maintenanceStatus,"Сначала останови анализ.");return;}
         final File dir=datasetDirectory();File[] entries=dir.listFiles((d,n)->n.matches("dataset-[0-9a-f]{64}\\.end"));
-        if(entries==null||entries.length==0){new AlertDialog.Builder(this).setTitle("Датасеты").setMessage("Сохранённых датасетов нет.").setPositiveButton("Закрыть",null).show();return;}
+        if(entries==null||entries.length==0){dialog().setTitle("Датасеты").setMessage("Сохранённых датасетов нет.").setPositiveButton("Закрыть",null).show();return;}
         Arrays.sort(entries,Comparator.comparingLong(File::lastModified).reversed());String[] names=new String[Math.min(entries.length,128)];for(int i=0;i<names.length;i++)names[i]=entries[i].getName();
-        new AlertDialog.Builder(this).setTitle("Датасеты").setItems(names,(d,i)->{
+        dialog().setTitle("Датасеты").setItems(names,(d,i)->{
             final String[] report={null};boolean ok=AnalysisService.maintain(service,()->{DatasetArchive.Verified v=DatasetArchive.open(dir,names[i]);report[0]=v.dataset.report()+"\nSHA-256: "+v.sha256;},error->{if(!isDestroyed()){
-                AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(error==null?"Датасет проверен":"Ошибка датасета").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null);
+                AlertDialog.Builder dialog=dialog().setTitle(error==null?"Датасет проверен":"Ошибка датасета").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null);
                 if(error==null)dialog.setNeutralButton("Replay",(x,w)->chooseDatasetFrame(names[i])).setNegativeButton("Исследования",(x,w)->chooseDatasetStudy(names[i])).setPositiveButton("Экспорт .end",(x,w)->chooseDatasetExport(names[i]));dialog.show();
             }});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
@@ -728,7 +741,7 @@ public final class MainActivity extends Activity {
     }
     private void chooseDatasetExport(String name){
         if(pendingDatasetName!=null)return;
-        new AlertDialog.Builder(this).setTitle("Сохранить датасет").setMessage("Локальная копия неизменяемого датасета .end с проверкой SHA-256. Содержит публичные рыночные данные, включая зарезервированный TEST. Не публикуй файл: право на распространение не подтверждено. Исследования выполняются в приложении.")
+        dialog().setTitle("Сохранить датасет").setMessage("Локальная копия неизменяемого датасета .end с проверкой SHA-256. Содержит публичные рыночные данные, включая зарезервированный TEST. Не публикуй файл: право на распространение не подтверждено. Исследования выполняются в приложении.")
             .setNegativeButton("Отмена",null).setPositiveButton("Выбрать файл",(d,w)->{
                 pendingDatasetName=name;
                 try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name),EXPORT_DATASET);}
@@ -749,12 +762,12 @@ public final class MainActivity extends Activity {
                 }
                 result="Копия повторно прочитана и проверена.\nSHA-256: "+expected;
             }catch(Exception ex){result="Экспорт не подтверждён: "+ex.getClass().getSimpleName()+": "+ex.getMessage()+"\nИсходный датасет сохранён. Не используй непроверенную копию.";}
-            final String message=result;ui.post(()->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle("Экспорт датасета").setMessage(message).setPositiveButton("Закрыть",null).show();});
+            final String message=result;ui.post(()->{if(!isDestroyed())dialog().setTitle("Экспорт датасета").setMessage(message).setPositiveButton("Закрыть",null).show();});
         });
     }
     private void lifecycleDialog(){
-        new AlertDialog.Builder(this).setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production","Проверить отдельное OOS-окно · 12 суток","Назначить исследовательский champion","Вернуть предыдущий исследовательский champion","Исполнить готовое переобучение","Память исследований / L06 drift","L14 · Воспроизводимость модели"},(d,i)->{
-            if(i==0||i==1||i==5||i==6||i==7||i==8||i==11)new AlertDialog.Builder(this).setTitle("Горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->{if(i==7||i==8)new AlertDialog.Builder(this).setTitle("Изменить только исследовательскую версию?").setMessage("Только после проверки сохранённых доказательств. Рабочие прогнозы и торговые операции не изменяются.").setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю",(a,b)->runLifecycle(null,i,h+1)).show();else runLifecycle(null,i,h+1);}).show();else runLifecycle(null,i,1);
+        dialog().setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production","Проверить отдельное OOS-окно · 12 суток","Назначить исследовательский champion","Вернуть предыдущий исследовательский champion","Исполнить готовое переобучение","Память исследований / L06 drift","L14 · Воспроизводимость модели"},(d,i)->{
+            if(i==0||i==1||i==5||i==6||i==7||i==8||i==11)dialog().setTitle("Горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->{if(i==7||i==8)dialog().setTitle("Изменить только исследовательскую версию?").setMessage("Только после проверки сохранённых доказательств. Рабочие прогнозы и торговые операции не изменяются.").setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю",(a,b)->runLifecycle(null,i,h+1)).show();else runLifecycle(null,i,h+1);}).show();else runLifecycle(null,i,1);
         }).setNegativeButton("Отмена",null).show();
     }
     private void runLifecycle(String name,int mode,int h){
@@ -786,13 +799,13 @@ public final class MainActivity extends Activity {
                 try(com.enaclee.enaverse.data.HoldoutRegistry held=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){held.requireUnused(v.dataset.market,v.dataset.start,v.dataset.validationEnd);}
                 report[0]=life.train(v);
             }
-        }},error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("L10 · Модели").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+        }},error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle("L10 · Модели").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
             if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Lifecycle",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void hypothesisDialog(){
-        new AlertDialog.Builder(this).setTitle("L09 · Исследования · "+selected).setItems(new String[]{"Свечи и объёмы · 72ч","Связанный рынок · 72ч","Архив исполнений · 72ч","Исполнить ожидающую повторную проверку","Журнал заданий","Последний проверенный результат"},(d,i)->{
-            if(i>=3)runHypothesis(null,i,1);else new AlertDialog.Builder(this).setTitle("Горизонт исследования").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->runHypothesis(null,i,h+1)).show();
+        dialog().setTitle("L09 · Исследования · "+selected).setItems(new String[]{"Свечи и объёмы · 72ч","Связанный рынок · 72ч","Архив исполнений · 72ч","Исполнить ожидающую повторную проверку","Журнал заданий","Последний проверенный результат"},(d,i)->{
+            if(i>=3)runHypothesis(null,i,1);else dialog().setTitle("Горизонт исследования").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->runHypothesis(null,i,h+1)).show();
         }).setNegativeButton("Отмена",null).show();
     }
     private void runHypothesis(String name,int mode,int h){
@@ -805,12 +818,12 @@ public final class MainActivity extends Activity {
             long now=System.currentTimeMillis(),end=now/MIN*MIN;String scope=mode==1?"MULTI":mode==2?"FLOW":"SINGLE";int horizon=h;
             if(mode==3){com.enaclee.enaverse.data.HypothesisJournal.Pending p=jobs.pending(market);if(!com.enaclee.enaverse.data.HypothesisWorker.ready(p,end,now))throw new IllegalStateException("Нет готового повторного задания: проверь новое окно и cooldown");scope=p.scope;horizon=p.horizon;}
             try(Store store=new Store(app)){report[0]=com.enaclee.enaverse.data.HypothesisWorker.fresh(app,store,jobs,market,scope,horizon,end,datasets,multi,mode==3);}
-        }},error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("L09 · Исследования").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+        }},error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle("L09 · Исследования").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
             if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Hypothesis research",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void chooseDatasetStudy(String name){
-        new AlertDialog.Builder(this).setTitle("Исследования датасета")
+        dialog().setTitle("Исследования датасета")
             .setItems(new String[]{"Режимы рынка","Независимый валидатор · TRAIN/VALIDATION","Walk-forward · независимая проверка","Однократный исторический TEST","Реестр использованных TEST","L07 · Ridge / библиотека моделей","L07 · Forecast v2 / режимы","L07 · Регрессии / ablation","L07 · Волатильность / диапазон","L08 · Калибровка и неопределённость","L08 · Forecast v2 / интервалы","L08 · Регрессии / интервалы","L09 · Поиск закономерностей","L09 · Повторная проверка","L10 · Фиксированное обучение кандидата"},(d,i)->{
                 if(i==0)studyRegimes(name);else if(i==1)validateDataset(name);else if(i==2)walkForward(name);else if(i==3)holdout(name,false);else if(i==4)holdout(name,true);else if(i==12)runHypothesis(name,0,1);else if(i==13)runHypothesis(name,3,1);else if(i==14)runLifecycle(name,0,1);else modelLibraryStudy(name,i-5);
             }).setNegativeButton("Отмена",null).show();
@@ -819,23 +832,23 @@ public final class MainActivity extends Activity {
         Runnable run=()->{
             final Context app=getApplicationContext();final File dir=datasetDirectory();final String[] report={null};
             boolean ok=AnalysisService.maintain(service,()->{if(!history)DeviceBudget.requireNormalResearch(app);try(com.enaclee.enaverse.data.HoldoutRegistry registry=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){report[0]=history?registry.history():registry.run(DatasetArchive.open(dir,name));}},
-                error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Исторический TEST").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+                error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle("Исторический TEST").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                     if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Holdout",report[0])));d.show();}});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         };
-        if(history)run.run();else new AlertDialog.Builder(this).setTitle("Использовать TEST один раз?").setMessage("Это не слепой OOS: архив ранее доступен через Replay. Фиксируется один кандидат до оценки. Пересекающиеся TEST этого рынка, включая другие горизонты, блокируются. При сбое после регистрации повторный расчёт запрещён. Никаких сделок.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",(x,w)->run.run()).show();
+        if(history)run.run();else dialog().setTitle("Использовать TEST один раз?").setMessage("Это не слепой OOS: архив ранее доступен через Replay. Фиксируется один кандидат до оценки. Пересекающиеся TEST этого рынка, включая другие горизонты, блокируются. При сбое после регистрации повторный расчёт запрещён. Никаких сделок.").setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",(x,w)->run.run()).show();
     }
     private void modelLibraryStudy(String name,int mode){
         final File dir=datasetDirectory(),reports=new File(getFilesDir(),"walk-forward");final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(getApplicationContext());DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=mode==6?com.enaclee.enaverse.data.WalkForwardArchive.runRegressionCalibration(reports,v):mode==5?com.enaclee.enaverse.data.WalkForwardArchive.runRegimeCalibration(reports,v):mode==4?com.enaclee.enaverse.data.WalkForwardArchive.runCalibration(reports,v):mode==3?com.enaclee.enaverse.data.WalkForwardArchive.runVolatilityRange(reports,v):mode==2?com.enaclee.enaverse.data.WalkForwardArchive.runRegressions(reports,v):mode==1?com.enaclee.enaverse.data.WalkForwardArchive.runForecastV2(reports,v):com.enaclee.enaverse.data.WalkForwardArchive.runModels(reports,v);},
-            error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?(mode>=4?"L08 · Калибровка":mode==3?"L07 · Волатильность / диапазон":mode==2?"L07 · Регрессии":mode==1?"L07 · Forecast v2":"L07 · Ridge"):"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+            error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle(error==null?(mode>=4?"L08 · Калибровка":mode==3?"L07 · Волатильность / диапазон":mode==2?"L07 · Регрессии":mode==1?"L07 · Forecast v2":"L07 · Ridge"):"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                 if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("L07 Ridge",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void walkForward(String name){
         final File dir=datasetDirectory(),reports=new File(getFilesDir(),"walk-forward");final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(getApplicationContext());DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=com.enaclee.enaverse.data.WalkForwardArchive.run(reports,v);},
-            error->{if(!isDestroyed()){AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(error==null?"Walk-forward":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
+            error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle(error==null?"Walk-forward":"Проверка недоступна").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
                 if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Walk-forward",report[0])));d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
@@ -852,16 +865,16 @@ public final class MainActivity extends Activity {
     }
     private void studyRegimes(String name){
         final File dir=datasetDirectory();final String[] report={null};
-        boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(getApplicationContext());DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=RegimeStudy.report(v.dataset,v.sha256);},error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Режимы · исследование":"Исследование недоступно").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+        boolean ok=AnalysisService.maintain(service,()->{DeviceBudget.requireNormalResearch(getApplicationContext());DatasetArchive.Verified v=DatasetArchive.open(dir,name);report[0]=RegimeStudy.report(v.dataset,v.sha256);},error->{if(!isDestroyed())dialog().setTitle(error==null?"Режимы · исследование":"Исследование недоступно").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
     private void chooseDatasetFrame(String name){
         EditText at=new EditText(this);at.setSingleLine(true);at.setHint("2026-12-01T12:00:00Z");
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Момент решения UTC").setMessage("ISO-8601, точная граница минуты, внутри разрешённого раздела. Задержка решения берётся из манифеста. Будущий исход не показывается.").setView(at).setNegativeButton("Отмена",null).setPositiveButton("Replay",null).create();
+        AlertDialog dialog=dialog().setTitle("Момент решения UTC").setMessage("ISO-8601, точная граница минуты, внутри разрешённого раздела. Задержка решения берётся из манифеста. Будущий исход не показывается.").setView(at).setNegativeButton("Отмена",null).setPositiveButton("Replay",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             long origin;try{origin=java.time.Instant.parse(at.getText().toString().trim()).toEpochMilli();if(origin%MIN!=0)throw new IllegalArgumentException();}catch(RuntimeException e){at.setError("Нужна точная UTC-минута");return;}
             dialog.dismiss();final File dir=datasetDirectory();final String[] report={null};
-            boolean ok=AnalysisService.maintain(service,()->report[0]=DatasetArchive.open(dir,name).dataset.frameReport(origin),error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Исторический вход":"Replay недоступен").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
+            boolean ok=AnalysisService.maintain(service,()->report[0]=DatasetArchive.open(dir,name).dataset.frameReport(origin),error->{if(!isDestroyed())dialog().setTitle(error==null?"Исторический вход":"Replay недоступен").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();});
             if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
         }));dialog.show();
     }
@@ -869,18 +882,18 @@ public final class MainActivity extends Activity {
     private void chooseCapture(){
         if(service==null||service.active()||AnalysisService.maintenance()){set(captureStatus,"Сначала останови анализ.");return;}
         File[] entries=captureDirectory().listFiles((dir,name)->name.matches("capture-[A-Za-z0-9_-]{1,80}\\.enc"));
-        if(entries==null||entries.length==0){new AlertDialog.Builder(this).setTitle("Архив событий").setMessage("Записей пока нет.").setPositiveButton("Закрыть",null).show();return;}
+        if(entries==null||entries.length==0){dialog().setTitle("Архив событий").setMessage("Записей пока нет.").setPositiveButton("Закрыть",null).show();return;}
         Arrays.sort(entries,Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));
         String[] labels=new String[Math.min(entries.length,512)];
         for(int i=0;i<labels.length;i++)labels[i]=entries[i].getName()+" · "+entries[i].length()+" байт";
-        new AlertDialog.Builder(this).setTitle("Архив событий ("+labels.length+" из "+entries.length+")").setItems(labels,(d,i)->verifyCapture(entries[i].getName())).setNegativeButton("Закрыть",null).show();
+        dialog().setTitle("Архив событий ("+labels.length+" из "+entries.length+")").setItems(labels,(d,i)->verifyCapture(entries[i].getName())).setNegativeButton("Закрыть",null).show();
     }
     private void verifyCapture(String name){
         final EventCaptureReader.Summary[] summary={null};final File dir=captureDirectory();
         boolean ok=AnalysisService.maintain(service,()->summary[0]=EventCaptureReader.verifyFile(dir,name),error->{
             if(isDestroyed())return;
-            if(error!=null){new AlertDialog.Builder(this).setTitle("Запись не подтверждена").setMessage(error+"\nФайл сохранён без изменений.").setPositiveButton("Закрыть",null).show();return;}
-            new AlertDialog.Builder(this).setTitle("Запись проверена").setMessage(summary[0].report()).setNegativeButton("Закрыть",null).setNeutralButton("Replay",(d,w)->chooseReplay(name,summary[0].lastFrameSequence)).setPositiveButton("Экспорт",(d,w)->{
+            if(error!=null){dialog().setTitle("Запись не подтверждена").setMessage(error+"\nФайл сохранён без изменений.").setPositiveButton("Закрыть",null).show();return;}
+            dialog().setTitle("Запись проверена").setMessage(summary[0].report()).setNegativeButton("Закрыть",null).setNeutralButton("Replay",(d,w)->chooseReplay(name,summary[0].lastFrameSequence)).setPositiveButton("Экспорт",(d,w)->{
                 pendingCaptureName=name;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name);
                 try{startActivityForResult(i,EXPORT_CAPTURE);}catch(ActivityNotFoundException e){pendingCaptureName=null;set(captureStatus,"Выбор файла недоступен");}
             }).show();
@@ -888,9 +901,9 @@ public final class MainActivity extends Activity {
         if(!ok)set(captureStatus,"Останови анализ и повтори проверку.");
     }
     private void chooseReplay(String name,long lastFrame){
-        if(lastFrame<=0){new AlertDialog.Builder(this).setTitle("Replay").setMessage("В записи нет рыночных сообщений.").setPositiveButton("Закрыть",null).show();return;}
+        if(lastFrame<=0){dialog().setTitle("Replay").setMessage("В записи нет рыночных сообщений.").setPositiveButton("Закрыть",null).show();return;}
         EditText seq=new EditText(this);seq.setSingleLine(true);seq.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);seq.setText(Long.toString(lastFrame));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Исторический префикс").setMessage("Номер сохранённого события (1–"+lastFrame+"). По умолчанию последнее рыночное сообщение. Пропущенные записи не воспроизводятся.").setView(seq).setNegativeButton("Отмена",null).setPositiveButton("Воспроизвести",null).create();
+        AlertDialog dialog=dialog().setTitle("Исторический префикс").setMessage("Номер сохранённого события (1–"+lastFrame+"). По умолчанию последнее рыночное сообщение. Пропущенные записи не воспроизводятся.").setView(seq).setNegativeButton("Отмена",null).setPositiveButton("Воспроизвести",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             long n;try{n=Long.parseLong(seq.getText().toString());if(n<1||n>lastFrame)throw new NumberFormatException();}catch(NumberFormatException e){seq.setError("Номер вне диапазона");return;}
             dialog.dismiss();replayCapture(name,n);
@@ -899,7 +912,7 @@ public final class MainActivity extends Activity {
     private void replayCapture(String name,long sequence){
         final EventReplay.Result[] result={null};final File dir=captureDirectory();
         boolean ok=AnalysisService.maintain(service,()->result[0]=EventReplay.replayFile(dir,name,sequence),error->{
-            if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Историческое состояние":"Replay недоступен").setMessage(error==null?result[0].report():error).setPositiveButton("Закрыть",null).show();
+            if(!isDestroyed())dialog().setTitle(error==null?"Историческое состояние":"Replay недоступен").setMessage(error==null?result[0].report():error).setPositiveButton("Закрыть",null).show();
         });
         if(!ok)set(captureStatus,"Останови анализ и повтори Replay.");
     }
@@ -919,7 +932,7 @@ public final class MainActivity extends Activity {
                 EventCaptureReader.Summary actual=EventCaptureReader.verify(in);
                 if(!expected.sha256.equals(actual.sha256)||expected.bytes!=actual.bytes)throw new IOException("Копия не совпадает с исходной записью");
             }
-        },error->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle(error==null?"Запись экспортирована":"Ошибка экспорта").setMessage(error==null?"Копия повторно прочитана и проверена. Исходный файл сохранён.":"Экспорт не подтверждён: "+error).setPositiveButton("Закрыть",null).show();});
+        },error->{if(!isDestroyed())dialog().setTitle(error==null?"Запись экспортирована":"Ошибка экспорта").setMessage(error==null?"Копия повторно прочитана и проверена. Исходный файл сохранён.":"Экспорт не подтверждён: "+error).setPositiveButton("Закрыть",null).show();});
         if(!ok)set(captureStatus,"Останови анализ и повтори экспорт.");
     }
     private void chooseZip(){
@@ -932,7 +945,7 @@ public final class MainActivity extends Activity {
     private void writeZip(Uri uri,String market,int attempt){
         if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->writeZip(uri,market,attempt+1),150);return;}
         if(isDestroyed())return;final Context app=getApplicationContext();final String snapshot=lastMarketSnapshot.startsWith(market+"\n")?lastMarketSnapshot:"Нет сохранённого снимка выбранного рынка.";
-        final String[] report={null};boolean ok=AnalysisService.stopAndMaintain(service,()->report[0]=uri==null?com.enaclee.enaverse.data.ResearchZip.exportDownloads(app,market,snapshot):com.enaclee.enaverse.data.ResearchZip.export(app,uri,market,snapshot),error->{if(!isDestroyed()){set(exportNote,error==null?"ZIP сохранён и проверен. Анализ остановлен.":"Не удалось сохранить ZIP: "+error);if(zipButton!=null)zipButton.setEnabled(true);new AlertDialog.Builder(this).setTitle(error==null?"ZIP сохранён":"Ошибка экспорта").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();render();}});
+        final String[] report={null};boolean ok=AnalysisService.stopAndMaintain(service,()->report[0]=uri==null?com.enaclee.enaverse.data.ResearchZip.exportDownloads(app,market,snapshot):com.enaclee.enaverse.data.ResearchZip.export(app,uri,market,snapshot),error->{if(!isDestroyed()){set(exportNote,error==null?"ZIP сохранён и проверен. Анализ остановлен.":"Не удалось сохранить ZIP: "+error);if(zipButton!=null)zipButton.setEnabled(true);dialog().setTitle(error==null?"ZIP сохранён":"Ошибка экспорта").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();render();}});
         if(!ok)Toast.makeText(this,"Ядро занято, повтори после завершения операции.",Toast.LENGTH_LONG).show();
         else{set(exportNote,"Останавливаем анализ и сохраняем ZIP…");if(zipButton!=null)zipButton.setEnabled(false);}
     }

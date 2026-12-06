@@ -92,6 +92,33 @@ public class WorkspaceDeviceTest{
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
         assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));
     }
+    private static void assertTouchTargets(View view,int min){
+        if(!view.isShown())return;
+        if(view instanceof android.widget.Button){assertTrue("Touch width: "+((TextView)view).getText()+" "+view.getWidth(),view.getWidth()>=min);assertTrue("Touch height: "+((TextView)view).getText()+" "+view.getHeight(),view.getHeight()>=min);}
+        if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)assertTouchTargets(group.getChildAt(i),min);}
+    }
+    @Test public void designSystemTargetsAndTheme()throws Exception{
+        Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
+        android.content.SharedPreferences pref=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);
+        boolean previous=pref.getBoolean("dark",true);String old=pref.getString("workspace","MARKET");
+        pref.edit().putBoolean("dark",true).putString("workspace","MARKET").commit();
+        MainActivity activity=null;
+        try{
+            activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));MainActivity actual=activity;
+            int min=com.enaclee.enaverse.ui.DesignSystem.dp(actual,48);
+            inst.waitForIdleSync();inst.runOnMainSync(()->assertTouchTargets(actual.findViewById(android.R.id.content),min));
+            screenshot(inst,"design-dark");
+            inst.runOnMainSync(()->find(actual.findViewById(android.R.id.content),"Настройки").performClick());inst.waitForIdleSync();
+            inst.runOnMainSync(()->{View v=findTextExact(actual.findViewById(android.R.id.content),"Светлая тема");assertNotNull(v);v.performClick();});inst.waitForIdleSync();
+            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);assertNotNull(findTextExact(root,"Тёмная тема"));assertTouchTargets(root,min);find(root,"Рынок").performClick();});inst.waitForIdleSync();
+            inst.runOnMainSync(()->assertTouchTargets(actual.findViewById(android.R.id.content),min));screenshot(inst,"design-light");
+            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);View button=findTextExact(root,"На весь экран");assertNotNull(button);button.performClick();});
+            for(int i=0;i<50&&actual.getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;i++){Thread.sleep(100);inst.waitForIdleSync();}
+            inst.waitForIdleSync();
+            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);View chart=root.findViewWithTag("market-chart");assertNotNull(chart);assertTrue(chart.getWidth()>0&&chart.getHeight()>0);assertNotNull(findTextExact(root,"Расчёты ↓"));assertNotNull(find(root,"Heatmap на весь экран"));});
+            screenshot(inst,"design-fullscreen");
+        }finally{if(activity!=null){MainActivity actual=activity;inst.runOnMainSync(actual::finish);inst.waitForIdleSync();}pref.edit().putBoolean("dark",previous).putString("workspace",old).commit();}
+    }
     @Test public void scalpWorkspaceOfflineAndLocalNotes()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
         android.content.SharedPreferences pref=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);String old=pref.getString("workspace","MARKET");boolean oldScalp=pref.getBoolean("cscalp",false);int oldInterval=pref.getInt("interval",60);

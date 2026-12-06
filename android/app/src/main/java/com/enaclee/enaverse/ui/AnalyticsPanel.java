@@ -9,7 +9,8 @@ import com.enaclee.enaverse.data.*;
 public final class AnalyticsPanel extends View{
     public enum Mode{NONE,OI,BASIS,MOMENTUM,FORECAST}
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private Mode mode=Mode.NONE;private MarketChart.PanelFrame frame;
+    private Mode mode=Mode.NONE;private MarketChart.PanelFrame frame;private boolean dark=true;
+    public void theme(boolean dark){this.dark=dark;postInvalidateOnAnimation();}
     public AnalyticsPanel(Context c){super(c);setTag("market-analytics-panel");setContentDescription("Дополнительная аналитика рынка");}
     public void mode(Mode m){mode=Objects.requireNonNull(m);setVisibility(m==Mode.NONE?GONE:VISIBLE);postInvalidateOnAnimation();}
     public void update(MarketChart.PanelFrame f){frame=f;if(mode!=Mode.NONE)postInvalidateOnAnimation();}
@@ -18,7 +19,7 @@ public final class AnalyticsPanel extends View{
     private static String num(double x){return String.format(Locale.US,"%.3g",x);}
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);if(mode==Mode.NONE)return;
-        MarketChart.PanelFrame f=frame;float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();int ink=f!=null&&!f.dark?0xff555555:0xffbbbbbb,blue=f!=null&&!f.dark?0xff3261ac:0xff9bbfee;
+        MarketChart.PanelFrame f=frame;float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();boolean night=f==null?dark:f.dark;int ink=DesignSystem.muted(night),blue=DesignSystem.accent(night);c.drawColor(DesignSystem.surface(night));
         if(f==null||f.snapshot==null||f.time==null||f.width<=0){text(c,"Нет данных графика",4*d,16*d,11*d,ink);return;}
         ChartViewport.Time t=f.time;float ratio=w/f.width,left=t.left*ratio,right=t.right*ratio,top=30*d,bottom=h-14*d;
         if(right<=left||bottom<=top)return;
@@ -53,7 +54,7 @@ public final class AnalyticsPanel extends View{
         PairDynamics.Result r=PairDynamics.capture(f.evidence==null?Collections.emptyList():f.evidence.basis,t.start,t.end);
         if(r.points.isEmpty()){text(c,"Нет синхронных архивных пар",left,top+12*d,9*d,ink);return;}
         double max=1e-8;for(PairDynamics.Point p:r.points)max=Math.max(max,Math.max(Math.abs(p.spotBps),Math.abs(p.perpBps)));
-        float zero=(top+bottom)/2;int amber=0xffd5a35b;p.setColor(ink);c.drawLine(left,zero,right,zero,p);
+        float zero=(top+bottom)/2;int amber=DesignSystem.amber(f.dark);p.setColor(ink);c.drawLine(left,zero,right,zero,p);
         c.save();c.clipRect(left,top,right,bottom);
         // Real samples at timestamps; connect only adjacent near-one-minute samples.
         PairDynamics.Point prev=null,selected=null;
@@ -93,8 +94,8 @@ public final class AnalyticsPanel extends View{
         for(MomentumSeries.Point a:rows){
             float x=t.x(a.at)*ratio,m=zero-(float)(a.momentum/max)*(bottom-top)/2,v=zero-(float)(a.volatility/max)*(bottom-top)/2;
             float shortY=zero-(float)(a.shortRms/max)*(bottom-top)/2;p.setColor(a.volatilityRatio<.7?0x704ac9ce:a.volatilityRatio>1.3?0x70d16caa:0x507d8795);c.drawLine(x,v,x,shortY,p);
-            if(prev!=null&&a.at==prev.at+t.width){float px=t.x(prev.at)*ratio;p.setColor(blue);c.drawLine(px,zero-(float)(prev.momentum/max)*(bottom-top)/2,x,m,p);p.setColor(0xffd5a35b);c.drawLine(px,zero-(float)(prev.volatility/max)*(bottom-top)/2,x,v,p);}
-            else{p.setColor(blue);c.drawCircle(x,m,1.5f*d,p);p.setColor(0xffd5a35b);c.drawCircle(x,v,1.5f*d,p);}
+            if(prev!=null&&a.at==prev.at+t.width){float px=t.x(prev.at)*ratio;p.setColor(blue);c.drawLine(px,zero-(float)(prev.momentum/max)*(bottom-top)/2,x,m,p);p.setColor(DesignSystem.amber(f.dark));c.drawLine(px,zero-(float)(prev.volatility/max)*(bottom-top)/2,x,v,p);}
+            else{p.setColor(blue);c.drawCircle(x,m,1.5f*d,p);p.setColor(DesignSystem.amber(f.dark));c.drawCircle(x,v,1.5f*d,p);}
             if(f.selection>=0&&a.at==f.selection+t.width)selected=a;prev=a;
         }c.restore();
         MomentumSeries.Point last=selected!=null?selected:rows.get(rows.size()-1);

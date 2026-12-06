@@ -93,15 +93,15 @@ public final class MicrostructureChart extends View {
     @Override public boolean performClick(){super.performClick();return true;}
     public int displayedObservations(){return displayedObservations;}
     public String displayedMarket(){return snapshot==null?null:snapshot.market.id;}
-    private int ink(){return dark?0xffeeeeee:0xff222222;}
-    private int soft(){return dark?0xffaaaaaa:0xff555555;}
+    private int ink(){return DesignSystem.ink(dark);}
+    private int soft(){return DesignSystem.muted(dark);}
     private void text(Canvas c,String s,float x,float y,float size,int color){p.setColor(color);p.setTextSize(size);p.setStyle(Paint.Style.FILL);c.drawText(s,x,y,p);}
     private void right(Canvas c,String s,float x,float y,float size,int color){p.setTextSize(size);text(c,s,x-p.measureText(s),y,size,color);}
     private static String num(double x){return x>=1e9?String.format(Locale.US,"%.1fB",x/1e9):x>=1e6?String.format(Locale.US,"%.1fM",x/1e6):x>=1000?String.format(Locale.US,"%.1fk",x/1000):String.format(Locale.US,x>=10?"%.0f":"%.2f",x);}
     private static String price(double x){return String.format(Locale.US,x>=100?"%.2f":x>=1?"%.4f":"%.6f",x);}
     private void grid(Canvas c,ChartViewport.Time t,ChartViewport.Price v,float top,float bottom,float d){
         for(int i=0;i<=4;i++){float y=top+(bottom-top)*i/4;
-            p.setColor(dark?0xff252525:0xffdddddd);c.drawLine(t.left,y,t.right,y,p);
+            p.setColor(DesignSystem.grid(dark));c.drawLine(t.left,y,t.right,y,p);
             text(c,price(v.floor()+v.extent*(1-i/4d)),t.right+3*d,y+3*d,9*d,soft());
         }
     }
@@ -124,11 +124,11 @@ public final class MicrostructureChart extends View {
         }
     }
     private void drawMicrostructure(Canvas c){
-        float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();c.drawColor(dark?0xff0a0a0a:0xffffffff);
-        displayedObservations=0;displayedSpan=0;float left=7*d,right=w-65*d,top=46*d,bottom=h-22*d;
+        float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();c.drawColor(DesignSystem.surface(dark));
+        displayedObservations=0;displayedSpan=0;float left=8*d,right=w-76*d,top=52*d,bottom=h-28*d;
         boolean old=snapshot!=null&&snapshot.observed!=null&&System.currentTimeMillis()-snapshot.observed.at>2000;
-        String heading=mode==Mode.FOOTPRINT?"Footprint · M1 · исполнения":"Heatmap · L50 · лимитная ликвидность";
-        text(c,old?heading+" · устарело":heading,left,16*d,old?10*d:12*d,old?soft():ink());
+        String heading=mode==Mode.FOOTPRINT?"M1 · исполненные сделки":"L50 · лимитная ликвидность";
+        text(c,old?heading+" · устарело":heading,left,18*d,old?11*d:13*d,old?soft():ink());
         if(snapshot==null||snapshot.observed==null){text(c,"Ожидание данных рынка",left,33*d,10*d,soft());return;}
         if(right<=left||bottom<=top)return;
         long now=snapshot.observed.at;
@@ -162,8 +162,8 @@ public final class MicrostructureChart extends View {
         double max=0;for(int col=0;col<3;col++)for(int row=0;row<rowCount;row++)max=Math.max(max,Math.max(buy[col][row],sell[col][row]));
         if(!(max>0&&Double.isFinite(max))){text(c,"Некорректный объём",left,33*d,10*d,soft());return;}
         displayedObservations=f.observedMinutes;
-        text(c,"Продажи × покупки · price×qty · агр. зон",left,30*d,10*d,soft());
-        text(c,f.observedMinutes+"/3м · бледные = неполные"+(f.tickMinutes>0?" · тики "+f.tickMinutes:" · лог-зоны"),left,41*d,9*d,soft());
+        text(c,"Продажи × покупки · price×qty · агр. зон",left,32*d,11*d,soft());
+        text(c,f.observedMinutes+"/3м · бледные = неполные"+(f.tickMinutes>0?" · тики "+f.tickMinutes:" · лог-зоны"),left,44*d,10*d,soft());
         grid(c,t,v,top,bottom,d);
         float ch=(right-left)/3,rh=(bottom-top)/rowCount;
         c.save();c.clipRect(left,top,right,bottom);
@@ -204,8 +204,8 @@ public final class MicrostructureChart extends View {
         if(!(max>0&&Double.isFinite(max))){grid(c,t,v,top,bottom,d);text(c,"Нет ликвидности в выбранной зоне",left,33*d,10*d,soft());timeLabels(c,t,bottom,d,4,false);return;}
         displayedObservations=f.observed;
         long age=Math.max(0,System.currentTimeMillis()-f.samples.get(n-1).publishedAt);
-        text(c,"Синий bid · красный ask · qty / зона",left,30*d,10*d,soft());
-        text(c,"Снимки "+n+"/"+f.observed+" · "+t.span/1000+"с · "+(heatAnchor==ChartViewport.LIVE?"live":"история")+" · возраст "+age/1000+"с",left,41*d,9*d,soft());
+        text(c,"Синий bid · красный ask · qty / зона",left,32*d,11*d,soft());
+        text(c,"Снимки "+n+"/"+f.observed+" · "+t.span/1000+"с · "+(heatAnchor==ChartViewport.LIVE?"live":"история")+" · возраст "+age/1000+"с",left,44*d,10*d,soft());
         grid(c,t,v,top,bottom,d);
         float rh=(bottom-top)/rows,half=Math.max(.75f,Math.min(3*d,(right-left)*500/t.span));
         c.save();c.clipRect(left,top,right,bottom);

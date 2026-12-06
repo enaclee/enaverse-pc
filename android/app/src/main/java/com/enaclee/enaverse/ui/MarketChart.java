@@ -160,8 +160,8 @@ public final class MarketChart extends View{
         cursorPrice=lastPrice.value(Math.max(plotTop,Math.min(plotBottom,y)),plotTop,plotBottom);postInvalidateOnAnimation();
     }
     @Override public boolean performClick(){super.performClick();return true;}
-    private int ink(){return dark?0xfff0f0f0:0xff171717;}
-    private int soft(){return dark?0xffa3a3a3:0xff656565;}
+    private int ink(){return DesignSystem.ink(dark);}
+    private int soft(){return DesignSystem.muted(dark);}
     private void text(Canvas c,String s,float x,float y,float size,int color){p.setColor(color);p.setTextSize(size);p.setStyle(Paint.Style.FILL);c.drawText(s,x,y,p);}
     private void line(Canvas c,float x,float y,float xx,float yy,int color,float width,boolean dashed){p.setColor(color);p.setStrokeWidth(width);p.setStyle(Paint.Style.STROKE);p.setPathEffect(dashed?dash:null);c.drawLine(x,y,xx,yy,p);p.setPathEffect(null);p.setStyle(Paint.Style.FILL);}
     private String fmt(double v){return v>=100?large.format(v):v>=1?small.format(v):tiny.format(v);}
@@ -173,7 +173,7 @@ public final class MarketChart extends View{
             float yy=Math.max(top+size+2*d,Math.min(bottom-2*d,preferredY+shift*height));
             RectF box=new RectF(xx-2*d,yy-size-2*d,xx+width+2*d,yy+2*d);boolean free=true;
             for(RectF used:overlayLabels)if(RectF.intersects(box,used)){free=false;break;}
-            if(free){overlayLabels.add(box);p.setColor(dark?0xe60a0a0a:0xe6ffffff);c.drawRect(box,p);text(c,label,xx,yy,size,color);return true;}
+            if(free){overlayLabels.add(box);p.setColor((DesignSystem.surface(dark)&0xffffff)|0xe6000000);c.drawRect(box,p);text(c,label,xx,yy,size,color);return true;}
         }return false;
     }
     /** Immutable geometry for synchronized native panels; null until an actual draw. */
@@ -200,10 +200,10 @@ public final class MarketChart extends View{
     }
     public static boolean validatedForecastDisplay(){return false;}
     private void drawChart(Canvas c){
-        displayedPrints=0;chartSpan=0;timeViewport=null;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;c.drawColor(dark?0xff0a0a0a:Color.WHITE);
+        displayedPrints=0;chartSpan=0;timeViewport=null;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;c.drawColor(DesignSystem.surface(dark));
         Engine.View s=snapshot;if(s==null){text(c,"Ожидание данных",10*d,26*d,13*d,soft());return;}
         List<ChartSeries.Candle> source=s.chartCandles;if(source.isEmpty()){text(c,interval<60?"Ожидание реальных сделок":"Ожидание свечей",10*d,26*d,12*d,soft());return;}
-        float left=8*d,top=(expanded?15:22)*d,bottom=h-(expanded?29:42)*d;
+        float left=8*d,top=(expanded?20:24)*d,bottom=h-(expanded?36:40)*d;
         long width=interval*1000L,newest=source.get(source.size()-1).t,oldest=source.get(0).t;
         if(anchor!=Long.MAX_VALUE)anchor=ChartViewport.bound(anchor,oldest,newest);
         boolean live=anchor==Long.MAX_VALUE;
@@ -242,7 +242,7 @@ public final class MarketChart extends View{
         lastPrice=pv;final double floor=pv.floor(),extent=pv.extent;
         java.util.function.DoubleFunction<Float> y=v->pv.y(v,top,bottom);
         java.util.function.LongFunction<Float> x=tv::x;
-        int grid=dark?0xff252525:0xffe6e6e6,green=0xff22a06b,red=0xffd45e5e,blue=dark?0xff9bbfee:0xff3261ac;
+        int grid=DesignSystem.grid(dark),green=DesignSystem.buy(dark),red=DesignSystem.sell(dark),blue=DesignSystem.accent(dark);
         float liveY=live&&s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())?y.apply(s.quote.mid()):Float.NaN;
         for(int i=0;i<=4;i++){
             float yy=top+i*(bottom-top)/4;line(c,left,yy,split,yy,grid,1,false);
@@ -451,7 +451,7 @@ public final class MarketChart extends View{
         boxW+=12*d;float boxH=rows.size()*lh+8*d;
         if(boxW>tv.right-tv.left||boxH>bottom-top)return;
         float xx=tv.x(b.t+tv.width/2)>(tv.left+tv.right)/2?tv.left+4*d:tv.right-boxW-4*d,yy=top+4*d;
-        p.setColor(dark?0xf0222222:0xf0f1f1f1);c.drawRoundRect(xx,yy,xx+boxW,yy+boxH,4*d,4*d,p);
+        p.setColor((DesignSystem.background(dark)&0xffffff)|0xf0000000);c.drawRoundRect(xx,yy,xx+boxW,yy+boxH,4*d,4*d,p);
         for(int i=0;i<rows.size();i++)text(c,rows.get(i),xx+6*d,yy+13*d+i*lh,size,ink());
     }
     private Engine.View profileSnapshot;private com.enaclee.enaverse.data.ChartEvidence profileEvidence;

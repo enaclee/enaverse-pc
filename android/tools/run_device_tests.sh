@@ -53,7 +53,7 @@ expected_sha="${GITHUB_SHA:?Expected checked-out commit is required}"
 adb shell am instrument -w -r -e expected_sha "$expected_sha" -e upgrade_fixture "$upgrade" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$reports/instrumentation.log"
 python3 android/tools/check_instrumentation.py "$reports/instrumentation.log" --json "$reports/summary.json"
 mkdir -p "$reports/workspace-screens"
-for screen in market-offline market-chart-offline cscalp-offline export settings; do
+for screen in market-offline market-chart-offline cscalp-offline export settings design-dark design-light design-fullscreen; do
   adb exec-out run-as "$pkg" cat "files/workspace-screens/$screen.png" > "$reports/workspace-screens/$screen.png"
   test -s "$reports/workspace-screens/$screen.png"
 done

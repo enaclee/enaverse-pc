@@ -23,3 +23,6 @@ R12 Android device-test report artifact 15959078751, workspace-screens: five ins
 - Original mandatory CI, side-by-side installation and original data marker retained. No permission or database changes.
 - Google references: https://developer.android.com/design/ui/mobile/guides/layout-and-content/grids-and-units ; https://developer.android.com/design/ui/mobile/guides/foundations/accessibility ; https://developer.android.com/design/ui/mobile/guides/layout-and-content/adapt-layout ; https://ai.google.dev/gemini-api/docs/aistudio-build-mode (annotation-driven iterative review, not a claim that AI Studio ran).
 - Product Design Work tools unavailable in current chat, not executed. Post-build screenshots must be inspected, including both themes and full-screen. Full accessibility compliance, all window sizes/font scales, real-device rendering, live-feed latency and GPU performance are not established. Canvas labels are density-based rather than fully scalable sp; planned accessibility follow-up.
+
+## Launcher icon patch (70017)
+User-provided original black-and-white image, resized to 192×192 WebP without redrawing. Adaptive launcher icon uses a black background and inset original bitmap to protect the mark from launcher masks. Application and round icon reference the same resource. No app ID, signing, data, or analytical changes.

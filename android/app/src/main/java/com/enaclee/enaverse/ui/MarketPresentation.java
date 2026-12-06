@@ -77,7 +77,7 @@ public final class MarketPresentation{
     }
     public static String autoScalp(Engine.View v,long now){
         if(v==null)return "AutoScalp: нет данных";
-        AutoScalp.Sample sample=AutoScalp.Sample.from(v.livePressure,v.quote,v.observed);
+        AutoScalp.Sample sample=v.quote!=null&&v.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&!v.instrument.blocksResearch(now)?AutoScalp.Sample.from(v.livePressure,v.quote,v.observed):null;
         if(sample!=null&&(sample.at>now||now-sample.at>2000))sample=null;
         AutoScalp.Frame frame=v.autoScalp;
         StringBuilder out=new StringBuilder("AutoScalp · ").append(autoKind(sample)).append("\nЭкспериментальные оценки, не подтверждённый прогноз");

@@ -24,3 +24,6 @@ Discussion hypotheses: https://www.reddit.com/r/OrderFlow_Trading/comments/1pir4
 
 ## Limits
 Existing live lane runs approximately every 5s, not guaranteed realtime deadline; it shares other tasks. 15s/30s labels use first valid sampled quote at/after target within 6.5s, not tick-accurate returns. Warm-start archive replay may add first-capture latency. No market data or user ZIP committed to the repository. No independent live skill, complete accuracy, full GPU or phone validation asserted. Old 1–5 minute KNN remains blocked; new 15/30s experimental model is not a replacement for independently validated longer-horizon predictions.
+
+## Decision clock hardening
+Archive warm-start precedes fresh snapshot acquisition. Instrument admission is checked at decision and display; rows rejected for input validity remain missing during replay. New archive rows store actual write-attempt time, refuse decision snapshots >2s old, and do not display a frame until its append succeeds.

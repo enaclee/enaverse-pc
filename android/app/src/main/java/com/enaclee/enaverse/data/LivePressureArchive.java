@@ -47,7 +47,7 @@ public final class LivePressureArchive {
             AutoScalp.Sample sample=null;
             try{
                 JSONArray w=j.getJSONArray("windows");JSONObject w5=null;for(int i=0;i<w.length();i++)if(w.getJSONObject(i).getInt("seconds")==5)w5=w.getJSONObject(i);
-                if(!duplicates.contains(at)&&w5!=null&&w5.getBoolean("observed")&&w5.getLong("trade_count")>=5&&w5.getLong("from")>0&&w5.getLong("to")<=at&&w5.getLong("to")>=w5.getLong("from")&&j.getLong("quote_age_ms")>=0&&j.getLong("quote_age_ms")<=2000&&j.getLong("l1_age_ms")>=0&&j.getLong("l1_age_ms")<=2000&&j.getLong("quote_published")<=at&&j.getLong("l1_published")<=at&&Math.abs(j.getLong("quote_published")-j.getLong("l1_published"))<=1500&&!j.getString("state").equals("NO_DATA")&&!j.getString("state").equals("WARMING"))
+                if(!duplicates.contains(at)&&(!j.has("auto_scalp")||!j.getJSONObject("auto_scalp").isNull("kind"))&&w5!=null&&w5.getBoolean("observed")&&w5.getLong("trade_count")>=5&&w5.getLong("from")>0&&w5.getLong("to")<=at&&w5.getLong("to")>=w5.getLong("from")&&j.getLong("quote_age_ms")>=0&&j.getLong("quote_age_ms")<=2000&&j.getLong("l1_age_ms")>=0&&j.getLong("l1_age_ms")<=2000&&j.getLong("quote_published")<=at&&j.getLong("l1_published")<=at&&Math.abs(j.getLong("quote_published")-j.getLong("l1_published"))<=1500&&!j.getString("state").equals("NO_DATA")&&!j.getString("state").equals("WARMING"))
                     sample=new AutoScalp.Sample(at,j.getDouble("bid"),j.getDouble("ask"),j.getDouble("delta5"),j.getDouble("queue_l1"),LiveMarketState.Direction.valueOf(w5.getString("direction")));
             }catch(JSONException|IllegalArgumentException ex){sample=null;}
             model.step(at,sample,true);
@@ -73,7 +73,11 @@ public final class LivePressureArchive {
         File dir=new File(c.getFilesDir(),DIR);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create pressure archive");
         if(dir.getUsableSpace()<256L*1024*1024)throw new IOException("Low free storage");
         JSONObject data=row(session,market,r,q,l1,s);
-        if(frame!=null){if(frame.at!=r.at||frame.replay)throw new IOException("AutoScalp clock");data.put("generation",generation).put("auto_scalp",auto(frame));}
+        if(frame!=null){
+            long attempt=System.currentTimeMillis();
+            if(frame.at!=r.at||frame.replay||attempt<r.at||attempt-r.at>2000)throw new IOException("AutoScalp clock / stale decision");
+            data.put("generation",generation).put("auto_archive_attempt_at",attempt).put("auto_scalp",auto(frame));
+        }
         byte[] line=(data.toString()+"\n").getBytes(StandardCharsets.UTF_8);
         File file=new File(dir,"pressure-"+(r.at/300000)+"-"+session+".jsonl");
         if(file.length()+line.length>MAX_SEGMENT_BYTES)throw new IOException("Pressure segment limit");

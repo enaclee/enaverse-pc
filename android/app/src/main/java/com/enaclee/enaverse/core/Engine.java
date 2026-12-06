@@ -110,29 +110,34 @@ public final class Engine implements AutoCloseable {
     }
     private void captureLivePressure(){
         if(qualityContext==null||closed||Thread.currentThread().isInterrupted())return;
-        final long now,elapsed,generation;
-        final String id;final Quote q,l1;final LiveMarketState.Snapshot observed;final LivePressure.Result result;
+        final String id;final long generation,prepareAt=System.currentTimeMillis();
         synchronized(this){
-            now=System.currentTimeMillis();elapsed=SystemClock.elapsedRealtime();long bucket=now/5000;
-            if(closed||bucket<=livePressureBucket||regimeId.isEmpty())return;
-            Feed f=feeds.get(regimeId);if(f==null)return;id=f.market.id;livePressureBucket=bucket;generation=autoGeneration;
-            q=freshQuote(f,now);l1=ingressBlocked(f)?null:f.top;
-            observed=f.live.snapshot(q,now,elapsed,ingressBlocked(f));
-            result=LivePressure.assess(observed,q,l1,f.book.flow(now,elapsed),now,elapsed);
+            if(closed||prepareAt/5000<=livePressureBucket||regimeId.isEmpty()||!feeds.containsKey(regimeId))return;
+            id=regimeId;generation=autoGeneration;
         }
         try{
-            if(closed||Thread.currentThread().isInterrupted())return;
             AutoScalp learner=autoLearners.get(id);
             if(learner==null){
-                learner=com.enaclee.enaverse.data.LivePressureArchive.warmStart(qualityContext,id,now,scenarioSession);
+                learner=com.enaclee.enaverse.data.LivePressureArchive.warmStart(qualityContext,id,prepareAt,scenarioSession);
                 if(autoLearners.size()>=16)autoLearners.remove(autoLearners.keySet().iterator().next());
                 autoLearners.put(id,learner);
             }
+            // Read disk before obtaining the decision snapshot. No stale first sample after warm-start.
+            final long now,elapsed;final Quote q,l1;final LiveMarketState.Snapshot observed;final LivePressure.Result result;final boolean instrumentReady;
+            synchronized(this){
+                now=System.currentTimeMillis();elapsed=SystemClock.elapsedRealtime();long bucket=now/5000;
+                if(closed||Thread.currentThread().isInterrupted()||bucket<=livePressureBucket||generation!=autoGeneration||!id.equals(regimeId))return;
+                Feed f=feeds.get(id);if(f==null)return;livePressureBucket=bucket;
+                q=freshQuote(f,now);l1=ingressBlocked(f)?null:f.top;
+                observed=f.live.snapshot(q,now,elapsed,ingressBlocked(f));
+                result=LivePressure.assess(observed,q,l1,f.book.flow(now,elapsed),now,elapsed);
+                instrumentReady=!f.instrument.view().blocksResearch(now);
+            }
             if(!id.equals(lastAutoMarket)||generation!=lastAutoGeneration)learner.breakContinuity();
-            AutoScalp.Frame frame=learner.step(now,AutoScalp.Sample.from(result,q,observed),false);
+            AutoScalp.Frame frame=learner.step(now,instrumentReady?AutoScalp.Sample.from(result,q,observed):null,false);
             com.enaclee.enaverse.data.LivePressureArchive.append(qualityContext,scenarioSession,id,result,q,l1,observed,frame,generation);
             lastAutoMarket=id;lastAutoGeneration=generation;
-            synchronized(this){if(!closed&&generation==autoGeneration&&id.equals(regimeId)){autoMarket=id;autoFrameGeneration=generation;autoFrame=frame;}}
+            synchronized(this){if(!closed&&generation==autoGeneration&&id.equals(regimeId)&&System.currentTimeMillis()-now<=AutoScalp.MAX_GAP){autoMarket=id;autoFrameGeneration=generation;autoFrame=frame;}}
             livePressureStatus="SAVED "+id+" "+now;changed();
         }catch(Exception ex){autoLearners.remove(id);lastAutoMarket="";synchronized(this){autoFrame=null;}livePressureStatus="FAILED "+ex.getClass().getSimpleName();}
     }

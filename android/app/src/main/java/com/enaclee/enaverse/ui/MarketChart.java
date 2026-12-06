@@ -409,7 +409,7 @@ public final class MarketChart extends View{
     }
     private void drawAutoScalp(Canvas c,Engine.View s,long now,float left,float right,float top,float bottom,float d,boolean wide){
         if(right-left<80*d||bottom-top<38*d)return;
-        AutoScalp.Sample sample=s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())?AutoScalp.Sample.from(s.livePressure,s.quote,s.observed):null;
+        AutoScalp.Sample sample=s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&!s.instrument.blocksResearch(now)?AutoScalp.Sample.from(s.livePressure,s.quote,s.observed):null;
         if(sample!=null&&(sample.at>now||now-sample.at>2000))sample=null;
         AutoScalp.Frame frame=s.autoScalp;
         c.save();c.clipRect(left,top,right,bottom);

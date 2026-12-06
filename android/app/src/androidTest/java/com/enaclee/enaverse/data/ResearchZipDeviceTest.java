@@ -64,12 +64,12 @@ public class ResearchZipDeviceTest{
                 assertEquals(1,evidence.append(Collections.singletonList(latest),later,"UNKNOWN").inserted);
             }
             String session=UUID.randomUUID().toString();
-            LiveMarketState live=new LiveMarketState();
-            LiveMarketState.Snapshot observed=live.snapshot(null,now,0,false);
-            LivePressure.Result pressure=LivePressure.assess(observed,null,null,null,now,0);
-            AutoScalp.Frame frame=new AutoScalp().step(now,null,false);
+            long pressureAt=System.currentTimeMillis();LiveMarketState live=new LiveMarketState();
+            LiveMarketState.Snapshot observed=live.snapshot(null,pressureAt,0,false);
+            LivePressure.Result pressure=LivePressure.assess(observed,null,null,null,pressureAt,0);
+            AutoScalp.Frame frame=new AutoScalp().step(pressureAt,null,false);
             LivePressureArchive.append(c,session,symbol,pressure,null,null,observed,frame,0);
-            String pressurePath="09_live_pressure/"+LivePressureArchive.DIR+"/pressure-"+(now/300000)+"-"+session+".jsonl";
+            String pressurePath="09_live_pressure/"+LivePressureArchive.DIR+"/pressure-"+(pressureAt/300000)+"-"+session+".jsonl";
             File scenarioDb=c.getDatabasePath(ScenarioEventJournal.NAME);
             // Exact prior schema v1, created on disk before SQLiteOpenHelper upgrades it.
             try(SQLiteDatabase old=SQLiteDatabase.openOrCreateDatabase(scenarioDb,null)){

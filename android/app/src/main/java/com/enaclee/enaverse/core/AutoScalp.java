@@ -133,6 +133,7 @@ public final class AutoScalp {
     public long restoredThrough(){return restoredThrough;}
     public String memoryStatus(){return memoryStatus;}
     public void memoryRejected(){memoryStatus="REJECTED_REPLAY_FALLBACK";}
+    public void memoryReplayIncomplete(){memoryStatus="HOT_REPLAY_INCOMPLETE";}
     private final ArrayDeque<Forecast> rollingPending=new ArrayDeque<>();private int rollingMatured,rollingMissing;private double rollingError;
     private void rollingMissing(Forecast f,long at,List<Outcome> out,String reason){rollingMissing++;out.add(new Outcome(f,at,Double.NaN,reason));}
     private void matureRolling(long at,double labelMid,boolean continuous,List<Outcome> out){

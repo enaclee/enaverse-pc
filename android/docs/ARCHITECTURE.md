@@ -19,3 +19,6 @@ Schema 4 extends (never replaces) original bars, forecasts, forecast_points and 
 
 
 2026-12-04: owner removed the embedded chat integration. ENAVERSE consumes core read-only views directly; generic archive queries, diagnostics, research memory and computational agents remain. No LLM/OAuth runtime or code editing from APK.
+
+## Current R20 dependency map (supersedes older scheduling and retention notes)
+See [R20 system audit](field-audit-2026-12-05/R20_SYSTEM_AUDIT.md). Three fixed lanes: ena-live (selected-market AutoScalp +60s; sampled every ~5s, journal before immutable frame), ena-analytics (all-market structure/cross analysis, flow, sampled observation persistence, sealed-pressure compaction, quality checkpoint), ena-research (resource-governed research DAG). Shared Engine monitor and Store remain contention risks; splitting lanes is not a lock-free rewrite. Per-market learning checkpoints retain dated and inactive instruments; separate adaptive RAM cache. LongTermEvidence retains old pressure/feature/quality files in compressed checked SQLite; MarketObservationArchive no longer age/count deletes. ScenarioEventJournal no lifetime row quota. ResearchZip includes cold store and current sampled databases, no fixed 512 MiB raw quota. Other quotas, incremental backup/restore and long-duration physical tests remain open. No autonomous trades or LLM.

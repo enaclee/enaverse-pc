@@ -105,9 +105,9 @@ public final class Engine implements AutoCloseable {
         lifecycle="enacore7.db".equals(marketDb)?new com.enaclee.enaverse.data.ModelLifecycle(c.getApplicationContext()):null;
         lifecyclePlan=lifecycle==null?null:lifecycle.plan();
         for(Market m:Market.defaults())add(m);
-        agents.start(()->{captureLivePressure();try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
+        agents.start(this::captureLivePressure,()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
             ()->researchTasks.run(deviceBudget::sample,this::computeProspective,this::computeRegime,this::computeLifecycleShadow,this::computeScalp,()->{computeHypothesisRetest();captureAutomaticFeatures();}),
-            ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}captureObservationArchive();flushScenarioEvents();checkpointQuality();},deviceBudget::sample);
+            ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}captureObservationArchive();flushScenarioEvents();compactPressureArchive();checkpointQuality();},deviceBudget::sample);
     }
     private void captureLivePressure(){
         if(qualityContext==null||closed||Thread.currentThread().isInterrupted())return;
@@ -591,7 +591,7 @@ public final class Engine implements AutoCloseable {
         return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
             .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
             .put("scope","active markets only; current segment max 120 minutes; first-inspection session counters since activation; not exchange-wide completeness")
-            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("autoscalp_audit",autoAudit.json(now)).put("agent_lanes_quiesced",agents.terminated()).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("markets",rows);
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("autoscalp_audit",autoAudit.json(now)).put("agent_lanes_quiesced",agents.terminated()).put("agent_lanes",agents.json()).put("pressure_compaction",pressureCompactionStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("markets",rows);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */
@@ -617,6 +617,8 @@ public final class Engine implements AutoCloseable {
             chartEvidencePaired=pair;chartEvidenceReadElapsed=elapsed;return chartEvidenceCache;
         }
     }
+    private volatile String pressureCompactionStatus="NOT_RUN";
+    private void compactPressureArchive(){if(qualityContext==null||closed||Thread.currentThread().isInterrupted())return;try{pressureCompactionStatus=com.enaclee.enaverse.data.LivePressureArchive.compact(qualityContext,System.currentTimeMillis());}catch(Exception e){pressureCompactionStatus="FAILED "+e.getClass().getSimpleName();}}
     private void captureObservationArchive(){
         if(observationArchive==null||closed||Thread.currentThread().isInterrupted())return;
         final List<com.enaclee.enaverse.data.MarketObservationArchive.Input> rows=new ArrayList<>();final long now;

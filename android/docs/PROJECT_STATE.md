@@ -1,3 +1,6 @@
+# R20 system-audit candidate — 70025
+Base R19 c9aa82a, CI #59 passed. Current candidate inventory, boundaries, implemented changes and unresolved findings: [R20 system audit](field-audit-2026-12-05/R20_SYSTEM_AUDIT.md). Candidate CI must pass before test APK acceptance. Historical states below are not current status.
+
 # Project state — L00 checkpoint
 Baseline: 45151aac99a76c56fc44e2788592510cdec88d21; candidate commit identity is resolved with git rev-parse HEAD (not self-referential). Branch android-v7-native-agents. Last confirmed baseline run [58](https://github.com/enaclee/enaverse-pc/actions/runs/47100636187): Java/C++, unit, lint, ABI/alignment, 15/15 Android tests successful; release skipped.
 Active layer L00: candidate CODE_READY. No audit finding closed. 111-file baseline blob inventory pinned; verify_baseline command: python3 android/tools/check_baseline.py (full history); actual script name check_baseline.py. New build identity in About, diagnostics, assistant snapshot, exact installed APK SHA assertion. All previous instrumentation gates retained. Candidate CI pending; consult Actions for exact current HEAD, do not claim passed. No database changes, no package/signing changes.

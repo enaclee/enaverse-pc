@@ -46,7 +46,7 @@ public final class LivePressureArchive {
                         if(rows.putIfAbsent(at,j)!=null)duplicates.add(at);
                     }catch(JSONException ex){/* Missing observations are never filled. */}
                 }
-            }
+            }catch(FileNotFoundException moved){if(f.exists())throw moved;model.memoryReplayIncomplete();}
         }
         String previous="";long gen=Long.MIN_VALUE;
         for(JSONObject j:rows.values()){
@@ -95,7 +95,7 @@ public final class LivePressureArchive {
         append(c,session,market,r,q,l1,s,frame,generation,null,Double.NaN);
     }
     public static boolean append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation,LiveCrossContext.Snapshot cross,double labelMid)throws Exception{
-        if(!session.matches("[a-f0-9-]{36}")||r.at<=0||Thread.currentThread().isInterrupted())throw new IOException("Invalid or interrupted capture");
+        if(!Market.validId(market)||!session.matches("[a-f0-9-]{36}")||r.at<=0||Thread.currentThread().isInterrupted())throw new IOException("Invalid or interrupted capture");
         File dir=new File(c.getFilesDir(),DIR);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create pressure archive");
         if(dir.getUsableSpace()<256L*1024*1024)throw new IOException("Low free storage");
         JSONObject data=row(session,market,r,q,l1,s);
@@ -110,12 +110,19 @@ public final class LivePressureArchive {
         byte[] line=(data.toString()+"\n").getBytes(StandardCharsets.UTF_8);
         File file=nextSegment(dir,"pressure-"+(r.at/300000)+"-"+session,line.length,MAX_SEGMENT_BYTES);
         try(FileOutputStream out=new FileOutputStream(file,true)){out.write(line);}
-        File[] entries=dir.listFiles(LivePressureArchive::segment);
-        if(entries==null)return false;
+        return true;
+    }
+    /** Maintenance lane only. Never compact a current or immediately previous bucket. */
+    public static String compact(Context c,long now)throws IOException{
+        File dir=new File(c.getFilesDir(),DIR);if(!dir.exists())return "EMPTY";
+        File[] entries=dir.listFiles(LivePressureArchive::segment);if(entries==null)throw new IOException("Pressure listing");
+        if(entries.length<=CAP)return "HOT "+entries.length;
         Arrays.sort(entries,Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
-        boolean retained=true;
-        // Move at most one sealed segment per capture; a failure never deletes the source.
-        if(entries.length>CAP){File oldest=entries[0];if(!oldest.equals(file))try{retained=LongTermEvidence.preserve(c,"pressure",oldest);}catch(IOException ex){retained=false;}else retained=false;}
-        return retained;
+        for(File f:entries){
+            long bucket=Long.parseLong(f.getName().split("-")[1]);
+            if(bucket>=now/300000-1)continue;
+            return LongTermEvidence.preserve(c,"pressure",f)?"COMPACTED "+f.getName():"RETAINED_SOURCE "+f.getName();
+        }
+        return "WAIT_SEALED "+entries.length;
     }
 }

@@ -25,6 +25,6 @@ public final class AutomaticFeatureArchive{
         File[] entries=dir.listFiles(f->f.isFile()&&f.getName().matches("feature-[0-9]+-(spot|linear)-[A-Z0-9-]+[.]json"));
         if(entries==null)throw new IOException("Cannot enumerate feature archive");
         Arrays.sort(entries,Comparator.comparing(File::getName));
-        for(int i=0;i<entries.length-CAP;i++)if(!entries[i].delete())throw new IOException("Rolling feature retention failed");
+        if(entries.length>CAP&&!entries[0].equals(file)&&!LongTermEvidence.preserve(c,"feature",entries[0]))throw new IOException("Feature source retained; cold copy incomplete");
     }
 }

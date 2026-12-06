@@ -14,7 +14,7 @@ public final class AutoScalpMemory {
     public static final int CAP=32,MAX_BYTES=512*1024;
     private AutoScalpMemory(){}
     private static File path(Context c,String market)throws IOException{
-        if(market==null||!market.matches("(spot|linear):[A-Z0-9]{1,40}"))throw new IOException("Market identity");
+        if(!com.enaclee.enaverse.core.Market.validId(market))throw new IOException("Market identity");
         return new File(new File(c.getFilesDir(),DIR),market.replace(':','-')+".json");
     }
     private static String hash(byte[] a)throws IOException{
@@ -44,9 +44,6 @@ public final class AutoScalpMemory {
             try(FileOutputStream out=new FileOutputStream(tmp)){out.write(json);out.getFD().sync();}
             Files.move(tmp.toPath(),f.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
         }finally{if(tmp.exists())tmp.delete();}
-        File[] entries=dir.listFiles(x->x.isFile()&&x.getName().matches("(spot|linear)-[A-Z0-9]{1,40}[.]json"));
-        if(entries==null)throw new IOException("Memory listing");
-        Arrays.sort(entries,Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
-        for(int i=0;i<entries.length-CAP;i++)if(!entries[i].delete())throw new IOException("Memory retention");
+        // Inactive and expired instruments retain checkpoints. RAM cache has its own policy.
     }
 }

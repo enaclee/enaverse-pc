@@ -3,12 +3,14 @@ import java.util.*;
 
 public final class Market {
     public static final long MIN=60_000L;
+    public static final String SYMBOL_PATTERN="[A-Z0-9-]{2,45}", ID_PATTERN="(spot|linear):"+SYMBOL_PATTERN;
+    public static boolean validId(String id){return id!=null&&id.matches(ID_PATTERN);}
     public final String asset, category, symbol, id;
     public final boolean target;public final long deliveryAt;
     public Market(String asset,String category,String symbol,boolean target){this(asset,category,symbol,target,0);}
     public Market(String asset,String category,String symbol,boolean target,long deliveryAt){
         if(!category.equals("spot")&&!category.equals("linear"))throw new IllegalArgumentException("category");
-        if(!symbol.matches("[A-Z0-9-]{2,45}"))throw new IllegalArgumentException("symbol");
+        if(symbol==null||!symbol.matches(SYMBOL_PATTERN))throw new IllegalArgumentException("symbol");
         this.asset=asset;this.category=category;this.symbol=symbol;this.target=target;this.deliveryAt=deliveryAt;
         id=category+":"+symbol;
     }

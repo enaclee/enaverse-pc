@@ -32,7 +32,7 @@ public final class LongTermEvidence {
     }
     /** Serializes moves across pressure and quality writers, including crash retries. */
     public static synchronized boolean preserve(Context c,String kind,File f)throws IOException{
-        if(!("pressure".equals(kind)||"quality".equals(kind))||!f.getName().matches("[A-Za-z0-9-]+[.](json|jsonl)"))throw new IOException("Cold identity");
+        if(!("pressure".equals(kind)||"quality".equals(kind)||"feature".equals(kind))||!f.getName().matches("[A-Za-z0-9-]+[.](json|jsonl)"))throw new IOException("Cold identity");
         File dbFile=c.getDatabasePath(NAME);File dir=dbFile.getParentFile();
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cold directory");
         if(dir.getUsableSpace()<RESERVE)throw new IOException("Cold storage reserve");

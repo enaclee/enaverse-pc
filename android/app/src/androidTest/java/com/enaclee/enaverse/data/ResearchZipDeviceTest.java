@@ -63,6 +63,17 @@ public class ResearchZipDeviceTest{
             }
         }finally{removeTree(root);}
     }
+    @Test public void datedInstrumentMemoryAndLongTermFeatureNames()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"dated-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
+        Context c=new ContextWrapper(app){@Override public File getFilesDir(){return root;}@Override public File getDatabasePath(String name){return new File(root,name);}};
+        try{
+            long now=System.currentTimeMillis();String market="linear:XAUTUSDT-27MAR";
+            AutoScalpMemory.save(c,market,new AutoScalp(),now);
+            assertEquals(now,AutoScalpMemory.read(c,market,now+1).restoredThrough());
+            File feature=new File(root,"feature-123-linear-XAUTUSDT-27MAR.json");
+            java.nio.file.Files.write(feature.toPath(),"{}".getBytes(StandardCharsets.UTF_8));assertTrue(LongTermEvidence.preserve(c,"feature",feature));assertFalse(feature.exists());
+        }finally{removeTree(root);}
+    }
     @Test public void actualDatabaseArchiveAndManifest()throws Exception{
         Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"zip-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
         Context c=new ContextWrapper(app){@Override public File getDatabasePath(String name){return new File(root,name);}@Override public File getFilesDir(){return root;}};
@@ -107,8 +118,8 @@ public class ResearchZipDeviceTest{
                 assertEquals(1,delta.size());assertTrue(delta.get(0).archived);assertEquals(200d,delta.get(0).cvd,0);
                 long later=now+MarketObservationArchive.RETAIN_MS+1;
                 MarketObservationArchive.Input absent=new MarketObservationArchive.Input(symbol,later,0,null,null,null,null,Collections.emptyList(),false);
-                MarketObservationArchive.Result expiry=evidence.append(Collections.singletonList(absent),later,"UNKNOWN");assertEquals(0,expiry.inserted);assertEquals(2,expiry.expired);
-                assertTrue(evidence.load(symbol,MarketObservationArchive.MARKET,t,now+1,10).isEmpty());
+                MarketObservationArchive.Result expiry=evidence.append(Collections.singletonList(absent),later,"UNKNOWN");assertEquals(0,expiry.inserted);assertEquals(0,expiry.expired);
+                assertEquals(1,evidence.load(symbol,MarketObservationArchive.MARKET,t,now+1,10).size());
                 // New snapshot after expiry uses its own actual fixture timestamp, not a backwards write.
                 Book laterBook=new Book();Market.Quote laterQuote=laterBook.apply(true,1,later,later,new double[][]{{100,2}},new double[][]{{101,4}});
                 MarketObservationArchive.Input latest=new MarketObservationArchive.Input(symbol,later,0,laterQuote,laterBook.levels(later,0),null,null,Collections.emptyList(),false);

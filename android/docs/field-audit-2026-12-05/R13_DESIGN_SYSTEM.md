@@ -26,3 +26,6 @@ R12 Android device-test report artifact 15959078751, workspace-screens: five ins
 
 ## Launcher icon patch (70017)
 User-provided original black-and-white image, resized to 192×192 WebP without redrawing. Adaptive launcher icon uses a black background and inset original bitmap to protect the mark from launcher masks. Application and round icon reference the same resource. No app ID, signing, data, or analytical changes.
+
+## Launcher label correction (70018)
+The user requires exactly `Enaverse` as the Android launcher label, including the side-by-side build. Removed the display-only Preview suffix; package ID and isolation remain unchanged. Mandatory APK badging and installed-application label checks verify the exact spelling. Two installed versions may have the same visible name.

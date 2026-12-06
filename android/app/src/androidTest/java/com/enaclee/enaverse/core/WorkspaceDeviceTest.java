@@ -106,7 +106,7 @@ public class WorkspaceDeviceTest{
         try{
             activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));MainActivity actual=activity;
             int min=com.enaclee.enaverse.ui.DesignSystem.dp(actual,48);
-            android.content.pm.ApplicationInfo appInfo=c.getApplicationInfo();assertTrue("Launcher icon must be explicitly installed",appInfo.icon!=0);assertEquals("ic_launcher",c.getResources().getResourceEntryName(appInfo.icon));
+            android.content.pm.ApplicationInfo appInfo=c.getApplicationInfo();assertEquals("Enaverse",c.getPackageManager().getApplicationLabel(appInfo).toString());assertTrue("Launcher icon must be explicitly installed",appInfo.icon!=0);assertEquals("ic_launcher",c.getResources().getResourceEntryName(appInfo.icon));
             android.graphics.drawable.Drawable launcher=c.getPackageManager().getApplicationIcon(appInfo);assertNotNull(launcher);
             if(android.os.Build.VERSION.SDK_INT>=26)assertTrue("Adaptive launcher icon",launcher instanceof android.graphics.drawable.AdaptiveIconDrawable);
             inst.waitForIdleSync();inst.runOnMainSync(()->assertTouchTargets(actual.findViewById(android.R.id.content),min));

@@ -83,7 +83,8 @@ public final class AutoScalp {
         public final int rollingMatured,rollingMissing;public final double rollingMae;
         public final String qualityState;public final int recentN,recentKindN,recentIntervalN,recentHits;public final double recentRidgeMae,recentCategoryMae,recentZeroMae;
         public final List<Forecast> decisions,active;public final List<Outcome> outcomes;public final List<Score> scores;
-        Frame(long at,Sample s,boolean replay,List<Forecast>d,List<Forecast>a,List<Outcome>o,List<Score>scores,int rollingMatured,int rollingMissing,double rollingError,MinuteQuality quality){this.rollingMatured=rollingMatured;this.rollingMissing=rollingMissing;this.rollingMae=rollingMatured==0?Double.NaN:rollingError/rollingMatured;this.at=at;kind=s==null?null:s.kind;sign=s==null?0:s.sign;this.replay=replay;
+        public final List<ScalpTimeline.Event> events,newEvents;
+        Frame(long at,Sample s,boolean replay,List<Forecast>d,List<Forecast>a,List<Outcome>o,List<Score>scores,int rollingMatured,int rollingMissing,double rollingError,MinuteQuality quality,List<ScalpTimeline.Event> events,List<ScalpTimeline.Event> newEvents){this.events=events;this.newEvents=newEvents;this.rollingMatured=rollingMatured;this.rollingMissing=rollingMissing;this.rollingMae=rollingMatured==0?Double.NaN:rollingError/rollingMatured;this.at=at;kind=s==null?null:s.kind;sign=s==null?0:s.sign;this.replay=replay;
             MinuteQuality.Stats q=quality.global(),k=s==null?null:quality.kind(s.kind);qualityState=s==null?"NO_INPUT":quality.state(s.kind);recentN=q.n;recentKindN=k==null?0:k.n;recentRidgeMae=q.ridge;recentCategoryMae=q.category;recentZeroMae=q.zero;recentIntervalN=q.intervalN;recentHits=q.hits;decisions=Collections.unmodifiableList(d);active=Collections.unmodifiableList(a);outcomes=Collections.unmodifiableList(o);this.scores=Collections.unmodifiableList(scores);}
         public Forecast visible(int h,long now){if(now<at||now-at>MAX_GAP)return null;for(Forecast f:active)if(f.horizon==h&&(h!=PRIMARY||f.rolling)&&now<f.target&&f.ready())return f;return null;}
         public Forecast compatible(int h,long now,Sample current){
@@ -126,6 +127,7 @@ public final class AutoScalp {
     }
     private final Lane[] lanes={new Lane(15),new Lane(30),new Lane(PRIMARY)};
     private long last=-1;private boolean interrupted;
+    private final ScalpTimeline timeline=new ScalpTimeline();
     private long restoredThrough=-1;
     private String memoryStatus="COLD_OR_REPLAY";
     public long restoredThrough(){return restoredThrough;}
@@ -139,20 +141,23 @@ public final class AutoScalp {
             if(at-f.target>MAX_LATE||!Double.isFinite(actual))rollingMissing(f,at,out,"LATE_OR_INVALID");else{rollingMatured++;rollingError+=Math.abs(actual-f.estimateBps);out.add(new Outcome(f,at,actual,"MATURED"));}}
     }
     public Frame step(long at,Sample sample,boolean replay){return step(at,sample,sample==null?Double.NaN:sample.mid(),replay);}
-    public Frame step(long at,Sample sample,double labelMid,boolean replay){
+    public Frame step(long at,Sample sample,double labelMid,boolean replay){return step(at,sample,labelMid,replay,null);}
+    public Frame step(long at,Sample sample,double labelMid,boolean replay,LivePressure.Liquidity liquidity){
         if(at<=0||at<=last||at<=restoredThrough||sample!=null&&(sample.at!=at||!Market.positive(labelMid)||Math.abs(Market.bps(labelMid,sample.mid()))>1e-6))throw new IllegalArgumentException("Nonmonotonic decision");
         boolean continuous=!interrupted&&last>0&&at-last<=MAX_GAP;last=at;interrupted=false;
         List<Forecast>d=new ArrayList<>(),a=new ArrayList<>();List<Outcome>o=new ArrayList<>();List<Score>scores=new ArrayList<>();
         if(!replay)matureRolling(at,labelMid,continuous,o);
         for(Lane l:lanes){l.observe(sample,labelMid,at,continuous,replay,d,a,o);scores.add(new Score(l));}
+        Forecast rolling=null;
         if(!replay&&sample!=null&&Market.positive(labelMid)){
-            Forecast f=lanes[2].forecast(sample,true);if(rollingPending.size()>=16)rollingMissing(rollingPending.removeFirst(),at,o,"ROLLING_CAP");
+            Forecast f=lanes[2].forecast(sample,true);rolling=f;if(rollingPending.size()>=16)rollingMissing(rollingPending.removeFirst(),at,o,"ROLLING_CAP");
             rollingPending.addLast(f);d.add(f);a.add(f);
         }
-        return new Frame(at,sample,replay,d,a,o,scores,rollingMatured,rollingMissing,rollingError,lanes[2].quality);
+        List<ScalpTimeline.Event> newEvents=replay?Collections.emptyList():timeline.capture(at,sample,labelMid,rolling,sample==null?"NO_INPUT":lanes[2].quality.state(sample.kind),continuous,liquidity);
+        return new Frame(at,sample,replay,d,a,o,scores,rollingMatured,rollingMissing,rollingError,lanes[2].quality,timeline.snapshot(),newEvents);
     }
     /** A replay boundary or new feed generation never bridges pending labels. */
-    public void boundary(){last=-1;interrupted=false;rollingPending.clear();for(Lane l:lanes){l.pending=null;l.visible=false;}}
+    public void boundary(){last=-1;interrupted=false;timeline.clear();rollingPending.clear();for(Lane l:lanes){l.pending=null;l.visible=false;}}
     public void breakContinuity(){interrupted=true;}
     // Persist only matured learning state, never pending predictions or session counters.
     public static final int MEMORY_VERSION=1;

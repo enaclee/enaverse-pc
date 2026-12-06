@@ -1,0 +1,11 @@
+# R17 — causal market timeline (70022)
+Base: R16 commit 63d903f, build #56 passed build and both device test jobs. Preserve read-only M1 workflow, design, chart tools, learner and one-touch ZIP.
+
+- Sampled event tape tracks real flow-class/side transitions, conflicts, availability/quality pauses, material changes of the experimental M1 estimate, and largest observed L50 bid/ask level changes (2 bps price threshold). Uses actual capture clock, observed mid or displayed depth price; no assertion of execution, hidden liquidity, spoofing or causal reversal. No backdated labels.
+- Immutable bounded 240-event / 30-minute RAM timeline per loaded market. Raw new events archived in existing pressure JSONL; replay does not regenerate or pretend to restore live chart marks. Timeline resets with learner boundary, gaps recorded at next observation. Older archived events remain available for ZIP analysis, not restored onto chart in this revision.
+- M1 AutoScalp chart displays distinct diamonds, maximum 16 marks / 4 labels, collision and viewport checks. Existing trade circles and liquidity/profile layers remain. Tap candle: latest sampled events in details, expanded popup includes latest event. Non-price gaps are included in details only. Main scenario remains +60s experimental endpoint; no fabricated path.
+- Revision label means a newly calculated compatible candidate, not confirmation of actual user-visible rendering or guaranteed future direction. Missing data, model quality pause, and conflicting input remain distinguishable.
+- Unit checks for actual observation timestamp, conflicting categories, immutable frame, gap, replay isolation, retention and fresh depth. Existing CI and Android tests retained. No new permissions or controls.
+- Remaining R18: independent prospective market evaluation, calibration and operational evidence; no claimed prediction edge. Timeline only sampled at existing capture cadence; exact tick-level sequence and historical event completeness are not established. Field device visual test still required.
+
+Visual collision priority favors conflicts/revisions over same-capture liquidity; complete events remain in details. Reuse marker path in drawing. Device ZIP fixture checks the actual archived initial no-input pause and its timestamp.

@@ -3,6 +3,7 @@ import com.enaclee.enaverse.core.*;
 import com.enaclee.enaverse.core.Engine;
 import org.json.*;
 import java.util.Locale;
+import java.util.List;
 /** Descriptive facts only; never estimates missing prices or maps historical analogs to confidence. */
 public final class MarketPresentation{
     private MarketPresentation(){}
@@ -87,6 +88,33 @@ public final class MarketPresentation{
         StringBuilder text=new StringBuilder();for(int i=0;i<Math.min(count,order.length);i++){int k=order[i];if(i>0)text.append(" · ");text.append(MinuteRidge.GROUPS[k]).append(String.format(Locale.US," %+.2f",terms[k]));}
         return text+" б.п.";
     }
+    public static String eventLabel(ScalpTimeline.Event e){
+        switch(e.type){
+            case CONFLICT:return e.reason.equals("BOOK_TRADE_CONFLICT")?"Сделки ↔ стакан":"Сделки ↔ цена";
+            case FLOW:return e.reason.equals("ALIGNED")?(e.side>0?"Согласованные покупки":"Согласованные продажи"):e.reason.equals("BUILDING")?"Цена в спреде":"Смешанный поток";
+            case REVISION:return e.reason.equals("DIRECTION_CHANGED")?"Пересмотр направления":e.reason.equals("MODEL_CHANGED")?"Смена модели":"Пересмотр оценки";
+            case PAUSE:return e.reason.equals("DEGRADED_PAUSE")?"Пауза: качество":e.reason.equals("CONFLICT")?"Пауза: конфликт":e.reason.equals("NO_INPUT")?"Пауза: данные":"Набор истории";
+            case RESUME:return "Эксп. оценка доступна";
+            case LIQUIDITY:return e.side>0?"Макс. bid L50":"Макс. ask L50";
+            default:return "Разрыв наблюдений";
+        }
+    }
+    public static String candleEvents(Engine.View v,long t,int limit){
+        if(v==null||v.autoScalp==null||t<0)return "";
+        StringBuilder out=new StringBuilder();int n=0;
+        List<ScalpTimeline.Event> events=v.autoScalp.events;
+        for(int i=events.size()-1;i>=0;i--){
+            ScalpTimeline.Event e=events.get(i);if(e.at<t||e.at>=t+Market.MIN||e.at>v.autoScalp.at)continue;
+            if(n++>=limit)continue;
+            out.append("\n").append(new java.text.SimpleDateFormat("HH:mm:ss",Locale.US).format(new java.util.Date(e.at))).append(" · ").append(eventLabel(e));
+            if(Market.positive(e.price))out.append(" @ ").append(price(e.price));
+            if(e.type==ScalpTimeline.Type.REVISION)out.append(String.format(Locale.US," · %+.2f → %+.2f б.п.",e.previousBps,e.nextBps));
+            if(e.type==ScalpTimeline.Type.LIQUIDITY)out.append(String.format(Locale.US," · %.4g base",e.quantity));
+        }
+        if(n==0)return "";
+        if(n>limit)out.append("\nЕщё событий: ").append(n-limit);
+        return "\nAutoScalp · наблюдения сессии"+out;
+    }
     public static String autoQuality(String state){
         switch(state){
             case "DEGRADED_PAUSE":return "Пауза: качество ухудшилось";
@@ -116,6 +144,7 @@ public final class MarketPresentation{
         if(score.ridgeMatchedN>0)out.append(String.format(Locale.US,"\nRidge / категории / ноль: %.2f / %.2f / %.2f б.п. (n=%d)",score.ridgeMae,score.ridgeCategoryMae,score.ridgeZeroMae,score.ridgeMatchedN));
         if(score.rangeN>0)out.append("\nПокрытие ").append(score.hits).append("/").append(score.rangeN);
         out.append("\nСкользящие (зависимые): ").append(frame.rollingMatured).append(" · пропущено ").append(frame.rollingMissing);
+        if(!frame.events.isEmpty()){ScalpTimeline.Event last=frame.events.get(frame.events.size()-1);out.append("\nПоследнее событие: ").append(eventLabel(last));}
         return out.toString();
     }
     public static String contextBrief(Engine.View v){

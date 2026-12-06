@@ -994,6 +994,7 @@ public final class MainActivity extends Activity {
         long t=chart.selectedMinute();if(t<0)return "Коснись свечи, чтобы увидеть её цену и сделки.";
         ChartSeries.Candle chosen=null;for(ChartSeries.Candle b:v.chartCandles)if(b.t==t){chosen=b;break;}if(chosen==null)return "Свеча вне доступной истории";
         String head=time(t)+" · O "+price(chosen.o)+" / H "+price(chosen.h)+"\nL "+price(chosen.l)+" / C "+price(chosen.c)+(chosen.partial?" · неполная":"");
+        if(interval==60&&scalpMode)head+=MarketPresentation.candleEvents(v,t,shortOnly?3:12);
         if(shortOnly)return head;
         if(interval!=60)return head+"\nFootprint по ценовым зонам доступен на 1м. Метки сделок на графике сохраняют исходное время.";
         com.enaclee.enaverse.data.ChartEvidence archive=lastChartEvidence!=null&&v.market.id.equals(lastChartEvidence.market)?lastChartEvidence:null;

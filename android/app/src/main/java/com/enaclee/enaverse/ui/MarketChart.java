@@ -9,7 +9,7 @@ import static com.enaclee.enaverse.core.Market.*;
 public final class MarketChart extends View{
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final DashPathEffect dash=new DashPathEffect(new float[]{7,5},0);
-    private final Path band=new Path();
+    private final Path band=new Path(),eventDiamond=new Path();
     private final java.text.SimpleDateFormat clock=new java.text.SimpleDateFormat("HH:mm",Locale.US),secondsClock=new java.text.SimpleDateFormat("HH:mm:ss",Locale.US);
     private final java.text.DecimalFormat large=new java.text.DecimalFormat("0.00",java.text.DecimalFormatSymbols.getInstance(Locale.US)),small=new java.text.DecimalFormat("0.0000",java.text.DecimalFormatSymbols.getInstance(Locale.US)),tiny=new java.text.DecimalFormat("0.000000",java.text.DecimalFormatSymbols.getInstance(Locale.US));
     private Engine.View snapshot,pendingSnapshot;private boolean pendingUpdate=false,dark=true,scalp=false,flowLayer=true,profileLayer=true,structureLayer=true,scenarioLayer=true,gestureActive=false;
@@ -316,6 +316,7 @@ public final class MarketChart extends View{
                 }
             }
         }
+        if(scalp&&interval==60&&scenarioLayer&&s.autoScalp!=null)drawScalpEvents(c,s.autoScalp.events,tv,pv,top,bottom,d,now);
         if(st!=null){int labels=0;float lastLabel=Float.POSITIVE_INFINITY;for(int i=st.events.size()-1;i>=0;i--){ScalpStructure.Event ev=st.events.get(i);if(ev.at<start||ev.at>end)continue;float xx=x.apply(ev.at),yy=y.apply(ev.price);if(yy<top||yy>bottom)continue;int col=ev.direction>0?green:red;p.setColor(col);c.drawCircle(xx,yy,2.4f*d,p);if(labels<5&&lastLabel-xx>48*d){float tx=Math.max(left+2*d,Math.min(split-95*d,xx-25*d));float ty=Math.max(top+11*d,Math.min(bottom-3*d,yy+(ev.direction>0?13:-5)*d));if(overlay(c,ev.label,tx,ty,9*d,col,left,split,top,bottom,d)){lastLabel=xx;labels++;}}}}
         if(!live&&structureLayer&&interval>=60){
             int drawn=0;float lastX=Float.POSITIVE_INFINITY;
@@ -404,6 +405,24 @@ public final class MarketChart extends View{
             text(c,state,left,top-6*d,10*d,soft());
         }
     }
+    private static int eventPriority(ScalpTimeline.Event e){if(!positive(e.price))return -1;switch(e.type){case CONFLICT:return 5;case REVISION:return 4;case PAUSE:case RESUME:return 3;case FLOW:return 2;case LIQUIDITY:return 1;default:return 0;}}
+    private void drawScalpEvents(Canvas c,List<ScalpTimeline.Event> events,ChartViewport.Time tv,ChartViewport.Price pv,float top,float bottom,float d,long now){
+        int count=0,labels=0;float lastX=Float.POSITIVE_INFINITY;
+        // Newest-first, bounded visual density. Full recorded events remain in candle details.
+        for(int i=events.size()-1;i>=0&&count<16;){
+            ScalpTimeline.Event e=events.get(i--);
+            // Prefer a conflict/revision over liquidity when several events share a capture.
+            while(i>=0&&events.get(i).at==e.at){ScalpTimeline.Event other=events.get(i--);if(eventPriority(other)>eventPriority(e))e=other;}
+            if(e.at<tv.start||e.at>=tv.end||e.at>now||!positive(e.price))continue;
+            float xx=tv.x(e.at),yy=pv.y(e.price,top,bottom);
+            if(yy<top+4*d||yy>bottom-4*d||lastX-xx<9*d)continue;
+            int color=e.type==ScalpTimeline.Type.CONFLICT||e.type==ScalpTimeline.Type.PAUSE?DesignSystem.amber(dark):e.type==ScalpTimeline.Type.LIQUIDITY?(e.side>0?0xff38b7df:0xffdd6e94):DesignSystem.accent(dark);
+            // Diamond distinguishes observed-event mark from circular execution bubbles.
+            eventDiamond.reset();eventDiamond.moveTo(xx,yy-3.5f*d);eventDiamond.lineTo(xx+3.5f*d,yy);eventDiamond.lineTo(xx,yy+3.5f*d);eventDiamond.lineTo(xx-3.5f*d,yy);eventDiamond.close();p.setColor(color);c.drawPath(eventDiamond,p);
+            if(labels<4&&overlay(c,MarketPresentation.eventLabel(e),xx+5*d,yy-5*d,9*d,color,tv.left,tv.right,top,bottom,d))labels++;
+            count++;lastX=xx;
+        }
+    }
     private float autoPaneWidth(float w,float left,float axis,float d,boolean live){
         return scalp&&interval==60&&live&&scenarioLayer&&w>=500*d?ChartViewport.scenarioWidth(w-left-axis,d,true):0;
     }
@@ -481,6 +500,7 @@ public final class MarketChart extends View{
             }
             if(!hasFlow)rows.add("Исполнения: нет данных");
         }
+        if(interval==60&&scalp&&s.autoScalp!=null){for(int i=s.autoScalp.events.size()-1;i>=0;i--){ScalpTimeline.Event e=s.autoScalp.events.get(i);if(e.at>=b.t&&e.at<b.t+MIN){rows.add("AutoScalp: "+MarketPresentation.eventLabel(e));break;}}}
         if(positive(cursorPrice))rows.add("Курсор "+fmt(cursorPrice));
         float size=10*d,lh=13*d;p.setTextSize(size);float boxW=0;for(String line:rows)boxW=Math.max(boxW,p.measureText(line));
         boxW+=12*d;float boxH=rows.size()*lh+8*d;

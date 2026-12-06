@@ -123,7 +123,7 @@ public final class Engine implements AutoCloseable {
                 autoLearners.put(id,learner);
             }
             // Read disk before obtaining the decision snapshot. No stale first sample after warm-start.
-            final long now,elapsed;final Quote q,l1;final LiveMarketState.Snapshot observed;final LivePressure.Result result;final boolean instrumentReady;final LiveCrossContext.Snapshot cross;
+            final long now,elapsed;final Quote q,l1;final LiveMarketState.Snapshot observed;final LivePressure.Result result;final boolean instrumentReady;final LiveCrossContext.Snapshot cross;final LivePressure.Liquidity liquidity;
             synchronized(this){
                 now=System.currentTimeMillis();elapsed=SystemClock.elapsedRealtime();long bucket=now/5000;
                 if(closed||Thread.currentThread().isInterrupted()||bucket<=livePressureBucket||generation!=autoGeneration||!id.equals(regimeId))return;
@@ -132,11 +132,12 @@ public final class Engine implements AutoCloseable {
                 observed=f.live.snapshot(q,now,elapsed,ingressBlocked(f));
                 result=LivePressure.assess(observed,q,l1,f.book.flow(now,elapsed),now,elapsed);
                 instrumentReady=!f.instrument.view().blocksResearch(now);cross=crossObserved(f,now,elapsed);
+                liquidity=instrumentReady&&!ingressBlocked(f)?LivePressure.liquidity(chartTape.snapshot(id,now),id,now):null;
             }
             if(!id.equals(lastAutoMarket)||generation!=lastAutoGeneration)learner.breakContinuity();
             double labelMid=instrumentReady&&q!=null&&observed.freshQuote&&q.publishedAt<=now&&q.age(now,elapsed)<=2000?q.mid():Double.NaN;
             AutoScalp.Sample sample=instrumentReady?AutoScalp.Sample.from(result,q,observed,cross):null;
-            AutoScalp.Frame frame=learner.step(now,sample,labelMid,false);
+            AutoScalp.Frame frame=learner.step(now,sample,labelMid,false,liquidity);
             com.enaclee.enaverse.data.LivePressureArchive.append(qualityContext,scenarioSession,id,result,q,l1,observed,frame,generation,cross,labelMid);
             lastAutoMarket=id;lastAutoGeneration=generation;
             synchronized(this){if(!closed&&generation==autoGeneration&&id.equals(regimeId)&&System.currentTimeMillis()-now<=AutoScalp.MAX_GAP){autoMarket=id;autoFrameGeneration=generation;autoFrame=frame;}}

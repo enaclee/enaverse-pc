@@ -21,17 +21,18 @@ public final class BybitFeed implements AutoCloseable {
     public String archiveReport(){return archiveStatus+"\n"+autoArchiveStatus;}private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build();
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(),rest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Channel> channels=new HashMap<>();private volatile boolean closed=false;
-    private final IngressQueue ingress=new IngressQueue(1024,8*1024*1024,256*1024);
+    private final IngressPartitions ingress=new IngressPartitions(1024,8*1024*1024,256*1024);
     private final LatencyWindow queueLatency=new LatencyWindow(1024),applyLatency=new LatencyWindow(1024);
-    private Thread ingressWorker;
-    public org.json.JSONObject performanceJson()throws org.json.JSONException{return new org.json.JSONObject().put("captured_ms",System.currentTimeMillis()).put("queue_wait",queueLatency.snapshot().json()).put("apply",applyLatency.snapshot().json()).put("ingress",ingress.json());}
+    private boolean started;
+    public org.json.JSONObject performanceJson()throws org.json.JSONException{org.json.JSONObject parts=new org.json.JSONObject();for(Channel c:channels.values())parts.put(c.category,new org.json.JSONObject().put("queue_wait",c.waitLatency.snapshot().json()).put("apply",c.workLatency.snapshot().json()).put("worker_alive",c.worker!=null&&c.worker.isAlive()));return new org.json.JSONObject().put("captured_ms",System.currentTimeMillis()).put("queue_wait",queueLatency.snapshot().json()).put("apply",applyLatency.snapshot().json()).put("ingress",ingress.json()).put("channel_latency",parts);}
     public String performanceReport(){return ingress.report()+"\nQueue "+queueLatency.snapshot().report()+"\nApply "+applyLatency.snapshot().report();}
     private final class Channel{
         final String category;volatile WebSocket ws;volatile long last=0;volatile int generation=0;int attempt=0;boolean pending=false,opened=false;long openedAt=0;final FeedRepairPolicy repair=new FeedRepairPolicy();final SubscriptionTracker subscriptions=new SubscriptionTracker();final Set<String> initialRequests=new HashSet<>();
-        Channel(String c){category=c;}
+        final IngressQueue queue;final LatencyWindow waitLatency=new LatencyWindow(1024),workLatency=new LatencyWindow(1024);volatile Thread worker;
+        Channel(String c){category=c;queue=ingress.queue(c);}
         synchronized boolean current(int g){return !closed&&g==generation;}
         synchronized void connect(){
-            if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();initialRequests.clear();int g=++generation;ingress.advance(category,g);last=SystemClock.elapsedRealtime();captureControl("CONNECT");core.connection(category,"Соединение…");
+            if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();initialRequests.clear();int g=++generation;queue.advance(category,g);last=SystemClock.elapsedRealtime();captureControl("CONNECT");core.connection(category,"Соединение…");
             ws=client.newWebSocket(new Request.Builder().url("wss://stream.bybit.com/v5/public/"+category).build(),new WebSocketListener(){
                 @Override public void onOpen(WebSocket s,Response r){
                     synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.reset();captureControl("OPEN");
@@ -40,7 +41,7 @@ public final class BybitFeed implements AutoCloseable {
                 }
                 @Override public void onMessage(WebSocket s,String raw){
                     long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
-                    if(closed||g!=generation)return;last=elapsed;ingress.offer(category,g,raw,utc,elapsed,()->core.markIngressGap(category));
+                    if(closed||g!=generation)return;last=elapsed;queue.offer(category,g,raw,utc,elapsed,()->core.markIngressGap(category));
                 }
                 @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
@@ -50,12 +51,13 @@ public final class BybitFeed implements AutoCloseable {
         synchronized boolean apply(IngressQueue.Frame f)throws Exception{
             if(!current(f.generation))return false;
             if(f.gap){captureControl("INGRESS_GAP");retry(f.generation,"WS ingress overflow · session invalidated");return true;}
-            if(ingress.poisoned(f))return false;
+            if(queue.poisoned(f))return false;
             JSONObject event=new JSONObject(f.raw);long frame=recorder!=null&&recorder.matches(category,event.optString("topic"))?recorder.offer(f.utc,f.elapsed,f.generation,"FRAME",f.raw):0;
             if("subscribe".equals(event.optString("op"))&&event.optString("topic").isEmpty())handleAck(event,f.utc,f.elapsed);
             else{
                 FeedTelemetry.Batch outcome=message(category,event,f.utc,f.elapsed);
                 if(frame>0&&outcome!=null)recorder.offer(System.currentTimeMillis(),SystemClock.elapsedRealtime(),f.generation,"APPLY_RESULT",frame+" "+outcome.applied+" "+outcome.ignored+" "+outcome.rejected+" "+(outcome.malformed?1:0)+" "+(outcome.processingFailure?1:0));
+                String topic=event.optString("topic","");if(requiresSnapshotRecovery(topic,outcome)){core.markIngressGap(category);throw new IOException("Stateful book message rejected");}
             }
             return true;
         }
@@ -109,11 +111,11 @@ public final class BybitFeed implements AutoCloseable {
         }
         synchronized void retry(int g,String why){retry(g,why,0);}
         synchronized void retry(int g,String why,long minimumDelayMs){
-            if(!current(g)||pending)return;captureControl("DISCONNECT");generation++;ingress.advance(category,generation);opened=false;subscriptions.reset();WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,Math.max(delay,minimumDelayMs),TimeUnit.MILLISECONDS);
+            if(!current(g)||pending)return;captureControl("DISCONNECT");generation++;queue.advance(category,generation);opened=false;subscriptions.reset();WebSocket old=ws;ws=null;if(old!=null)old.cancel();core.connection(category,why);pending=true;long delay=Math.min(60000,(1000L<<Math.min(6,attempt++))+ThreadLocalRandom.current().nextLong(250,1001));timer.schedule(this::connect,Math.max(delay,minimumDelayMs),TimeUnit.MILLISECONDS);
         }
         synchronized void pulse(){if(closed)return;long elapsed=SystemClock.elapsedRealtime();for(SubscriptionTracker.Request expired:subscriptions.expire(elapsed))complete(expired,Ack.TIMEOUT,System.currentTimeMillis(),elapsed,"");if(category.equals("linear"))for(Market m:core.expireDated(System.currentTimeMillis()))remove(m);if(ws!=null){if(SystemClock.elapsedRealtime()-last>45000)retry(generation,"WS timeout");else if(!ws.send("{\"op\":\"ping\"}"))retry(generation,"WS ping failed");else repairBooks(System.currentTimeMillis(),SystemClock.elapsedRealtime());}}
-        synchronized void refresh(){if(closed)return;captureControl("REFRESH");generation++;ingress.advance(category,generation);if(ws!=null)ws.cancel();ws=null;connect();}
-        synchronized void stop(){captureControl("STOP_CHANNEL");generation++;ingress.advance(category,generation);opened=false;subscriptions.reset();if(ws!=null)ws.cancel();ws=null;}
+        synchronized void refresh(){if(closed)return;captureControl("REFRESH");generation++;queue.advance(category,generation);if(ws!=null)ws.cancel();ws=null;connect();}
+        synchronized void stop(){captureControl("STOP_CHANNEL");generation++;queue.advance(category,generation);opened=false;subscriptions.reset();if(ws!=null)ws.cancel();ws=null;}
     }
     public BybitFeed(Engine core){this(core,null);}
     public BybitFeed(Engine core,EventRecorder recorder){this(core,recorder,null,null);}
@@ -123,10 +125,28 @@ public final class BybitFeed implements AutoCloseable {
         if(archiveMarket!=null)archiveStatus="Расширенная история: "+archiveMarket+" · ожидает REST";
         channels.put("spot",new Channel("spot"));channels.put("linear",new Channel("linear"));
     }
-    private void drainIngress(){
-        try{for(IngressQueue.Frame f;(f=ingress.take())!=null;){Channel c=channels.get(f.channel);long began=System.nanoTime();queueLatency.add(Math.max(0,SystemClock.elapsedRealtime()-f.elapsed)*1000000);try{boolean applied=c.apply(f);if(!f.gap)ingress.done(applied,false);}catch(Exception e){if(!f.gap)ingress.done(false,true);c.retry(f.generation,"WS ingress processing failure: "+e.getClass().getSimpleName());}finally{applyLatency.add(System.nanoTime()-began);}}}catch(InterruptedException e){Thread.currentThread().interrupt();}
+    private void drainIngress(Channel c){
+        try{
+            for(IngressQueue.Frame f;(f=c.queue.take())!=null;){
+                long began=System.nanoTime(),wait=Math.max(0,SystemClock.elapsedRealtime()-f.elapsed)*1000000;
+                queueLatency.add(wait);c.waitLatency.add(wait);
+                try{boolean applied=c.apply(f);if(!f.gap)c.queue.done(applied,false);}
+                catch(Exception e){if(!f.gap)c.queue.done(false,true);c.retry(f.generation,"WS ingress processing failure: "+e.getClass().getSimpleName());}
+                finally{long ns=System.nanoTime()-began;applyLatency.add(ns);c.workLatency.add(ns);}
+            }
+        }catch(InterruptedException e){Thread.currentThread().interrupt();}
     }
-    public synchronized void start(){if(closed||ingressWorker!=null)throw new IllegalStateException("Feed lifecycle");ingressWorker=new Thread(this::drainIngress,"ena-ingress");ingressWorker.setDaemon(true);ingressWorker.start();for(Channel c:channels.values())c.connect();timer.scheduleWithFixedDelay(()->{for(Channel c:channels.values())c.pulse();},20,20,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(this::backfill,0,15,TimeUnit.MINUTES);}
+    public synchronized void start(){
+        if(closed||started)throw new IllegalStateException("Feed lifecycle");started=true;
+        for(Channel c:channels.values()){c.worker=new Thread(()->drainIngress(c),"ena-ingress-"+c.category);c.worker.setDaemon(true);c.worker.start();}
+        for(Channel c:channels.values())c.connect();
+        timer.scheduleWithFixedDelay(()->{for(Channel c:channels.values())c.pulse();},20,20,TimeUnit.SECONDS);
+        rest.scheduleWithFixedDelay(this::backfill,0,15,TimeUnit.MINUTES);
+    }
+    /** L50 deltas cannot safely continue after a malformed, rejected or partially applied update. */
+    static boolean requiresSnapshotRecovery(String topic,FeedTelemetry.Batch b){
+        return topic.startsWith("orderbook.50.")&&b!=null&&(b.malformed||b.processingFailure||b.rejected>0);
+    }
     private static double d(JSONObject o,String key)throws JSONException{return Double.parseDouble(o.getString(key));}
     private static Double optional(JSONObject o,String key){if(!o.has(key))return null;try{double x=d(o,key);return Double.isFinite(x)?x:Double.NaN;}catch(Exception e){return Double.NaN;}}
     private static double[][] levels(JSONArray a)throws JSONException{double[][] out=new double[a.length()][2];for(int i=0;i<a.length();i++){JSONArray r=a.getJSONArray(i);out[i][0]=Double.parseDouble(r.getString(0));out[i][1]=Double.parseDouble(r.getString(1));}return out;}
@@ -367,5 +387,13 @@ public final class BybitFeed implements AutoCloseable {
     private boolean savePlan(String key,HistoryPlan p)throws JSONException{
         return checkpoints.edit().putString(key,new JSONObject().put("floor",p.floor).put("end",p.end).put("cursor",p.cursor).toString()).commit();
     }
-    @Override public void close(){closed=true;ingress.close();Thread w=ingressWorker;if(w!=null)w.interrupt();for(Channel c:channels.values())c.stop();if(w!=null&&w!=Thread.currentThread())try{w.join(5000);}catch(InterruptedException e){Thread.currentThread().interrupt();}timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();}
+    @Override public void close(){
+        synchronized(this){if(closed)return;closed=true;}
+        ingress.close();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();
+        for(Channel c:channels.values())if(c.worker!=null)c.worker.interrupt();
+        for(Channel c:channels.values())c.stop();
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+        for(Channel c:channels.values()){Thread w=c.worker;if(w==null||w==Thread.currentThread())continue;try{long left=deadline-System.nanoTime();if(left>0)w.join(Math.max(1,TimeUnit.NANOSECONDS.toMillis(left)));}catch(InterruptedException e){Thread.currentThread().interrupt();break;}}
+        client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();
+    }
 }

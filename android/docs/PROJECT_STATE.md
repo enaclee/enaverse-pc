@@ -1,3 +1,6 @@
+# R21 engineering candidate — 70026
+Base R20 ecdc5fac, build #60 passed. R21 introduces independent Spot/Linear ingress, canonical bar commit outside Engine lock, recovery of invalid L50 stream and expanded measured latency. See [R21 engineering review](field-audit-2026-12-05/R21_ENGINEERING_REVIEW.md). Candidate CI required. Historical status below.
+
 # R20 system-audit candidate — 70025
 Base R19 c9aa82a, CI #59 passed. Current candidate inventory, boundaries, implemented changes and unresolved findings: [R20 system audit](field-audit-2026-12-05/R20_SYSTEM_AUDIT.md). Candidate CI must pass before test APK acceptance. Historical states below are not current status.
 

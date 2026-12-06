@@ -18,7 +18,7 @@ REQUIRED = {
     "com.enaclee.enaverse.data.ModelLifecycleDeviceTest": {"restartAndBlockedPromotionRace", "interruptedTrainingPreservesReservation", "actualPointerCasAndRollbackFixture"},
     "com.enaclee.enaverse.data.ResearchZipDeviceTest": {"actualDatabaseArchiveAndManifest","completedPersistentJournalDoesNotBlockExportButUnknownJournalDoes","oneTouchDownloadsExportPublishesVerifiedArchive","segmentRotationAndSessionAuditRetainMissingEvidence","corruptLearningMemoryCannotBecomeTrainingState","coldStorageVerifiesBeforeDeletingAndRejectsIdentityConflict","datedInstrumentMemoryAndLongTermFeatureNames"},
     "WorkspaceDeviceTest": {"actualWorkspacesKeepChartAndOfflineStates", "filteredJournalPreservesUnknownAndConflict", "scalpWorkspaceOfflineAndLocalNotes", "nativeChartDrawAndGesturesOnIsolatedObservedFixture", "designSystemTargetsAndTheme"},
-    "PerformanceFixtureDeviceTest": {"burstSlowConsumerAndNativeParity", "concurrentBoundedQueueShutdown"},
+    "PerformanceFixtureDeviceTest": {"burstSlowConsumerAndNativeParity", "concurrentBoundedQueueShutdown","separateFeedQueuesPreserveOtherChannelDuringBurst"},
     "CalibrationDeviceTest": {"intervalRankAndTemperatureHeldOut", "actualCalibrationDagExplanationAndTestIsolation"},
     "ModelArtifactScopeDeviceTest": {"typedScopeAndArtifactMismatchAreRejected"},
     "ResearchRegistryDeviceTest": {"registryUniqueAndAdvancedGateBlocked", "sharedRunnerBindsProtocolAndReusesVerifiedResult"},
@@ -39,6 +39,7 @@ REQUIRED = {
     "FeatureDeviceTest": {"strictFeatureFrameMatchesFrozenReplayAndRejectsFutureInputs", "liveFeatureCallerWorksOnIsolatedEngineWithoutNetwork"},
     "ResearchLedgerDeviceTest": {"archiveOnlyStateChangesAndPreserveTransitions", "evidenceBackupRoundtripAndRejectDamage"},
     "StoreDeviceTest": {
+        "blockedBarCommitDoesNotHoldMarketMonitor",
         "migrationRetainsHistoryAndJournal",
         "migration2And4RetainExistingTablesAndRows",
         "flowArchiveIsImmutableAndMigrationPreservesRows",

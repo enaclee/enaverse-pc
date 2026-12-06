@@ -20,6 +20,19 @@ public class PerformanceFixtureDeviceTest{
         Debug.MemoryInfo memory=new Debug.MemoryInfo();Debug.getMemoryInfo(memory);
         android.util.Log.i("ENA_BENCH","L11_BENCH model="+Build.MODEL+" abi="+Arrays.toString(Build.SUPPORTED_ABIS)+" pss_kib="+memory.getTotalPss()+" offer "+offer.snapshot().report()+" recovery_ns="+recovery+" java "+javaMs.snapshot().report()+" batch "+batchMs.snapshot().report()+" native_before="+nativeBefore+" native_after="+NativeKnn.available());
     }
+    @Test public void separateFeedQueuesPreserveOtherChannelDuringBurst()throws Exception{
+        IngressPartitions p=new IngressPartitions(64,65536,1024);try{
+            IngressQueue spot=p.queue("spot"),linear=p.queue("linear");spot.advance("spot",1);linear.advance("linear",1);
+            for(int i=0;i<64;i++)assertTrue(spot.offer("spot",1,"frame"+i,1000+i,i));
+            assertFalse(spot.offer("spot",1,"overflow",2000,2000));
+            for(int i=0;i<64;i++)assertTrue(linear.offer("linear",1,"linear"+i,3000+i,3000+i));
+            for(int i=0;i<64;i++){assertEquals("linear"+i,linear.take().raw);linear.done(true,false);}
+            assertTrue(spot.take().gap);spot.advance("spot",2);assertTrue(spot.offer("spot",2,"snapshot",5000,5000));
+            assertEquals("snapshot",spot.take().raw);spot.done(true,false);
+            org.json.JSONObject j=p.json();assertEquals(65,j.getLong("loss"));assertEquals(65,j.getLong("processed"));
+            assertEquals(0,j.getJSONObject("partitions").getJSONObject("linear").getLong("loss"));
+        }finally{p.close();}
+    }
     @Test public void concurrentBoundedQueueShutdown()throws Exception{
         IngressQueue q=new IngressQueue(32,4096,128);ExecutorService worker=Executors.newSingleThreadExecutor();CountDownLatch entered=new CountDownLatch(1);
         try{Future<Integer> future=worker.submit(()->{entered.countDown();int count=0;for(IngressQueue.Frame f;(f=q.take())!=null;){count++;if(!f.gap)q.done(true,false);}return count;});

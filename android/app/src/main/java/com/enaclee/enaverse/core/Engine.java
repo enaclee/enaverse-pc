@@ -49,6 +49,12 @@ public final class Engine implements AutoCloseable {
     }
     private final Map<String,Feed> feeds=new LinkedHashMap<>();private final Map<String,String> wsNotices=new LinkedHashMap<>();private final Map<String,Long> wsNoticeCounts=new LinkedHashMap<>();
     private final LatencyWindow writeLatency=new LatencyWindow(512),snapshotLatency=new LatencyWindow(512);
+    // Canonical bar writers serialize disk commit + in-memory publication, never holding the
+    // Engine monitor during DB access. Lock order: barCommitLock -> (Store OR Engine, never both).
+    private final Object barCommitLock=new Object();
+    private final LatencyWindow barWriterWait=new LatencyWindow(512),barPublishWait=new LatencyWindow(512),
+        liveSnapshotWait=new LatencyWindow(512),liveSnapshotBuild=new LatencyWindow(512),viewBuild=new LatencyWindow(512),
+        flowWriteLatency=new LatencyWindow(256);
     private final java.util.concurrent.atomic.AtomicInteger ingressGaps=new java.util.concurrent.atomic.AtomicInteger();
     private static int categoryBit(String category){return "spot".equals(category)?1:"linear".equals(category)?2:0;}
     public void markIngressGap(String category){int bit=categoryBit(category);ingressGaps.getAndUpdate(x->x|bit);}
@@ -129,7 +135,9 @@ public final class Engine implements AutoCloseable {
             phase="SNAPSHOT";
             // Read disk before obtaining the decision snapshot. No stale first sample after warm-start.
             final long now,elapsed;final Quote q,l1;final LiveMarketState.Snapshot observed;final LivePressure.Result result;final boolean instrumentReady;final LiveCrossContext.Snapshot cross;final LivePressure.Liquidity liquidity;
+            long lockStart=System.nanoTime();
             synchronized(this){
+                liveSnapshotWait.add(System.nanoTime()-lockStart);long buildStart=System.nanoTime();
                 now=System.currentTimeMillis();elapsed=SystemClock.elapsedRealtime();long bucket=now/5000;
                 if(closed||Thread.currentThread().isInterrupted()||bucket<=livePressureBucket||generation!=autoGeneration||!id.equals(regimeId)){autoAudit.skip();return;}
                 Feed f=feeds.get(id);if(f==null){autoAudit.skip();return;}livePressureBucket=bucket;
@@ -138,6 +146,7 @@ public final class Engine implements AutoCloseable {
                 result=LivePressure.assess(observed,q,l1,f.book.flow(now,elapsed),now,elapsed);
                 instrumentReady=!f.instrument.view().blocksResearch(now);cross=crossObserved(f,now,elapsed);
                 liquidity=instrumentReady&&!ingressBlocked(f)?LivePressure.liquidity(chartTape.snapshot(id,now),id,now):null;
+                liveSnapshotBuild.add(System.nanoTime()-buildStart);
             }
             if(!id.equals(lastAutoMarket)||generation!=lastAutoGeneration)learner.breakContinuity();
             double labelMid=instrumentReady&&q!=null&&observed.freshQuote&&q.publishedAt<=now&&q.age(now,elapsed)<=2000?q.mid():Double.NaN;
@@ -234,8 +243,8 @@ public final class Engine implements AutoCloseable {
     public synchronized void requestScalp(String id){String next=id!=null&&feeds.containsKey(id)?id:"";if(!next.equals(scalpId)){endScenario("SELECTION_CHANGED",System.currentTimeMillis());Feed old=feeds.get(scalpId);if(old!=null&&scalpResult!=null&&scalpResult.available())old.scalpInvalidation.invalidate(scalpResult.origin,ScenarioGuard.State.SELECTION_CHANGED);scalpGeneration++;endedOrigin=-1;scalpId=next;scalpResult=null;microResult=null;scalpPublished=-1;scalpScore="0 оценённых прогнозов CScalp";scalpAttempt=0;scalpEnd=-1;experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}
     public synchronized List<Market> researchMarkets(){List<Market> out=new ArrayList<>();Feed f=feeds.get(scalpId);if(f!=null){out.add(f.market);Feed peer=feeds.get(researchPeer(f.market));if(peer!=null)out.add(peer.market);}return out;}
     static String researchPeer(Market m){if(m.asset.equals("GOLD")){if(m.symbol.startsWith("PAXG"))return (m.category.equals("spot")?"linear:":"spot:")+"PAXGUSDT";if(m.category.equals("spot"))return "linear:XAUTUSDT";return "spot:XAUTUSDT";}return (m.category.equals("spot")?"linear:":"spot:")+m.symbol;}
-    public synchronized long oldestStored(String id){return closed?0:store.oldest(id);}
-    public synchronized void archiveResearch(String id,List<Bar> bars,long received,long published){if(!closed&&feeds.containsKey(id))store.writeObserved(id,bars,Store.BarSource.REST_RESEARCH,received,published);}
+    public long oldestStored(String id){synchronized(store){return closed?0:store.oldest(id);}}
+    public void archiveResearch(String id,List<Bar> bars,long received,long published){archiveHistoryPage(id,bars,received,published);}
     public boolean archiveHistoryPage(String id,List<Bar> bars,long received,long published){
         synchronized(this){if(closed||!feeds.containsKey(id))return false;}
         // Archive-only DB I/O must not hold the Engine monitor. Do not reacquire it from the store lock.
@@ -341,7 +350,13 @@ public final class Engine implements AutoCloseable {
     public synchronized ResearchGraph researchGraph(String id){return !closed&&scalpId.equals(id)?researchGraph:null;}
     public synchronized void listen(Runnable r){if(!closed)listener=r==null?()->{}:r;}
     private void changed(){Runnable r;synchronized(this){r=listener;}r.run();}
-    public synchronized boolean add(Market m){if(closed||feeds.containsKey(m.id)||feeds.size()>=32)return false;feeds.put(m.id,new Feed(m,store.load(m.id)));feedEpoch++;revision++;return true;}
+    public boolean add(Market m){
+        synchronized(barCommitLock){
+            synchronized(this){if(closed||feeds.containsKey(m.id)||feeds.size()>=32)return false;}
+            NavigableMap<Long,Bar> history;synchronized(store){if(closed)return false;history=store.load(m.id);}
+            synchronized(this){if(closed||feeds.containsKey(m.id)||feeds.size()>=32)return false;feeds.put(m.id,new Feed(m,history));feedEpoch++;revision++;return true;}
+        }
+    }
     public synchronized List<Market> expireDated(long now){List<Market> removed=new ArrayList<>();Iterator<Map.Entry<String,Feed>> it=feeds.entrySet().iterator();while(it.hasNext()){Map.Entry<String,Feed> x=it.next();Market m=x.getValue().market;if(m.deliveryAt>0&&now>=m.deliveryAt){removed.add(m);it.remove();structures.remove(m.id);forecasts.remove(m.id);correlations.remove(m.id);studies.remove(m.id);activities.remove(m.id);frames.remove(m.id);retests.remove(m.id);scores.remove(m.id);published.remove(m.id);if(scalpId.equals(m.id)){endScenario("INSTRUMENT_EXPIRED",now);scalpGeneration++;endedOrigin=-1;scalpId="";scalpResult=null;microResult=null;scalpPublished=-1;scalpScore="0 оценённых прогнозов CScalp";experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}}if(!removed.isEmpty()){feedEpoch++;flowGraph.clear();flowAt=0;correlations.clear();revision++;changed();}return removed;}
     private static Quote latestQuote(Feed f){return f.top!=null&&(f.quote==null||f.top.event>f.quote.event)?f.top:f.quote;}
     private Quote freshQuote(Feed f,long now){if(ingressBlocked(f))return null;return Quote.prefer(f.quote,f.top,now,SystemClock.elapsedRealtime());}
@@ -452,17 +467,53 @@ public final class Engine implements AutoCloseable {
         Feed f=feeds.get(id);if(closed||f==null||!"linear".equals(f.market.category))return Outcome.IGNORED;
         return f.derivatives.accept(snapshot,published,received,sequence,mark,index,funding,oi)?Outcome.APPLIED:Outcome.IGNORED;
     }
-    public synchronized Outcome candle(String id,Bar b,boolean confirmed,long now,long published){
-        Feed f=feeds.get(id);if(closed||f==null)return Outcome.IGNORED;
-        if(!confirmed){if(b.t<=now&&b.t+MIN>now&&(f.bars.isEmpty()||b.t>f.bars.lastKey())){f.forming=b;changed();return Outcome.APPLIED;}}
-        else if(b.t+MIN<=now){Store.WriteResult saved=insert(f,Collections.singletonList(b),Store.BarSource.WS_CONFIRMED,now,published);if(f.forming!=null&&f.forming.t<=b.t)f.forming=null;changed();return saved.conflicts>0?Outcome.REJECTED:saved.inserted>0?Outcome.APPLIED:Outcome.IGNORED;}
-        return Outcome.IGNORED;
+    public Outcome candle(String id,Bar b,boolean confirmed,long now,long published){
+        if(!confirmed){
+            synchronized(this){
+                Feed f=feeds.get(id);if(closed||f==null)return Outcome.IGNORED;
+                if(b.t<=now&&b.t+MIN>now&&(f.bars.isEmpty()||b.t>f.bars.lastKey())){f.forming=b;changed();return Outcome.APPLIED;}
+                return Outcome.IGNORED;
+            }
+        }
+        if(b.t+MIN>now)return Outcome.IGNORED;
+        long queued=System.nanoTime();
+        synchronized(barCommitLock){
+            barWriterWait.add(System.nanoTime()-queued);
+            final Feed target;synchronized(this){target=feeds.get(id);if(closed||target==null)return Outcome.IGNORED;}
+            Store.WriteResult saved=commitBars(id,Collections.singletonList(b),Store.BarSource.WS_CONFIRMED,now,published);
+            if(saved==null)return Outcome.IGNORED;
+            long publish=System.nanoTime();
+            synchronized(this){
+                barPublishWait.add(System.nanoTime()-publish);
+                if(closed||feeds.get(id)!=target)return Outcome.IGNORED;
+                mergeBars(target,saved);if(target.forming!=null&&target.forming.t<=b.t)target.forming=null;changed();
+                return saved.conflicts>0?Outcome.REJECTED:saved.inserted>0?Outcome.APPLIED:Outcome.IGNORED;
+            }
+        }
     }
-    public synchronized void backfill(String id,List<Bar> bars,long received,long published){Feed f=feeds.get(id);if(!closed&&f!=null){Store.WriteResult saved=insert(f,bars,Store.BarSource.REST_HISTORY,received,published);f.rest="REST: "+saved.inserted+" новых · конфликтов "+saved.conflicts;changed();}}
-    private Store.WriteResult insert(Feed f,Collection<Bar> bars,Store.BarSource source,long received,long published){
-        long writeStart=System.nanoTime();Store.WriteResult saved;try{saved=store.writeObserved(f.market.id,bars,source,received,published);}finally{writeLatency.add(System.nanoTime()-writeStart);}boolean modified=false;
+    public void backfill(String id,List<Bar> bars,long received,long published){
+        long queued=System.nanoTime();
+        synchronized(barCommitLock){
+            barWriterWait.add(System.nanoTime()-queued);
+            final Feed target;synchronized(this){target=feeds.get(id);if(closed||target==null)return;}
+            Store.WriteResult saved=commitBars(id,bars,Store.BarSource.REST_HISTORY,received,published);if(saved==null)return;
+            long publish=System.nanoTime();
+            synchronized(this){barPublishWait.add(System.nanoTime()-publish);if(closed||feeds.get(id)!=target)return;
+                mergeBars(target,saved);if(target.forming!=null&&!target.bars.isEmpty()&&target.forming.t<=target.bars.lastKey())target.forming=null;
+                target.rest="REST: "+saved.inserted+" новых · конфликтов "+saved.conflicts;changed();
+            }
+        }
+    }
+    private Store.WriteResult commitBars(String id,Collection<Bar> bars,Store.BarSource source,long received,long published){
+        long start=System.nanoTime();
+        try{synchronized(store){if(closed)return null;return store.writeObserved(id,bars,source,received,published);}}
+        finally{writeLatency.add(System.nanoTime()-start);}
+    }
+    /** Engine monitor only. Merge the canonical committed rows, not the incoming candidate. */
+    private void mergeBars(Feed f,Store.WriteResult saved){
+        boolean modified=false;
         for(Bar b:saved.canonical.values())if(!f.bars.containsKey(b.t)){f.bars.put(b.t,b);modified=true;}
-        while(f.bars.size()>CAP)f.bars.pollFirstEntry();if(modified||saved.conflicts>0)revision++;return saved;
+        while(f.bars.size()>CAP)f.bars.pollFirstEntry();if(modified||saved.conflicts>0)revision++;
     }
     public static final class QuoteObservation{
         public final Market market;public final Quote quote;public final long captured;public final double lastClose;public final long lastCloseAt;
@@ -520,7 +571,7 @@ public final class Engine implements AutoCloseable {
         ScenarioGuard.State scenario=latchScenario(f,sr,now,visibleQuote);
         if(id.equals(scalpId)&&scalpResult!=null&&now>=scalpResult.origin+MIN)endScenario("DISPLAY_WINDOW_EXPIRED",now);
         LiveMarketState.Snapshot observed=f.live.snapshot(visibleQuote,now,SystemClock.elapsedRealtime(),ingressBlocked(f));
-        return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id),frames.getOrDefault(id,Collections.emptyList()),retests.get(id),flowGraph.getOrDefault(id,Collections.emptyMap()),flowAt,interval,sr,id.equals(scalpId)?microResult:null,breadthFor(f),id.equals(scalpId)&&scalpResult!=null&&scalpPublished==scalpResult.origin&&now>=scalpPublished&&now<scalpPublished+ScalpStudy.H*MIN&&!f.instrument.view().blocksResearch(now)&&freshQuote(f,now)!=null,id.equals(scalpId)?scalpScore:"",id.equals(regimeId)?regimeCurrent:null,id.equals(regimeId)?regimeMarkers:Collections.emptyList(),id.equals(regimeId)?regimeStatus:"Рынок не наблюдается",visibleQuote,scenario,observed,crossObserved(f,now,SystemClock.elapsedRealtime()),chartTape.snapshot(id,now),id.equals(autoMarket)&&id.equals(regimeId)&&autoFrameGeneration==autoGeneration?autoFrame:null);
+        long started=System.nanoTime();try{return new View(f,now,structures.get(id),fc,correlations.getOrDefault(id,Collections.emptyMap()),scores.getOrDefault(id,"Ожидание"),studies.get(id),activities.get(id),frames.getOrDefault(id,Collections.emptyList()),retests.get(id),flowGraph.getOrDefault(id,Collections.emptyMap()),flowAt,interval,sr,id.equals(scalpId)?microResult:null,breadthFor(f),id.equals(scalpId)&&scalpResult!=null&&scalpPublished==scalpResult.origin&&now>=scalpPublished&&now<scalpPublished+ScalpStudy.H*MIN&&!f.instrument.view().blocksResearch(now)&&freshQuote(f,now)!=null,id.equals(scalpId)?scalpScore:"",id.equals(regimeId)?regimeCurrent:null,id.equals(regimeId)?regimeMarkers:Collections.emptyList(),id.equals(regimeId)?regimeStatus:"Рынок не наблюдается",visibleQuote,scenario,observed,crossObserved(f,now,SystemClock.elapsedRealtime()),chartTape.snapshot(id,now),id.equals(autoMarket)&&id.equals(regimeId)&&autoFrameGeneration==autoGeneration?autoFrame:null);}finally{viewBuild.add(System.nanoTime()-started);}
     }
     public synchronized String overview(long now){
         int q=0,b=0;for(Feed f:feeds.values()){if(freshQuote(f,now)!=null)q++;if(!f.bars.isEmpty()&&now-f.bars.lastKey()-MIN<=120000&&now>=f.bars.lastKey()+MIN)b++;}
@@ -591,7 +642,7 @@ public final class Engine implements AutoCloseable {
         return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
             .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
             .put("scope","active markets only; current segment max 120 minutes; first-inspection session counters since activation; not exchange-wide completeness")
-            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("autoscalp_audit",autoAudit.json(now)).put("agent_lanes_quiesced",agents.terminated()).put("agent_lanes",agents.json()).put("pressure_compaction",pressureCompactionStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("markets",rows);
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("autoscalp_audit",autoAudit.json(now)).put("agent_lanes_quiesced",agents.terminated()).put("agent_lanes",agents.json()).put("pressure_compaction",pressureCompactionStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("bar_writer_wait",barWriterWait.snapshot().json()).put("bar_publish_wait",barPublishWait.snapshot().json()).put("live_snapshot_lock_wait",liveSnapshotWait.snapshot().json()).put("live_snapshot_build",liveSnapshotBuild.snapshot().json()).put("view_build",viewBuild.snapshot().json()).put("flow_write_latency",flowWriteLatency.snapshot().json()).put("markets",rows);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */
@@ -645,7 +696,13 @@ public final class Engine implements AutoCloseable {
             String a=keys.get(i),b=keys.get(j);Double r=supervisor.run(StageMonitor.Task.FLOW,()->OrderFlow.settledCorrelation(data.get(a),data.get(b)));
             if(r!=null&&Double.isFinite(r)){graph.get(a).put(b,r);graph.get(b).put(a,r);}
         }
-        synchronized(this){if(closed||epoch!=feedEpoch||ingressGaps.get()!=0)return;flowArchived+=store.writeFlow(data,System.currentTimeMillis());flowGraph.clear();for(String k:keys)flowGraph.put(k,Collections.unmodifiableMap(graph.get(k)));flowAt=now;}changed();
+        synchronized(this){if(closed||epoch!=feedEpoch||ingressGaps.get()!=0)return;}
+        // Settled observed flow belongs to the captured historical interval. It remains evidence
+        // even if the current selection changes during the commit; only current graph publication is gated.
+        final int written;long start=System.nanoTime();
+        try{synchronized(store){if(closed)return;written=store.writeFlow(data,System.currentTimeMillis());}}
+        finally{flowWriteLatency.add(System.nanoTime()-start);}
+        synchronized(this){flowArchived+=written;if(closed||epoch!=feedEpoch||ingressGaps.get()!=0)return;flowGraph.clear();for(String k:keys)flowGraph.put(k,Collections.unmodifiableMap(graph.get(k)));flowAt=now;}changed();
     }
     private void calculate(){
         final Map<String,Market> ms=new LinkedHashMap<>();final Map<String,NavigableMap<Long,Bar>> hist=new LinkedHashMap<>();final long rev,epoch;
@@ -668,6 +725,9 @@ public final class Engine implements AutoCloseable {
         }
         ModelInputIdentity input=ff.isEmpty()?null:captureIdentity(ms,hist,now);
         List<ModelAttemptJournal.Event> observed=new ArrayList<>();
+        // Score is retrospective evidence, not an admission criterion. Read outside market lock.
+        Map<String,String> retrospective=new HashMap<>();
+        synchronized(store){if(closed)return;for(String id:ff.keySet()){if(Thread.currentThread().isInterrupted())return;retrospective.put(id,store.score(id));}}
         synchronized(this){
             if(closed||epoch!=feedEpoch||rev!=revision||ingressGaps.get()!=0)return;cacheReport=cache.report();qualityReport=DataQuality.report(quality)+"\nResearch CPU admission: "+admission;structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);activities.clear();activities.putAll(aa);frames.clear();frames.putAll(tf);retests.clear();retests.putAll(rt);computed=rev;computeError="";computeMs=(System.nanoTime()-started)/1000000;computeCount++;lastComputedAt=System.currentTimeMillis();
             forecasts.keySet().retainAll(ff.keySet());
@@ -675,7 +735,7 @@ public final class Engine implements AutoCloseable {
                 String id=x.getKey();Feed f=feeds.get(id);Forecast.Result r=x.getValue();long at=System.currentTimeMillis();
                 Forecast.Result old=forecasts.get(id);
                 // Keep the original curve immutable until its horizon expires; never replace it with a revised calculation.
-                if(old!=null&&old.available()&&Objects.equals(published.get(id),old.origin)&&at<old.origin+Forecast.H*MIN){evaluationAudit.decision(EvaluationAudit.Family.FORECAST,"RETAINED_EXISTING_PUBLICATION");scores.put(id,store.score(id));continue;}
+                if(old!=null&&old.available()&&Objects.equals(published.get(id),old.origin)&&at<old.origin+Forecast.H*MIN){evaluationAudit.decision(EvaluationAudit.Family.FORECAST,"RETAINED_EXISTING_PUBLICATION");scores.put(id,retrospective.getOrDefault(id,"Ожидание"));continue;}
                 String reason=r.state;double anchor=0;
                 if(r.available()){
                     if(f==null||f.bars.isEmpty()||f.bars.lastKey()+MIN!=r.origin)reason="ORIGIN_CHANGED";
@@ -688,7 +748,7 @@ public final class Engine implements AutoCloseable {
                     if(!"PUBLISHED".equals(reason)){forecasts.put(id,r.withheld("WAITING_FOR_PROSPECTIVE_JOURNAL"));if(at>=r.origin&&at-r.origin<25000)computed=-1;}
                 }else forecasts.put(id,r);
                 addAttempt(observed,"FORECAST",id,reason,"forecast-legacy",now,hist.get(id).lastKey()+MIN,at,r.train,r.test,anchor,r.low,r.median,r.high,r.membership());
-                scores.put(id,store.score(id));
+                scores.put(id,retrospective.getOrDefault(id,"Ожидание"));
             }
         }
         persistAttempts(observed,input);exit=EvaluationAudit.Exit.DECISION_STAGE_FINISHED;changed();
@@ -702,7 +762,7 @@ public final class Engine implements AutoCloseable {
         if(hypothesisScheduler!=null)hypothesisScheduler.close();
         if(lifecycle!=null)synchronized(lifecycle){lifecycle.close();}
         if(observationArchive!=null)synchronized(observationArchive){observationArchive.close();}
-        synchronized(this){store.close();}
+        synchronized(barCommitLock){synchronized(store){store.close();}}
         synchronized(ledger){ledger.close();}
         synchronized(regimeJournal){regimeJournal.close();}
         synchronized(prospectiveJournal){prospectiveJournal.close();}

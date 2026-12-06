@@ -18,4 +18,14 @@ public class IngressQueueTest{
         assertEquals(5,l.snapshot().count);assertEquals(3,l.snapshot().p50);assertEquals(5,l.snapshot().p99);
         IngressQueue q=new IngressQueue(2,8,4);assertFalse(q.offer("linear",1,"12345",1,1));assertTrue(q.take().gap);q.close();
     }
+    @Test public void independentChannelCapacityAndRecovery()throws Exception{
+        IngressPartitions p=new IngressPartitions(2,20,10);try{
+            IngressQueue a=p.queue("spot"),b=p.queue("linear");a.advance("spot",1);b.advance("linear",1);
+            assertTrue(a.offer("spot",1,"a",1,1));assertTrue(a.offer("spot",1,"b",1,2));assertFalse(a.offer("spot",1,"overflow",1,3));
+            assertTrue(b.offer("linear",1,"delta1",1,4));assertTrue(b.offer("linear",1,"delta2",1,5));
+            assertEquals("delta1",b.take().raw);assertEquals("delta2",b.take().raw);assertTrue(a.take().gap);
+            a.advance("spot",2);assertTrue(a.offer("spot",2,"snapshot",1,6));assertEquals(2,a.take().generation);
+            assertEquals(0,b.lost());assertEquals(3,a.lost());
+        }finally{p.close();}
+    }
 }

@@ -14,6 +14,41 @@ import static com.enaclee.enaverse.core.Market.*;
 public class StoreDeviceTest{
     static final long T=1800000000000L;
     static Bar bar(long t,double c){return new Bar(t,c,c*1.001,c*.999,c,1);}
+    @Test public void blockedBarCommitDoesNotHoldMarketMonitor()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String prefix="engine-commit-fixture-"+UUID.randomUUID(),market="linear:BTCUSDT";
+        Engine engine=new Engine(c,prefix+".db",prefix+".evidence");
+        java.util.concurrent.ExecutorService reader=java.util.concurrent.Executors.newSingleThreadExecutor();
+        Thread writer=null;
+        try{
+            engine.quiesceForFinalSnapshot();
+            java.lang.reflect.Field field=Engine.class.getDeclaredField("store");field.setAccessible(true);
+            Store store=(Store)field.get(engine);
+            long now=System.currentTimeMillis(),t=now/MIN*MIN-2*MIN;
+            Bar first=bar(t,100),conflicting=bar(t,200);
+            java.util.concurrent.FutureTask<Void> task=new java.util.concurrent.FutureTask<>(()->{engine.backfill(market,Collections.singletonList(first),now,0);return null;});
+            synchronized(store){
+                writer=new Thread(task,"bar-lock-fixture");writer.start();
+                long end=android.os.SystemClock.elapsedRealtime()+3000;
+                boolean waiting=false;
+                while(android.os.SystemClock.elapsedRealtime()<end&&!waiting){
+                    if(writer.getState()==Thread.State.BLOCKED)for(StackTraceElement x:writer.getStackTrace())if(x.getMethodName().equals("commitBars"))waiting=true;
+                    if(!waiting)Thread.sleep(10);
+                }
+                assertTrue("writer waiting in commitBars",waiting);
+                assertTrue(reader.submit(()->engine.markets().stream().anyMatch(m->m.id.equals(market))).get(2,java.util.concurrent.TimeUnit.SECONDS));
+                assertFalse("not published before DB commit",task.isDone());
+            }
+            task.get(5,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(100,engine.observeQuotes(market,null).get(0).lastClose,0);
+            assertEquals(FeedTelemetry.Outcome.REJECTED,engine.candle(market,conflicting,true,now,0));
+            assertEquals(100,engine.observeQuotes(market,null).get(0).lastClose,0);
+            assertEquals(100,store.load(market).get(t).c,0);
+        }finally{
+            if(writer!=null)writer.join(5000);reader.shutdownNow();engine.close();
+            for(String name:c.databaseList())if(name.startsWith(prefix))c.deleteDatabase(name);
+        }
+    }
     @Test public void migrationRetainsHistoryAndJournal(){
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="enacore-test-"+UUID.randomUUID()+".db";
         SQLiteDatabase old=c.openOrCreateDatabase(name,Context.MODE_PRIVATE,null);

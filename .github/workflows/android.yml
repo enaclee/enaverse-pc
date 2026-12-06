@@ -459,25 +459,25 @@ jobs:
           TOOLS="$SDK/build-tools/35.0.0"
           test -x "$TOOLS/apksigner"
           BADGING="$("$TOOLS/aapt" dump badging device-apks/app-debug.apk)"
-          grep -F "package: name='com.enaclee.enaverse.preview' versionCode='70019'" <<< "$BADGING"
+          grep -F "package: name='com.enaclee.enaverse.preview' versionCode='70020'" <<< "$BADGING"
           grep -Fx "application-label:'Enaverse'" <<< "$BADGING"
           grep -F "sdkVersion:'26'" <<< "$BADGING"
           grep -F "targetSdkVersion:'35'" <<< "$BADGING"
           grep -F "application-debuggable" <<< "$BADGING"
           "$TOOLS/apksigner" verify --verbose --print-certs device-apks/app-debug.apk > certificate.txt
           mkdir accepted
-          cp device-apks/app-debug.apk accepted/ENAVERSE-70019-TEST.apk
+          cp device-apks/app-debug.apk accepted/ENAVERSE-70020-TEST.apk
           cp certificate.txt accepted/
           python3 - <<'PY'
           import hashlib,json,os,pathlib
-          p=pathlib.Path("accepted/ENAVERSE-70019-TEST.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.preview","version_code":70019,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":False,"side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          p=pathlib.Path("accepted/ENAVERSE-70020-TEST.apk")
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.preview","version_code":70020,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":False,"side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
-          (cd accepted && sha256sum ENAVERSE-70019-TEST.apk identity.json certificate.txt > SHA256SUMS)
+          (cd accepted && sha256sum ENAVERSE-70020-TEST.apk identity.json certificate.txt > SHA256SUMS)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ENAVERSE-70019-AUTOSCALP-PREVIEW
+          name: ENAVERSE-70020-M1-PREVIEW
           path: accepted/
           if-no-files-found: error
           retention-days: 30

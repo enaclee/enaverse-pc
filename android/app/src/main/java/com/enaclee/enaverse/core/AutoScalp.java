@@ -1,17 +1,21 @@
 package com.enaclee.enaverse.core;
 import java.util.*;
 /** R14: bounded, delayed-feedback research. No trade execution or publication authorization.
- * One pending forecast per horizon; it is scored even when the display is cancelled. */
+ * Nonoverlap training lanes plus rolling display evidence; cancelled forecasts remain scored. */
 public final class AutoScalp {
-    public static final String VERSION="autoscalp-category-shrink-v1";
-    public static final int[] HORIZONS={15,30};
+    public static final String VERSION="autoscalp-minute-ridge-v2";
+    public static final int PRIMARY=60;
+    public static final int[] HORIZONS={15,30,PRIMARY};
     public static final long MAX_GAP=7500,MAX_LATE=6500;
     public static final int PRIOR=20,MIN_CATEGORY=12,MIN_CAL=40,CAP=512;
     public enum Kind { ALIGNED, BOOK_TRADE_CONFLICT, PRICE_CONFLICT, BUILDING, MIXED }
     public static final class Sample {
         public final long at;public final double bid,ask,delta,queue;
         public final LiveMarketState.Direction priceDirection;public final Kind kind;public final int sign;
-        public Sample(long at,double bid,double ask,double delta,double queue,LiveMarketState.Direction direction){
+        private final double[] features;
+        public double[] features(){return features.clone();}
+        public Sample(long at,double bid,double ask,double delta,double queue,LiveMarketState.Direction direction){this(at,bid,ask,delta,queue,direction,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN);}
+        public Sample(long at,double bid,double ask,double delta,double queue,LiveMarketState.Direction direction,double d15,double d30,double ofi,double c5,double c15,double c30,double basis,double peer,double imbalance){
             if(at<=0||!Market.positive(bid)||!Market.positive(ask)||ask<=bid||!Double.isFinite(delta)||Math.abs(delta)>1.000001||!Double.isFinite(queue)||Math.abs(queue)>1.000001||direction==null||direction==LiveMarketState.Direction.UNAVAILABLE)throw new IllegalArgumentException("Invalid pressure sample");
             this.at=at;this.bid=bid;this.ask=ask;this.delta=delta;this.queue=queue;priceDirection=direction;sign=delta>=0?1:-1;
             if(Math.abs(delta)<.20||Math.abs(queue)<.10)kind=Kind.MIXED;
@@ -19,11 +23,14 @@ public final class AutoScalp {
             else if(direction==LiveMarketState.Direction.UP&&delta<0||direction==LiveMarketState.Direction.DOWN&&delta>0)kind=Kind.PRICE_CONFLICT;
             else if(direction==LiveMarketState.Direction.WITHIN_SPREAD)kind=Kind.BUILDING;
             else kind=Kind.ALIGNED;
+            features=MinuteRidge.features(this,d15,d30,ofi,c5,c15,c30,basis,peer,imbalance);
         }
         public double mid(){return bid+(ask-bid)/2;}
-        public static Sample from(LivePressure.Result r,Market.Quote q,LiveMarketState.Snapshot s){
+        public static Sample from(LivePressure.Result r,Market.Quote q,LiveMarketState.Snapshot s){return from(r,q,s,null);}
+        public static Sample from(LivePressure.Result r,Market.Quote q,LiveMarketState.Snapshot s,LiveCrossContext.Snapshot cross){
             if(r==null||q==null||s==null||r.at!=s.at||!s.freshQuote||r.quoteAgeMs<0||r.quoteAgeMs>2000||r.l1AgeMs<0||r.l1AgeMs>2000||r.trades5<5||r.state==LivePressure.State.NO_DATA||r.state==LivePressure.State.WARMING)return null;
-            try{return new Sample(r.at,q.bid,q.ask,r.delta5,r.queue,s.window(5).direction);}catch(IllegalArgumentException ex){return null;}
+            try{LiveCrossContext.Pair pair=cross!=null&&cross.at==r.at&&cross.pair!=null&&cross.pair.status==LiveCrossContext.PairStatus.AVAILABLE?cross.pair:null;
+                return new Sample(r.at,q.bid,q.ask,r.delta5,r.queue,s.window(5).direction,r.delta15,r.delta30,r.ofiPartial?Double.NaN:r.ofi,s.window(5).changeBps,s.window(15).changeBps,s.window(30).changeBps,pair==null?Double.NaN:pair.basisBps,pair==null?Double.NaN:pair.perpetualReturn3-pair.spotReturn3,q.depth==50?q.imbalance:Double.NaN);}catch(IllegalArgumentException ex){return null;}
         }
     }
     private static final class Mean {
@@ -35,14 +42,27 @@ public final class AutoScalp {
     public static final class Forecast {
         public final int horizon,sign,categoryN,calibrationN;
         public final long at,target;public final Kind kind;
-        public final double anchor,estimateBps,pooledBps,radiusBps;
-        Forecast(int h,Sample s,Mean category,Mean pooled,ArrayDeque<Double> residuals){
-            horizon=h;at=s.at;target=at+h*1000L;kind=s.kind;sign=s.sign;anchor=s.mid();
-            categoryN=category.n();calibrationN=residuals.size();estimateBps=category.value()*sign;pooledBps=pooled.value()*sign;
-            if(calibrationN<MIN_CAL||categoryN<MIN_CATEGORY)radiusBps=Double.NaN;
-            else{double[] a=new double[calibrationN];int i=0;for(double v:residuals)a[i++]=v;Arrays.sort(a);int rank=(int)Math.ceil(.8*(a.length+1));radiusBps=a[Math.min(a.length-1,rank-1)];}
+        public final double anchor,estimateBps,pooledBps,radiusBps,categoryBps,ridgeBps;
+        public final int ridgeN;public final String model;public final boolean rolling;private final double[] features,contributions;
+        public double[] contributions(){return contributions.clone();}
+        public double[] features(){return features.clone();}
+        Forecast(int h,Sample s,Mean category,Mean pooled,ArrayDeque<Double> residuals,MinuteRidge ridge,ArrayDeque<Double> ridgeResiduals,boolean rolling){
+            this.rolling=rolling;horizon=h;at=s.at;target=at+h*1000L;kind=s.kind;sign=s.sign;anchor=s.mid();
+            features=s.features();categoryN=category.n();categoryBps=category.value()*sign;pooledBps=pooled.value()*sign;
+            ridgeN=ridge==null?0:ridge.n();ridgeBps=ridge!=null&&ridge.ready()?ridge.predict(features):Double.NaN;
+            boolean useRidge=h==PRIMARY&&Double.isFinite(ridgeBps)&&ridgeResiduals.size()>=MIN_CAL;
+            model=useRidge?MinuteRidge.VERSION:"category-shrink-v1";estimateBps=useRidge?ridgeBps:categoryBps;
+            contributions=useRidge?ridge.contributions(features):new double[0];
+            ArrayDeque<Double> errors=useRidge?ridgeResiduals:residuals;calibrationN=errors.size();
+            if(calibrationN<MIN_CAL||!useRidge&&categoryN<MIN_CATEGORY)radiusBps=Double.NaN;
+            else{double[] a=new double[calibrationN];int i=0;for(double v:errors)a[i++]=v;Arrays.sort(a);int rank=(int)Math.ceil(.8*(a.length+1));radiusBps=a[Math.min(a.length-1,rank-1)];}
         }
-        public boolean ready(){return Double.isFinite(radiusBps)&&categoryN>=MIN_CATEGORY;}
+        public boolean ready(){return Double.isFinite(radiusBps)&&Market.positive(center())&&Market.positive(low())&&Market.positive(high());}
+        boolean conflicts(Sample s){if(s==null)return true;if(horizon!=PRIMARY)return s.kind!=kind||s.sign!=sign;
+            if(!ready())return false;double spread=s.ask-s.bid;
+            if(s.bid>Math.max(anchor,high())+spread||s.ask<Math.min(anchor,low())-spread)return true;
+            return s.kind==Kind.ALIGNED&&Math.abs(s.delta)>=.4&&Math.abs(s.queue)>=.2&&s.sign*estimateBps<0&&Math.abs(estimateBps)>spread/s.mid()*10000;
+        }
         public double center(){return anchor*Math.exp(estimateBps/10000);}
         public double low(){return anchor*Math.exp((estimateBps-radiusBps)/10000);}
         public double high(){return anchor*Math.exp((estimateBps+radiusBps)/10000);}
@@ -52,58 +72,76 @@ public final class AutoScalp {
         Outcome(Forecast f,long at,double actual,String status){forecast=f;this.at=at;actualBps=actual;this.status=status;}
     }
     public static final class Score {
-        public final int n,missing,rangeN,hits;public final double modelMae,zeroMae,pooledMae;
-        Score(Lane l){n=l.n;missing=l.missing;rangeN=l.rangeN;hits=l.hits;modelMae=n==0?Double.NaN:l.err/n;zeroMae=n==0?Double.NaN:l.zero/n;pooledMae=n==0?Double.NaN:l.poolErr/n;}
+        public final int n,missing,rangeN,hits,ridgeMatchedN,ridgeTrainN,ridgeCalN;public final double modelMae,zeroMae,pooledMae,ridgeMae,ridgeCategoryMae,ridgeZeroMae;
+        Score(Lane l){n=l.n;missing=l.missing;rangeN=l.rangeN;hits=l.hits;modelMae=n==0?Double.NaN:l.err/n;zeroMae=n==0?Double.NaN:l.zero/n;pooledMae=n==0?Double.NaN:l.poolErr/n;ridgeTrainN=l.ridge==null?0:l.ridge.n();ridgeCalN=l.ridgeResiduals.size();ridgeMatchedN=l.ridgeMatched;ridgeMae=ridgeMatchedN==0?Double.NaN:l.ridgeErr/ridgeMatchedN;ridgeCategoryMae=ridgeMatchedN==0?Double.NaN:l.ridgeCategoryErr/ridgeMatchedN;ridgeZeroMae=ridgeMatchedN==0?Double.NaN:l.ridgeZeroErr/ridgeMatchedN;}
     }
     public static final class Frame {
         public final long at;public final Kind kind;public final int sign;public final boolean replay;
+        public final int rollingMatured,rollingMissing;public final double rollingMae;
         public final List<Forecast> decisions,active;public final List<Outcome> outcomes;public final List<Score> scores;
-        Frame(long at,Sample s,boolean replay,List<Forecast>d,List<Forecast>a,List<Outcome>o,List<Score>scores){this.at=at;kind=s==null?null:s.kind;sign=s==null?0:s.sign;this.replay=replay;decisions=Collections.unmodifiableList(d);active=Collections.unmodifiableList(a);outcomes=Collections.unmodifiableList(o);this.scores=Collections.unmodifiableList(scores);}
-        public Forecast visible(int h,long now){if(now<at||now-at>MAX_GAP)return null;for(Forecast f:active)if(f.horizon==h&&now<f.target&&f.ready())return f;return null;}
+        Frame(long at,Sample s,boolean replay,List<Forecast>d,List<Forecast>a,List<Outcome>o,List<Score>scores,int rollingMatured,int rollingMissing,double rollingError){this.rollingMatured=rollingMatured;this.rollingMissing=rollingMissing;this.rollingMae=rollingMatured==0?Double.NaN:rollingError/rollingMatured;this.at=at;kind=s==null?null:s.kind;sign=s==null?0:s.sign;this.replay=replay;decisions=Collections.unmodifiableList(d);active=Collections.unmodifiableList(a);outcomes=Collections.unmodifiableList(o);this.scores=Collections.unmodifiableList(scores);}
+        public Forecast visible(int h,long now){if(now<at||now-at>MAX_GAP)return null;for(Forecast f:active)if(f.horizon==h&&(h!=PRIMARY||f.rolling)&&now<f.target&&f.ready())return f;return null;}
         public Forecast compatible(int h,long now,Sample current){
-            return current!=null&&current.at<=now&&now-current.at<=2000&&current.kind==kind&&current.sign==sign?visible(h,now):null;
+            Forecast f=visible(h,now);return f!=null&&current!=null&&current.at<=now&&now-current.at<=2000&&!f.conflicts(current)?f:null;
         }
     }
     private static final class Lane {
         final int h;final EnumMap<Kind,Mean> groups=new EnumMap<>(Kind.class);final Mean pooled=new Mean();final ArrayDeque<Double> residuals=new ArrayDeque<>();
-        Forecast pending;boolean visible;int n,missing,rangeN,hits;double err,zero,poolErr;
-        Lane(int h){this.h=h;for(Kind k:Kind.values())groups.put(k,new Mean());}
+        final MinuteRidge ridge;final ArrayDeque<Double> ridgeResiduals=new ArrayDeque<>();
+        Forecast pending;boolean visible;int n,missing,rangeN,hits,ridgeMatched;double err,zero,poolErr,ridgeErr,ridgeCategoryErr,ridgeZeroErr;
+        Lane(int h){this.h=h;ridge=h==PRIMARY?new MinuteRidge():null;for(Kind k:Kind.values())groups.put(k,new Mean());}
+        Forecast forecast(Sample s,boolean rolling){return new Forecast(h,s,groups.get(s.kind),pooled,residuals,ridge,ridgeResiduals,rolling);}
         void abandon(long at,List<Outcome> out,boolean replay,String reason){if(pending!=null){out.add(new Outcome(pending,at,Double.NaN,reason));if(!replay)missing++;}pending=null;visible=false;}
-        void observe(Sample s,long at,boolean continuous,boolean replay,List<Forecast> decisions,List<Forecast> active,List<Outcome> out){
-            if(!continuous||s==null)abandon(at,out,replay,"GAP_OR_INVALID");
-            if(s==null)return;
+        void observe(Sample s,double labelMid,long at,boolean continuous,boolean replay,List<Forecast> decisions,List<Forecast> active,List<Outcome> out){
+            if(!continuous||!Market.positive(labelMid))abandon(at,out,replay,"GAP_OR_INVALID");
+            if(!Market.positive(labelMid))return;
             if(pending!=null){
                 if(at>=pending.target){
                     Forecast f=pending;
                     if(at-f.target>MAX_LATE)abandon(at,out,replay,"LATE");
                     else{
-                        double actual=Market.bps(s.mid(),f.anchor);
+                        double actual=Market.bps(labelMid,f.anchor);
                         if(!Double.isFinite(actual)){abandon(at,out,replay,"NONFINITE");return;}
                         out.add(new Outcome(f,at,actual,"MATURED"));
                         double error=Math.abs(actual-f.estimateBps);
-                        if(!replay){n++;err+=error;zero+=Math.abs(actual);poolErr+=Math.abs(actual-f.pooledBps);if(f.ready()){rangeN++;if(error<=f.radiusBps)hits++;}}
+                        if(!replay){n++;err+=error;zero+=Math.abs(actual);poolErr+=Math.abs(actual-f.pooledBps);if(f.ready()){rangeN++;if(error<=f.radiusBps)hits++;}if(Double.isFinite(f.ridgeBps)){ridgeMatched++;ridgeErr+=Math.abs(actual-f.ridgeBps);ridgeCategoryErr+=Math.abs(actual-f.categoryBps);ridgeZeroErr+=Math.abs(actual);}}
                         // Update only after the outcome; never alter the frozen forecast.
                         groups.get(f.kind).add(actual*f.sign);pooled.add(actual*f.sign);
-                        residuals.addLast(error);if(residuals.size()>CAP)residuals.removeFirst();pending=null;visible=false;
+                        residuals.addLast(Math.abs(actual-f.categoryBps));if(residuals.size()>CAP)residuals.removeFirst();
+                        if(ridge!=null){if(Double.isFinite(f.ridgeBps)){ridgeResiduals.addLast(Math.abs(actual-f.ridgeBps));if(ridgeResiduals.size()>CAP)ridgeResiduals.removeFirst();}ridge.learn(f.features,actual);}
+                        pending=null;visible=false;
                     }
-                }else if(s.kind!=pending.kind||s.sign!=pending.sign)visible=false;
+                }else if(pending.conflicts(s))visible=false;
             }
-            if(pending==null){
-                pending=new Forecast(h,s,groups.get(s.kind),pooled,residuals);visible=true;decisions.add(pending);
+            if(pending==null&&s!=null){
+                pending=forecast(s,false);visible=true;decisions.add(pending);
             }
             if(visible)active.add(pending);
         }
     }
-    private final Lane[] lanes={new Lane(15),new Lane(30)};
+    private final Lane[] lanes={new Lane(15),new Lane(30),new Lane(PRIMARY)};
     private long last=-1;private boolean interrupted;
-    public Frame step(long at,Sample sample,boolean replay){
-        if(at<=0||at<=last||sample!=null&&sample.at!=at)throw new IllegalArgumentException("Nonmonotonic decision");
+    private final ArrayDeque<Forecast> rollingPending=new ArrayDeque<>();private int rollingMatured,rollingMissing;private double rollingError;
+    private void rollingMissing(Forecast f,long at,List<Outcome> out,String reason){rollingMissing++;out.add(new Outcome(f,at,Double.NaN,reason));}
+    private void matureRolling(long at,double labelMid,boolean continuous,List<Outcome> out){
+        if(!continuous||!Market.positive(labelMid)){while(!rollingPending.isEmpty())rollingMissing(rollingPending.removeFirst(),at,out,"GAP_OR_INVALID");return;}
+        while(!rollingPending.isEmpty()&&rollingPending.peekFirst().target<=at){Forecast f=rollingPending.removeFirst();double actual=Market.bps(labelMid,f.anchor);
+            if(at-f.target>MAX_LATE||!Double.isFinite(actual))rollingMissing(f,at,out,"LATE_OR_INVALID");else{rollingMatured++;rollingError+=Math.abs(actual-f.estimateBps);out.add(new Outcome(f,at,actual,"MATURED"));}}
+    }
+    public Frame step(long at,Sample sample,boolean replay){return step(at,sample,sample==null?Double.NaN:sample.mid(),replay);}
+    public Frame step(long at,Sample sample,double labelMid,boolean replay){
+        if(at<=0||at<=last||sample!=null&&(sample.at!=at||!Market.positive(labelMid)||Math.abs(Market.bps(labelMid,sample.mid()))>1e-6))throw new IllegalArgumentException("Nonmonotonic decision");
         boolean continuous=!interrupted&&last>0&&at-last<=MAX_GAP;last=at;interrupted=false;
         List<Forecast>d=new ArrayList<>(),a=new ArrayList<>();List<Outcome>o=new ArrayList<>();List<Score>scores=new ArrayList<>();
-        for(Lane l:lanes){l.observe(sample,at,continuous,replay,d,a,o);scores.add(new Score(l));}
-        return new Frame(at,sample,replay,d,a,o,scores);
+        if(!replay)matureRolling(at,labelMid,continuous,o);
+        for(Lane l:lanes){l.observe(sample,labelMid,at,continuous,replay,d,a,o);scores.add(new Score(l));}
+        if(!replay&&sample!=null&&Market.positive(labelMid)){
+            Forecast f=lanes[2].forecast(sample,true);if(rollingPending.size()>=16)rollingMissing(rollingPending.removeFirst(),at,o,"ROLLING_CAP");
+            rollingPending.addLast(f);d.add(f);a.add(f);
+        }
+        return new Frame(at,sample,replay,d,a,o,scores,rollingMatured,rollingMissing,rollingError);
     }
     /** A replay boundary or new feed generation never bridges pending labels. */
-    public void boundary(){last=-1;interrupted=false;for(Lane l:lanes){l.pending=null;l.visible=false;}}
+    public void boundary(){last=-1;interrupted=false;rollingPending.clear();for(Lane l:lanes){l.pending=null;l.visible=false;}}
     public void breakContinuity(){interrupted=true;}
 }

@@ -75,22 +75,34 @@ public final class MarketPresentation{
             default:return "Смешанный поток";
         }
     }
+    public static String autoDirection(AutoScalp.Forecast f){
+        double spread=f.features()[3]*5;
+        return Math.abs(f.estimateBps)<=spread?"В пределах спреда":f.estimateBps>0?"Сценарий вверх":"Сценарий вниз";
+    }
+    public static String autoFactors(AutoScalp.Forecast f,int count){
+        double[] terms=f.contributions();
+        if(terms.length==0)return "Ист. среднее по категории "+f.kind.name()+" · n="+f.categoryN;
+        Integer[] order=new Integer[terms.length];for(int i=0;i<terms.length;i++)order[i]=i;
+        java.util.Arrays.sort(order,(a,b)->Double.compare(Math.abs(terms[b]),Math.abs(terms[a])));
+        StringBuilder text=new StringBuilder();for(int i=0;i<Math.min(count,order.length);i++){int k=order[i];if(i>0)text.append(" · ");text.append(MinuteRidge.GROUPS[k]).append(String.format(Locale.US," %+.2f",terms[k]));}
+        return text+" б.п.";
+    }
     public static String autoScalp(Engine.View v,long now){
         if(v==null)return "AutoScalp: нет данных";
         AutoScalp.Sample sample=v.quote!=null&&v.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&!v.instrument.blocksResearch(now)?AutoScalp.Sample.from(v.livePressure,v.quote,v.observed):null;
         if(sample!=null&&(sample.at>now||now-sample.at>2000))sample=null;
         AutoScalp.Frame frame=v.autoScalp;
-        StringBuilder out=new StringBuilder("AutoScalp · ").append(autoKind(sample)).append("\nЭкспериментальные оценки, не подтверждённый прогноз");
+        StringBuilder out=new StringBuilder("AutoScalp +60с · ").append(autoKind(sample)).append("\nЭкспериментальная оценка, не подтверждённый прогноз");
         if(frame==null||now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return out.append("\nОжидание записанного расчёта").toString();
-        for(int i=0;i<AutoScalp.HORIZONS.length;i++){
-            int h=AutoScalp.HORIZONS[i];AutoScalp.Forecast f=frame.compatible(h,now,sample);AutoScalp.Score score=frame.scores.get(i);
-            out.append("\n+").append(h).append("с: ");
-            if(f!=null)out.append(price(f.center())).append(" · ").append(price(f.low())).append("–").append(price(f.high())).append(" · n=").append(f.categoryN);
-            else out.append("нет активной оценки (набор / отмена / пауза)");
-            out.append(" · оценено ").append(score.n).append(" / пропусков ").append(score.missing);
-            if(score.n>0)out.append(String.format(Locale.US," · MAE %.2f / ноль %.2f / общий %.2f б.п.",score.modelMae,score.zeroMae,score.pooledMae));
-            if(score.rangeN>0)out.append(" · покрытие ").append(score.hits).append("/").append(score.rangeN);
-        }
+        int i=AutoScalp.HORIZONS.length-1;AutoScalp.Forecast f=frame.compatible(AutoScalp.PRIMARY,now,sample);AutoScalp.Score score=frame.scores.get(i);
+        if(f!=null)out.append("\n").append(autoDirection(f)).append(" · цель: ").append(price(f.center())).append(" · ").append(price(f.low())).append("–").append(price(f.high())).append(" · ").append(f.model).append("\nВклад в оценку: ").append(autoFactors(f,7)).append("\nВклады модели не доказывают причинность.");
+        else out.append("\nНет активной оценки (набор / отмена / пауза)");
+        out.append("\nОбучение M1: ").append(score.ridgeTrainN).append("/").append(MinuteRidge.MIN_TRAIN).append(" · калибровка ").append(score.ridgeCalN).append("/").append(AutoScalp.MIN_CAL);
+        out.append("\nНеперекрывающиеся: ").append(score.n).append(" · пропущено ").append(score.missing);
+        if(score.n>0)out.append(String.format(Locale.US," · MAE %.2f / ноль %.2f б.п.",score.modelMae,score.zeroMae));
+        if(score.ridgeMatchedN>0)out.append(String.format(Locale.US,"\nRidge / категории / ноль: %.2f / %.2f / %.2f б.п. (n=%d)",score.ridgeMae,score.ridgeCategoryMae,score.ridgeZeroMae,score.ridgeMatchedN));
+        if(score.rangeN>0)out.append("\nПокрытие ").append(score.hits).append("/").append(score.rangeN);
+        out.append("\nСкользящие (зависимые): ").append(frame.rollingMatured).append(" · пропущено ").append(frame.rollingMissing);
         return out.toString();
     }
     public static String contextBrief(Engine.View v){

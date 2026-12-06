@@ -13,7 +13,7 @@ import java.util.*;
  * Retention is rolling; no implied continuous tick history or independently verified predictive skill. */
 public final class LivePressureArchive {
     public static final String DIR="live-pressure";
-    public static final int CAP=72,MAX_SEGMENT_BYTES=256*1024;
+    public static final int CAP=72,MAX_SEGMENT_BYTES=512*1024;
     private LivePressureArchive(){}
     private static Object finite(double x){return Double.isFinite(x)?x:JSONObject.NULL;}
     public static JSONObject row(String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s)throws JSONException{
@@ -44,13 +44,17 @@ public final class LivePressureArchive {
         for(JSONObject j:rows.values()){
             long at=j.optLong("at"),g=j.optLong("generation",-1);String session=j.optString("session");
             if(!session.equals(previous)||g!=gen){model.boundary();previous=session;gen=g;}
-            AutoScalp.Sample sample=null;
+            AutoScalp.Sample sample=null;double labelMid=Double.NaN;
             try{
-                JSONArray w=j.getJSONArray("windows");JSONObject w5=null;for(int i=0;i<w.length();i++)if(w.getJSONObject(i).getInt("seconds")==5)w5=w.getJSONObject(i);
+                JSONArray w=j.getJSONArray("windows");JSONObject w5=null,w15=null,w30=null;for(int i=0;i<w.length();i++){JSONObject v=w.getJSONObject(i);switch(v.getInt("seconds")){case 5:w5=v;break;case 15:w15=v;break;case 30:w30=v;break;default:break;}}
+                if(!duplicates.contains(at)&&j.getLong("quote_age_ms")>=0&&j.getLong("quote_age_ms")<=2000&&j.getLong("quote_published")<=at&&!j.getString("state").equals("NO_DATA")){
+                    double b=j.getDouble("bid"),a=j.getDouble("ask");if(Market.positive(b)&&Market.positive(a)&&a>=b)labelMid=j.has("label_mid")?j.optDouble("label_mid",Double.NaN):b+(a-b)/2;
+                }
                 if(!duplicates.contains(at)&&(!j.has("auto_scalp")||!j.getJSONObject("auto_scalp").isNull("kind"))&&w5!=null&&w5.getBoolean("observed")&&w5.getLong("trade_count")>=5&&w5.getLong("from")>0&&w5.getLong("to")<=at&&w5.getLong("to")>=w5.getLong("from")&&j.getLong("quote_age_ms")>=0&&j.getLong("quote_age_ms")<=2000&&j.getLong("l1_age_ms")>=0&&j.getLong("l1_age_ms")<=2000&&j.getLong("quote_published")<=at&&j.getLong("l1_published")<=at&&Math.abs(j.getLong("quote_published")-j.getLong("l1_published"))<=1500&&!j.getString("state").equals("NO_DATA")&&!j.getString("state").equals("WARMING"))
-                    sample=new AutoScalp.Sample(at,j.getDouble("bid"),j.getDouble("ask"),j.getDouble("delta5"),j.getDouble("queue_l1"),LiveMarketState.Direction.valueOf(w5.getString("direction")));
-            }catch(JSONException|IllegalArgumentException ex){sample=null;}
-            model.step(at,sample,true);
+                    sample=new AutoScalp.Sample(at,j.getDouble("bid"),j.getDouble("ask"),j.getDouble("delta5"),j.getDouble("queue_l1"),LiveMarketState.Direction.valueOf(w5.getString("direction")),j.optDouble("delta15",Double.NaN),j.optDouble("delta30",Double.NaN),j.optBoolean("ofi_partial",true)?Double.NaN:j.optDouble("ofi_l50_60s",Double.NaN),w5.optDouble("change_bps",Double.NaN),w15==null?Double.NaN:w15.optDouble("change_bps",Double.NaN),w30==null?Double.NaN:w30.optDouble("change_bps",Double.NaN),j.optDouble("pair_basis_bps",Double.NaN),j.optDouble("pair_return_difference_bps",Double.NaN),j.optDouble("book_imbalance",Double.NaN));
+            }catch(JSONException|IllegalArgumentException ex){sample=null;labelMid=Double.NaN;}
+            if(!Market.positive(labelMid)||sample!=null&&Math.abs(Market.bps(labelMid,sample.mid()))>1e-6){sample=null;labelMid=Double.NaN;}
+            model.step(at,sample,labelMid,true);
         }
         model.boundary();return model;
     }
@@ -58,21 +62,27 @@ public final class LivePressureArchive {
         append(c,session,market,r,q,l1,s,null,-1);
     }
     private static JSONObject forecast(AutoScalp.Forecast f)throws JSONException{
-        return new JSONObject().put("horizon_s",f.horizon).put("at",f.at).put("target",f.target).put("kind",f.kind.name()).put("sign",f.sign).put("anchor",f.anchor).put("estimate_bps",f.estimateBps).put("pooled_bps",f.pooledBps).put("radius_bps",finite(f.radiusBps)).put("category_n",f.categoryN).put("calibration_n",f.calibrationN);
+        JSONArray vector=new JSONArray(),terms=new JSONArray();for(double x:f.features())vector.put(x);for(double x:f.contributions())terms.put(x);
+        return new JSONObject().put("track",f.rolling?"ROLLING_DISPLAY":"NONOVERLAP_TRAIN").put("model",f.model).put("ridge_n",f.ridgeN).put("ridge_bps",finite(f.ridgeBps)).put("category_bps",f.categoryBps).put("features",vector).put("contribution_bps",terms).put("horizon_s",f.horizon).put("at",f.at).put("target",f.target).put("kind",f.kind.name()).put("sign",f.sign).put("anchor",f.anchor).put("estimate_bps",f.estimateBps).put("pooled_bps",f.pooledBps).put("radius_bps",finite(f.radiusBps)).put("category_n",f.categoryN).put("calibration_n",f.calibrationN);
     }
     private static JSONObject auto(AutoScalp.Frame f)throws JSONException{
         JSONArray decisions=new JSONArray(),active=new JSONArray(),outcomes=new JSONArray(),scores=new JSONArray();
         for(AutoScalp.Forecast a:f.decisions)decisions.put(forecast(a));
         for(AutoScalp.Forecast a:f.active)active.put(forecast(a));
         for(AutoScalp.Outcome a:f.outcomes)outcomes.put(new JSONObject().put("forecast",forecast(a.forecast)).put("observed_at",a.at).put("status",a.status).put("actual_bps",finite(a.actualBps)));
-        for(int i=0;i<f.scores.size();i++){AutoScalp.Score a=f.scores.get(i);scores.put(new JSONObject().put("horizon_s",AutoScalp.HORIZONS[i]).put("n",a.n).put("missing",a.missing).put("range_n",a.rangeN).put("hits",a.hits).put("mae",finite(a.modelMae)).put("zero_mae",finite(a.zeroMae)).put("pooled_mae",finite(a.pooledMae)));}
-        return new JSONObject().put("version",AutoScalp.VERSION).put("scope","SHADOW_UNVALIDATED").put("kind",f.kind==null?JSONObject.NULL:f.kind.name()).put("sign",f.sign).put("decisions",decisions).put("active",active).put("outcomes",outcomes).put("session_scores",scores);
+        for(int i=0;i<f.scores.size();i++){AutoScalp.Score a=f.scores.get(i);scores.put(new JSONObject().put("horizon_s",AutoScalp.HORIZONS[i]).put("n",a.n).put("missing",a.missing).put("range_n",a.rangeN).put("hits",a.hits).put("mae",finite(a.modelMae)).put("zero_mae",finite(a.zeroMae)).put("pooled_mae",finite(a.pooledMae)).put("ridge_train_n",a.ridgeTrainN).put("ridge_cal_n",a.ridgeCalN).put("ridge_matched_n",a.ridgeMatchedN).put("ridge_mae",finite(a.ridgeMae)).put("ridge_category_mae",finite(a.ridgeCategoryMae)).put("ridge_zero_mae",finite(a.ridgeZeroMae)));}
+        return new JSONObject().put("version",AutoScalp.VERSION).put("scope","SHADOW_UNVALIDATED").put("kind",f.kind==null?JSONObject.NULL:f.kind.name()).put("sign",f.sign).put("decisions",decisions).put("active",active).put("outcomes",outcomes).put("session_scores",scores).put("rolling_display_score",new JSONObject().put("scope","OVERLAPPING_NOT_INDEPENDENT").put("n",f.rollingMatured).put("missing",f.rollingMissing).put("mae",finite(f.rollingMae)));
     }
     public static void append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation)throws Exception{
+        append(c,session,market,r,q,l1,s,frame,generation,null,Double.NaN);
+    }
+    public static void append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation,LiveCrossContext.Snapshot cross,double labelMid)throws Exception{
         if(!session.matches("[a-f0-9-]{36}")||r.at<=0||Thread.currentThread().isInterrupted())throw new IOException("Invalid or interrupted capture");
         File dir=new File(c.getFilesDir(),DIR);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create pressure archive");
         if(dir.getUsableSpace()<256L*1024*1024)throw new IOException("Low free storage");
         JSONObject data=row(session,market,r,q,l1,s);
+        if(frame!=null){LiveCrossContext.Pair pair=cross!=null&&cross.at==r.at&&cross.pair!=null&&cross.pair.status==LiveCrossContext.PairStatus.AVAILABLE?cross.pair:null;
+            data.put("label_mid",finite(labelMid)).put("book_imbalance",q!=null&&q.depth==50?finite(q.imbalance):JSONObject.NULL).put("pair_basis_bps",pair==null?JSONObject.NULL:finite(pair.basisBps)).put("pair_return_difference_bps",pair==null?JSONObject.NULL:finite(pair.perpetualReturn3-pair.spotReturn3));}
         if(frame!=null){
             long attempt=System.currentTimeMillis();
             if(frame.at!=r.at||frame.replay||attempt<r.at||attempt-r.at>2000)throw new IOException("AutoScalp clock / stale decision");

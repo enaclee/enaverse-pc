@@ -13,9 +13,9 @@ public class AutoScalpTest {
     @Test public void cancellationDoesNotEraseErrorAndLabelsMatureOnlyOnce(){
         AutoScalp a=new AutoScalp();long t=100000;
         AutoScalp.Frame first=a.step(t,buy(t,100),false);
-        assertEquals(2,first.decisions.size());assertEquals(0,first.scores.get(0).n);
+        assertEquals(4,first.decisions.size());assertEquals(0,first.scores.get(0).n);
         AutoScalp.Frame flip=a.step(t+5000,sample(t+5000,99,-.8,-.8,LiveMarketState.Direction.DOWN),false);
-        assertTrue(flip.active.isEmpty());assertTrue(flip.outcomes.isEmpty());
+        assertTrue(flip.active.stream().noneMatch(f->f.horizon!=60));assertTrue(flip.active.stream().anyMatch(f->f.rolling));assertTrue(flip.outcomes.isEmpty());
         a.step(t+10000,buy(t+10000,98),false);
         AutoScalp.Frame done=a.step(t+15000,buy(t+15000,97),false);
         assertEquals(1,done.outcomes.size());assertEquals(1,done.scores.get(0).n);assertEquals(0,done.scores.get(1).n);
@@ -32,5 +32,28 @@ public class AutoScalpTest {
         a.boundary();AutoScalp.Frame live=a.step(t+1000000,buy(t+1000000,102),false);
         assertEquals(0,live.scores.get(0).n);assertTrue(live.decisions.get(0).ready());
         assertTrue(live.decisions.get(0).estimateBps>0);
+    }
+    @Test public void rollingMinuteRefreshDoesNotMultiplyTrainingLabels(){
+        AutoScalp a=new AutoScalp();long t=100000;
+        AutoScalp.Frame start=a.step(t,buy(t,100),false);
+        AutoScalp.Forecast first=start.decisions.get(3);assertTrue(first.rolling);assertEquals(t+60000,first.target);
+        for(int i=1;i<12;i++){
+            long at=t+i*5000;AutoScalp.Frame frame=a.step(at,buy(at,100+i*.01),false);
+            assertEquals(0,frame.scores.get(2).n);assertEquals(0,frame.rollingMatured);
+            assertTrue(frame.decisions.stream().anyMatch(f->f.rolling&&f.at==at&&f.target==at+60000));
+        }
+        AutoScalp.Frame matured=a.step(t+60000,null,101,false);
+        assertEquals(1,matured.scores.get(2).n);assertEquals(1,matured.scores.get(2).ridgeTrainN);assertEquals(1,matured.rollingMatured);
+        assertTrue(matured.outcomes.stream().anyMatch(o->o.forecast==first&&"MATURED".equals(o.status)));
+        AutoScalp.Frame next=a.step(t+65000,buy(t+65000,101),false);
+        assertEquals(1,next.scores.get(2).ridgeTrainN);assertEquals(2,next.rollingMatured);
+        assertEquals(0,first.estimateBps,0); // frozen even after feedback
+    }
+    @Test public void invalidFeaturesDoNotEraseAvailableOutcome(){
+        AutoScalp a=new AutoScalp();long t=100000;
+        a.step(t,buy(t,100),false);
+        for(int i=1;i<=12;i++)a.step(t+i*5000,null,100+i*.01,false);
+        AutoScalp.Frame f=a.step(t+65000,buy(t+65000,101),false);
+        assertEquals(1,f.scores.get(2).n);assertEquals(0,f.scores.get(2).missing);assertEquals(1,f.rollingMatured);
     }
 }

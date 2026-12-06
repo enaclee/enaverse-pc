@@ -411,35 +411,28 @@ public final class MarketChart extends View{
         if(right-left<80*d||bottom-top<38*d)return;
         AutoScalp.Sample sample=s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&!s.instrument.blocksResearch(now)?AutoScalp.Sample.from(s.livePressure,s.quote,s.observed):null;
         if(sample!=null&&(sample.at>now||now-sample.at>2000))sample=null;
-        AutoScalp.Frame frame=s.autoScalp;
+        AutoScalp.Frame frame=s.autoScalp;AutoScalp.Forecast f=frame==null?null:frame.compatible(AutoScalp.PRIMARY,now,sample);
         c.save();c.clipRect(left,top,right,bottom);
         p.setColor(DesignSystem.background(dark));c.drawRect(left,top,right,bottom,p);
-        text(c,"AutoScalp · эксперимент",left+3*d,top+11*d,10*d,ink());
-        String state=MarketPresentation.autoKind(sample);
-        text(c,state,left+3*d,top+23*d,9*d,soft());
-        if(wide){
-            float room=(bottom-top-30*d)/2;
-            if(room>=36*d)for(int i=0;i<2;i++){
-                int h=AutoScalp.HORIZONS[i];float y0=top+28*d+i*room,y1=y0+room-3*d;
-                AutoScalp.Forecast f=frame==null?null:frame.compatible(h,now,sample);
-                text(c,"+"+h+"с · "+(f==null?"нет активного":String.format(Locale.US,"%+.2f б.п.",f.estimateBps)),left+3*d,y0+10*d,9*d,ink());
-                if(f==null){text(c,"Набор / отмена / пауза",left+3*d,y0+22*d,9*d,soft());continue;}
-                float px=left+5*d,ex=right-8*d,pt=y0+15*d,pb=y1-14*d;
-                if(pb>pt+8*d){
-                    ChartViewport.Price v=ChartViewport.Price.auto(Math.min(f.anchor,f.low()),Math.max(f.anchor,f.high()),1);
-                    float ay=v.y(f.anchor,pt,pb),cy=v.y(f.center(),pt,pb),lo=v.y(f.low(),pt,pb),hi=v.y(f.high(),pt,pb);
-                    line(c,px,ay,ex,ay,soft(),1,true);
-                    band.reset();band.moveTo(px,ay);band.lineTo(ex,hi);band.lineTo(ex,lo);band.close();p.setColor(0x386f9fc9);c.drawPath(band,p);
-                    line(c,px,ay,ex,cy,DesignSystem.accent(dark),1.5f*d,true);
-                    text(c,fmt(f.low())+"–"+fmt(f.high()),px,y1-2*d,8*d,soft());
-                }
+        text(c,"AutoScalp +60с · эксперимент",left+3*d,top+11*d,10*d,ink());
+        text(c,MarketPresentation.autoKind(sample),left+3*d,top+23*d,9*d,soft());
+        String status=f==null?"Набор / отмена / пауза":MarketPresentation.autoDirection(f)+" "+String.format(Locale.US,"%+.2f б.п.",f.estimateBps);
+        text(c,status,left+3*d,top+35*d,10*d,f==null?soft():ink());
+        if(f!=null){
+            text(c,fmt(f.center())+" · "+fmt(f.low())+"–"+fmt(f.high()),left+3*d,top+47*d,9*d,soft());
+            if(wide&&bottom-top>125*d){
+                text(c,MarketPresentation.autoFactors(f,1),left+3*d,top+59*d,9*d,soft());
+                float px=left+9*d,ex=right-13*d,pt=top+70*d,pb=bottom-23*d;
+                ChartViewport.Price v=ChartViewport.Price.auto(Math.min(f.anchor,f.low()),Math.max(f.anchor,f.high()),1);
+                float ay=v.y(f.anchor,pt,pb),cy=v.y(f.center(),pt,pb),lo=v.y(f.low(),pt,pb),hi=v.y(f.high(),pt,pb);
+                line(c,px,ay,ex,ay,soft(),1,true);line(c,px,ay,ex,cy,DesignSystem.accent(dark),1.2f*d,true);
+                p.setColor(0x386f9fc9);c.drawRect(ex-5*d,Math.min(hi,lo),ex+5*d,Math.max(hi,lo),p);
+                p.setColor(DesignSystem.accent(dark));c.drawCircle(ex,cy,2.4f*d,p);
+                text(c,"Цель через "+Math.max(0,(f.target-now+999)/1000)+"с",left+3*d,bottom-10*d,9*d,soft());
             }
-        }else{
-            for(int i=0;i<2;i++){
-                int h=AutoScalp.HORIZONS[i];AutoScalp.Forecast f=frame==null?null:frame.compatible(h,now,sample);
-                String v=f==null?"+"+h+"с: нет активного":"+"+h+"с: "+fmt(f.center())+" · "+String.format(Locale.US,"%+.2f б.п.",f.estimateBps);
-                text(c,v,left+3*d,top+(35+i*11)*d,9*d,soft());
-            }
+        }else if(wide&&frame!=null&&frame.scores.size()>2){
+            AutoScalp.Score score=frame.scores.get(2);text(c,"Обучение M1: "+score.ridgeTrainN,left+3*d,top+48*d,9*d,soft());
+            text(c,"Калибровка: "+score.ridgeCalN,left+3*d,top+60*d,9*d,soft());
         }
         c.restore();
     }

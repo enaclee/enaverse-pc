@@ -1,0 +1,18 @@
+# R15 — primary 60-second AutoScalp (70020)
+User preference: M1 scalping only. Subminute data are evidence/context, not separate chart scenarios. Preserve read-only product, existing tools and launcher identity.
+
+- Main graph shows rolling +60s experimental endpoint and empirical interval only; no fabricated future price path. Refresh on each successful ~5s sampled capture, not a hard realtime guarantee. Older rolling decisions retained as shadow evidence, never used to multiply training count.
+- Nonoverlapping 15s/30s auxiliary and 60s primary lanes remain independent. Only nonoverlap 60s labels train the minute model. Rolling and nonoverlap predictions are explicitly identified in JSONL. Overlapping MAE is descriptive, not independent validation.
+- MinuteRidge: 27 fixed bounded features (intercept, Delta5/L1, spread, five conflict indicators, optional Delta15/30, full-window normalized OFI, observed returns 5/15/30, synchronized verified spot/perp basis and 3m return difference, L50 quote imbalance). Optional values have explicit availability indicators. Real-time cross context captured under same Engine monitor pass, recorded for replay. Missing pair/partial OFI excluded, no invention.
+- Rolling ridge with lambda=16, max 512 nonoverlap matured samples. Fit via small positive-definite Cholesky solve off UI. Candidate tracked only after 60 train labels. Separate empirical 80% radius based on 40 earlier ridge residuals; category model remains fallback until ridge calibration is populated. No performance-based cherry-pick or publication authorization.
+- Matched prospective descriptive error comparison: ridge vs category vs zero on identical labels, and missing count. Archive replay warms model only, not live score. No claim independent evidence or trading edge.
+- If valid quote is available but decision features disappear, do not erase a matured outcome. Display hidden; only genuine quote/generation gap or late label makes outcome missing. Rolling queue capped at 16; dropped forecasts recorded with explicit missing reason.
+- Keep existing ZIP button and retention; per-segment cap increased to 512 KiB (72 segments max, prior-session replay max 24 segments). Legacy rows lacking optional pair/book context use availability flags. User ZIP not committed.
+- Tests: bounded ridge recovery on planted data, missing-vs-zero, immutability, rolling vs training isolation, outcome with missing features, existing gap and archive tests. Synthetic tests are mechanics, not real market skill.
+
+Next R16: persist bounded longer-term learning across sessions, measure calibration and availability separately by regime; collect independent market data and examine drift, net costs, missing denominators. R17: improve M1 scenario visualization and guarded revision. R18: independent forward qualification. 5/15/30-second data support M1; no need to publish longer trading horizons unless user requests.
+
+Limits: R14 build #54 passed. R15 is a new candidate, CI and physical device evidence required. Same ~5s sampling and <=6.5s label lateness, not precise tick-level 60s outcome. Warm-up may need >=100 valid nonoverlap minute labels for ridge interval. Data loss and missing optional inputs remain meaningful. No automatic trades, no guaranteed accuracy.
+
+## Explainability
+Freeze grouped linear contributions alongside each ridge estimate and feature vector. Their sum equals the predicted return; category fallback reports its historical group and count. The chart shows direction, price interval and strongest group in landscape; detailed calculations include all groups. These are mathematical contributions, not proof of causal drivers. No forecast path inferred between endpoints.

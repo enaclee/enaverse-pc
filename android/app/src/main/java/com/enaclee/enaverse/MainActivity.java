@@ -1072,13 +1072,14 @@ public final class MainActivity extends Activity {
             chart.update(v,dark,evidence);chart.refreshOffscreenPanels();updateLivePanels(v,evidence);
             long elapsed=android.os.SystemClock.elapsedRealtime();Engine activeEngine=engine();if(activeEngine!=null&&(lastChartMetricsElapsed<0||elapsed-lastChartMetricsElapsed>=10000)){lastChartMetricsElapsed=elapsed;org.json.JSONObject metrics=chart.renderMetrics();if(liveFootprint!=null)metrics.put("footprint",liveFootprint.renderMetrics());if(liveHeatmap!=null)metrics.put("heatmap",liveHeatmap.renderMetrics());if(expandedMicro!=null)metrics.put("expanded_microstructure",expandedMicro.renderMetrics());activeEngine.chartPerformance(metrics);}
             long displayedAt=System.currentTimeMillis();String summary=(scalpMode?MarketPresentation.autoScalp(v,displayedAt)+"\n\n":"")+MarketPresentation.livePressure(v,displayedAt)+"\n"+corridor(v,displayedAt);
+            lastMarketSnapshot=v.market.id+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+MarketPresentation.livePressure(v,now)+"\n"+MarketPresentation.autoScalp(v,displayedAt)+"\n"+MarketPresentation.scenario(v,now)+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
             if(full){set(price,name+"   "+q);set(fullInfo,summary+(chart.selectedMinute()<0?"":"\n"+candleDetail(v,false)));return;}
             boolean quoteFresh=v.quote!=null&&v.quote.fresh(displayedAt,android.os.SystemClock.elapsedRealtime());set(status,quoteFresh?"Рынок онлайн":"Нет свежей котировки");set(price,q);set(quoteNote,quoteFresh?"Свежая котировка":v.quote==null?"Последнее закрытие":"Котировка устарела");
             set(marketFacts,MarketPresentation.contextBrief(v));set(marketUnknown,"");
             populateSources(markets,selected);set(scalpInfo,summary);
             set(pulseSummary,"");
             set(footprint,chart.selectedMinute()<0?"":candleDetail(v,true));
-            lastMarketSnapshot=v.market.id+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+MarketPresentation.livePressure(v,now)+"\n"+MarketPresentation.scenario(v,now)+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
+
             if(showDiag)set(diag,diagnostics+"\n"+chart.renderReport());
         }catch(Exception ex){if(full)set(fullInfo,"Ошибка отображения: "+ex.getClass().getSimpleName());else set(status,"Ошибка отображения: "+ex.getClass().getSimpleName());}
     }

@@ -60,10 +60,11 @@ public final class Engine implements AutoCloseable {
     private final ModelAttemptJournal modelAttempts;
     private final EvaluationAudit evaluationAudit=new EvaluationAudit();
     private volatile org.json.JSONObject finalNetworkPerformance,lastChartPerformance;
-    public void chartPerformance(org.json.JSONObject metrics){if(!closed)lastChartPerformance=metrics;}private volatile String terminationReason="RUNNING_OR_UNKNOWN";
+    public void chartPerformance(org.json.JSONObject metrics){if(!closed){lastChartPerformance=metrics;autoAudit.chart(metrics);}}private volatile String terminationReason="RUNNING_OR_UNKNOWN";
     public void terminationDiagnostics(String reason,org.json.JSONObject network){terminationReason=reason==null?"UNKNOWN":reason;finalNetworkPerformance=network;}
     private final ScenarioEventJournal scenarioEvents;
     private final String scenarioSession=UUID.randomUUID().toString();
+    private final AutoScalpAudit autoAudit=new AutoScalpAudit(scenarioSession,System.currentTimeMillis());
     private final ArrayDeque<ScenarioEventJournal.Event> scenarioPending=new ArrayDeque<>();
     private long scenarioSequence,scenarioDropped,scenarioRecorded;
     private volatile String scenarioEventStatus="Scenario events: waiting";
@@ -115,6 +116,7 @@ public final class Engine implements AutoCloseable {
             if(closed||prepareAt/5000<=livePressureBucket||regimeId.isEmpty()||!feeds.containsKey(regimeId))return;
             id=regimeId;generation=autoGeneration;
         }
+        long captureStart=System.nanoTime();autoAudit.attempt(prepareAt);String phase="WARM_START";
         try{
             AutoScalp learner=autoLearners.get(id);
             if(learner==null){
@@ -122,12 +124,13 @@ public final class Engine implements AutoCloseable {
                 if(autoLearners.size()>=16)autoLearners.remove(autoLearners.keySet().iterator().next());
                 autoLearners.put(id,learner);
             }
+            phase="SNAPSHOT";
             // Read disk before obtaining the decision snapshot. No stale first sample after warm-start.
             final long now,elapsed;final Quote q,l1;final LiveMarketState.Snapshot observed;final LivePressure.Result result;final boolean instrumentReady;final LiveCrossContext.Snapshot cross;final LivePressure.Liquidity liquidity;
             synchronized(this){
                 now=System.currentTimeMillis();elapsed=SystemClock.elapsedRealtime();long bucket=now/5000;
-                if(closed||Thread.currentThread().isInterrupted()||bucket<=livePressureBucket||generation!=autoGeneration||!id.equals(regimeId))return;
-                Feed f=feeds.get(id);if(f==null)return;livePressureBucket=bucket;
+                if(closed||Thread.currentThread().isInterrupted()||bucket<=livePressureBucket||generation!=autoGeneration||!id.equals(regimeId)){autoAudit.skip();return;}
+                Feed f=feeds.get(id);if(f==null){autoAudit.skip();return;}livePressureBucket=bucket;
                 q=freshQuote(f,now);l1=ingressBlocked(f)?null:f.top;
                 observed=f.live.snapshot(q,now,elapsed,ingressBlocked(f));
                 result=LivePressure.assess(observed,q,l1,f.book.flow(now,elapsed),now,elapsed);
@@ -137,17 +140,19 @@ public final class Engine implements AutoCloseable {
             if(!id.equals(lastAutoMarket)||generation!=lastAutoGeneration)learner.breakContinuity();
             double labelMid=instrumentReady&&q!=null&&observed.freshQuote&&q.publishedAt<=now&&q.age(now,elapsed)<=2000?q.mid():Double.NaN;
             AutoScalp.Sample sample=instrumentReady?AutoScalp.Sample.from(result,q,observed,cross):null;
-            AutoScalp.Frame frame=learner.step(now,sample,labelMid,false,liquidity);
-            com.enaclee.enaverse.data.LivePressureArchive.append(qualityContext,scenarioSession,id,result,q,l1,observed,frame,generation,cross,labelMid);
+            phase="DECISION";AutoScalp.Frame frame=learner.step(now,sample,labelMid,false,liquidity);
+            phase="ARCHIVE";
+            boolean retained=com.enaclee.enaverse.data.LivePressureArchive.append(qualityContext,scenarioSession,id,result,q,l1,observed,frame,generation,cross,labelMid);
+            autoAudit.saved(id,generation,frame,System.nanoTime()-captureStart,!retained);phase="POST_ARCHIVE";
             lastAutoMarket=id;lastAutoGeneration=generation;
             synchronized(this){if(!closed&&generation==autoGeneration&&id.equals(regimeId)&&System.currentTimeMillis()-now<=AutoScalp.MAX_GAP){autoMarket=id;autoFrameGeneration=generation;autoFrame=frame;}}
             livePressureStatus="SAVED "+id+" "+now+" · "+learner.memoryStatus();changed();
             // Commit learning only after the raw observation was successfully archived.
             if(frame.outcomes.stream().anyMatch(o->!o.forecast.rolling&&o.forecast.horizon==AutoScalp.PRIMARY&&"MATURED".equals(o.status))){
-                try{com.enaclee.enaverse.data.AutoScalpMemory.save(qualityContext,id,learner,now);livePressureStatus+=" · memory saved";}
-                catch(Exception ex){livePressureStatus+=" · memory write failed "+ex.getClass().getSimpleName();}
+                try{com.enaclee.enaverse.data.AutoScalpMemory.save(qualityContext,id,learner,now);livePressureStatus+=" · memory saved";autoAudit.memorySaved();}
+                catch(Exception ex){livePressureStatus+=" · memory write failed "+ex.getClass().getSimpleName();autoAudit.failure(now,id,generation,"MEMORY",ex);}
             }
-        }catch(Exception ex){autoLearners.remove(id);lastAutoMarket="";synchronized(this){autoFrame=null;}livePressureStatus="FAILED "+ex.getClass().getSimpleName();}
+        }catch(Exception ex){autoAudit.failure(System.currentTimeMillis(),id,generation,phase,ex);autoLearners.remove(id);lastAutoMarket="";synchronized(this){autoFrame=null;}livePressureStatus="FAILED "+ex.getClass().getSimpleName();}
     }
     private void computeLifecycleShadow(){
         if(closed||lifecycle==null||lifecyclePlan==null||Thread.currentThread().isInterrupted())return;
@@ -584,7 +589,7 @@ public final class Engine implements AutoCloseable {
         return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
             .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
             .put("scope","active markets only; current segment max 120 minutes; first-inspection session counters since activation; not exchange-wide completeness")
-            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("markets",rows);
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("autoscalp_audit",autoAudit.json(now)).put("agent_lanes_quiesced",agents.terminated()).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("markets",rows);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */
@@ -685,6 +690,8 @@ public final class Engine implements AutoCloseable {
         persistAttempts(observed,input);exit=EvaluationAudit.Exit.DECISION_STAGE_FINISHED;changed();
         }catch(RuntimeException|Error ex){exit=EvaluationAudit.Exit.FAILED;throw ex;}finally{evaluationAudit.end(EvaluationAudit.Family.FORECAST,exit==EvaluationAudit.Exit.DISCARDED_BEFORE_DECISION&&Thread.currentThread().isInterrupted()?EvaluationAudit.Exit.INTERRUPTED:exit);}
     }
+    /** Drain scheduled producers before the final export checkpoint; expose timeout, do not claim completeness. */
+    public void quiesceForFinalSnapshot(){agents.close();}
     @Override public void close(){
         synchronized(this){closed=true;listener=()->{};}agents.close();
         finishScenarioEvents();synchronized(scenarioFlushLock){scenarioEvents.close();}

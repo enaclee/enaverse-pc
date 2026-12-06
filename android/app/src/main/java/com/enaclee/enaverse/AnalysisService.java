@@ -80,7 +80,7 @@ public final class AnalysisService extends Service {
         final String reason=lastTermination;
         if(old!=null||net!=null)worker.execute(()->{try{if(net!=null)net.close();}finally{if(old!=null){try{
             org.json.JSONObject perf=null;try{if(net!=null)perf=net.performanceJson();}catch(org.json.JSONException ignored){}
-            old.terminationDiagnostics(reason,perf);writeQuality(old,"STOPPED_SNAPSHOT");
+            old.terminationDiagnostics(reason,perf);old.quiesceForFinalSnapshot();writeQuality(old,"STOPPED_SNAPSHOT");
         }finally{old.close();}}}});
     }
     private void writeQuality(Engine e,String state){

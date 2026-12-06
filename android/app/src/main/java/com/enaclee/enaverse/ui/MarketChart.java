@@ -16,6 +16,7 @@ public final class MarketChart extends View{
     private boolean footprintLayer=false,heatmapLayer=false;private long lastGroupTicks;
     private com.enaclee.enaverse.data.ChartEvidence chartEvidence,pendingEvidence;
     private long selectedMinute=-1,chartFirst=0,chartSpan=0,anchor=Long.MAX_VALUE;
+    private long autoDrawAt=-1,autoDrawOrigin=-1;private String autoDrawState="NOT_DRAWN",autoDrawMarket="";private int autoEventCount;
     private int interval=60;private double visibleBars=55,priceScale=1;private boolean expanded;private int displayedPrints;
     private ChartViewport.Time timeViewport;
     private ChartViewport.Price manualPrice,lastPrice;
@@ -186,6 +187,7 @@ public final class MarketChart extends View{
             .put("p95_ns",drawCount==0?org.json.JSONObject.NULL:sorted[(int)Math.ceil(drawCount*.95)-1])
             .put("recent_max_ns",drawCount==0?org.json.JSONObject.NULL:sorted[drawCount-1])
             .put("width_px",getWidth()).put("height_px",getHeight()).put("interval_seconds",interval)
+            .put("market",viewportMarket()==null?org.json.JSONObject.NULL:viewportMarket()).put("scalp_enabled",scalp).put("scenario_layer",scenarioLayer).put("live_viewport",isLive()).put("expanded",expanded).put("dark",dark).put("visible_bars",visibleBars).put("viewport_anchor",anchor).put("selected_minute",selectedMinute).put("order_flow",flowLayer).put("profile",profileLayer).put("structure",structureLayer).put("footprint_layer",footprintLayer).put("heatmap_layer",heatmapLayer).put("boll",boll).put("ema",ema).put("vwap",vwap).put("range",range).put("auto_draw_market",autoDrawMarket).put("auto_draw_at",autoDrawAt).put("auto_draw_origin",autoDrawOrigin).put("auto_draw_state",autoDrawState).put("auto_event_markers",autoEventCount)
             .put("scope","Main chart CPU onDraw only, current view lifetime, excludes GPU/compositor/auxiliary panels; not FPS");
     }
     public String renderReport(){
@@ -200,6 +202,7 @@ public final class MarketChart extends View{
     }
     public static boolean validatedForecastDisplay(){return false;}
     private void drawChart(Canvas c){
+        autoDrawAt=System.currentTimeMillis();autoDrawOrigin=-1;autoDrawState=!scalp?"MODE_OFF":interval!=60?"NOT_M1":!scenarioLayer?"LAYER_OFF":!isLive()?"HISTORY_VIEW":"NO_PANE_OR_DATA";autoDrawMarket=snapshot==null?"":snapshot.market.id;autoEventCount=0;
         displayedPrints=0;chartSpan=0;timeViewport=null;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;c.drawColor(DesignSystem.surface(dark));
         Engine.View s=snapshot;if(s==null){text(c,"Ожидание данных",10*d,26*d,13*d,soft());return;}
         List<ChartSeries.Candle> source=s.chartCandles;if(source.isEmpty()){text(c,interval<60?"Ожидание реальных сделок":"Ожидание свечей",10*d,26*d,12*d,soft());return;}
@@ -420,17 +423,18 @@ public final class MarketChart extends View{
             // Diamond distinguishes observed-event mark from circular execution bubbles.
             eventDiamond.reset();eventDiamond.moveTo(xx,yy-3.5f*d);eventDiamond.lineTo(xx+3.5f*d,yy);eventDiamond.lineTo(xx,yy+3.5f*d);eventDiamond.lineTo(xx-3.5f*d,yy);eventDiamond.close();p.setColor(color);c.drawPath(eventDiamond,p);
             if(labels<4&&overlay(c,MarketPresentation.eventLabel(e),xx+5*d,yy-5*d,9*d,color,tv.left,tv.right,top,bottom,d))labels++;
-            count++;lastX=xx;
+            count++;lastX=xx;autoEventCount=count;
         }
     }
     private float autoPaneWidth(float w,float left,float axis,float d,boolean live){
         return scalp&&interval==60&&live&&scenarioLayer&&w>=500*d?ChartViewport.scenarioWidth(w-left-axis,d,true):0;
     }
     private void drawAutoScalp(Canvas c,Engine.View s,long now,float left,float right,float top,float bottom,float d,boolean wide){
-        if(right-left<80*d||bottom-top<38*d)return;
+        if(right-left<80*d||bottom-top<38*d){autoDrawState="PANE_TOO_SMALL";return;}
         AutoScalp.Sample sample=s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&!s.instrument.blocksResearch(now)?AutoScalp.Sample.from(s.livePressure,s.quote,s.observed):null;
         if(sample!=null&&(sample.at>now||now-sample.at>2000))sample=null;
         AutoScalp.Frame frame=s.autoScalp;AutoScalp.Forecast f=frame==null?null:frame.compatible(AutoScalp.PRIMARY,now,sample);
+        autoDrawState=f!=null?"ESTIMATE_DRAWN":sample==null?"NO_FRESH_INPUT":frame==null?"NO_FRAME":now<frame.at||now-frame.at>AutoScalp.MAX_GAP?"STALE_FRAME":frame.qualityState.equals("DEGRADED_PAUSE")?"QUALITY_PAUSE":"WARMUP_OR_CONFLICT";autoDrawOrigin=f==null?-1:f.at;
         c.save();c.clipRect(left,top,right,bottom);
         p.setColor(DesignSystem.background(dark));c.drawRect(left,top,right,bottom,p);
         text(c,"AutoScalp +60с · эксперимент",left+3*d,top+11*d,10*d,ink());

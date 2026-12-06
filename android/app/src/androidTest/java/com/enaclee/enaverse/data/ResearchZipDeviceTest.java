@@ -26,6 +26,27 @@ public class ResearchZipDeviceTest{
             assertEquals("REJECTED_REPLAY_FALLBACK",fallback.memoryStatus());assertEquals(-1,fallback.restoredThrough());
         }finally{File dir=new File(root,AutoScalpMemory.DIR);File[] files=dir.listFiles();if(files!=null)for(File f:files)f.delete();dir.delete();root.delete();}
     }
+    @Test public void segmentRotationAndSessionAuditRetainMissingEvidence()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"audit-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
+        Context c=new ContextWrapper(app){@Override public File getFilesDir(){return root;}};
+        try{
+            File first=LivePressureArchive.nextSegment(root,"pressure-fixture",5,8);try(FileOutputStream o=new FileOutputStream(first)){o.write(new byte[]{1,2,3,4,10});}
+            assertEquals(first,LivePressureArchive.nextSegment(root,"pressure-fixture",3,8));
+            File second=LivePressureArchive.nextSegment(root,"pressure-fixture",4,8);assertNotEquals(first,second);
+            try(FileOutputStream o=new FileOutputStream(second)){o.write(new byte[]{1,2});}
+            assertNotEquals(second,LivePressureArchive.nextSegment(root,"pressure-fixture",4,8));
+            long t=System.currentTimeMillis();String session=UUID.randomUUID().toString();AutoScalpAudit audit=new AutoScalpAudit(session,t);
+            AutoScalp model=new AutoScalp();AutoScalp.Sample sample=new AutoScalp.Sample(t,99,101,.8,.8,LiveMarketState.Direction.UP);
+            audit.attempt(t);audit.saved("linear:BTCUSDT",0,model.step(t,sample,false),1000,false);
+            audit.attempt(t+10000);audit.failure(t+10000,"linear:BTCUSDT",0,"ARCHIVE",new IOException("fixture"));
+            JSONObject state=audit.json(t+10000);assertEquals(2,state.getLong("attempts"));assertEquals(1,state.getLong("saved"));assertEquals(1,state.getLong("failed"));assertEquals(1,state.getLong("uncaptured_intervening_5s_buckets"));assertEquals(4,state.getInt("unresolved_count"));
+            MarketQualityFile.write(c,new JSONObject().put("autoscalp_audit",state));
+            assertTrue(new File(new File(root,MarketQualityFile.DIR),"session-"+session+".json").isFile());
+            MarketQualityFile.write(c,new JSONObject().put("autoscalp_audit",new AutoScalpAudit(UUID.randomUUID().toString(),t+10001).json(t+10001)));
+            assertEquals(2,new File(root,MarketQualityFile.DIR).listFiles().length);
+        }finally{removeTree(root);}
+    }
+    private static void removeTree(File f){File[] children=f.listFiles();if(children!=null)for(File child:children)removeTree(child);f.delete();}
     @Test public void actualDatabaseArchiveAndManifest()throws Exception{
         Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"zip-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
         Context c=new ContextWrapper(app){@Override public File getDatabasePath(String name){return new File(root,name);}@Override public File getFilesDir(){return root;}};
@@ -117,7 +138,7 @@ public class ResearchZipDeviceTest{
                 JSONArray entries=m.getJSONArray("entries");assertEquals(f.size()-1,entries.length());
                 for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String path=e.getString("path");assertFalse(path.contains("assistant"));byte[] bytes=read(f,path);assertEquals(bytes.length,e.getLong("bytes"));assertEquals(ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(bytes)),e.getString("sha256"));}
                 assertArrayEquals(expected,read(f,"05_datasets/research-datasets/fixture.end"));
-                assertNotNull(f.getEntry("10_learning/"+AutoScalpMemory.DIR+"/linear-BTCUSDT.json"));
+                assertNotNull(f.getEntry("10_learning/"+AutoScalpMemory.DIR+"/linear-BTCUSDT.json"));assertNotNull(f.getEntry("01_snapshot/evidence-contract.json"));
                 JSONObject pressureRow=new JSONObject(new String(read(f,pressurePath),StandardCharsets.UTF_8).trim());
                 assertEquals("NO_DATA",pressureRow.getString("state"));assertEquals("OBSERVATION_UNVALIDATED",pressureRow.getString("scope"));
                 assertTrue(pressureRow.isNull("bid"));assertEquals(session,pressureRow.getString("session"));assertEquals(3,pressureRow.getJSONArray("windows").length());

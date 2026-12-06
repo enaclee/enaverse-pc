@@ -14,6 +14,12 @@ import java.util.*;
 public final class LivePressureArchive {
     public static final String DIR="live-pressure";
     public static final int CAP=72,MAX_SEGMENT_BYTES=512*1024;
+    private static boolean segment(File f){return f.isFile()&&f.getName().matches("pressure-[0-9]+-[a-f0-9-]{36}(-[0-9]{3})?[.]jsonl");}
+    static File nextSegment(File dir,String stem,int bytes,int cap)throws IOException{
+        if(bytes<=0||bytes>cap)throw new IOException("Pressure row limit");
+        for(int i=0;i<1000;i++){File f=new File(dir,stem+(i==0?"":String.format(Locale.US,"-%03d",i))+".jsonl");if(f.length()+bytes<=cap){if(f.length()==0)return f;try(RandomAccessFile r=new RandomAccessFile(f,"r")){r.seek(r.length()-1);if(r.read()==10)return f;}}}
+        throw new IOException("Pressure segment count limit");
+    }
     private LivePressureArchive(){}
     private static Object finite(double x){return Double.isFinite(x)?x:JSONObject.NULL;}
     public static JSONObject row(String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s)throws JSONException{
@@ -27,7 +33,7 @@ public final class LivePressureArchive {
         AutoScalp model;
         try{model=AutoScalpMemory.read(c,market,before);}catch(Exception ex){model=new AutoScalp();model.memoryRejected();}
         long through=model.restoredThrough();File dir=new File(c.getFilesDir(),DIR);
-        File[] files=dir.listFiles(f->f.isFile()&&f.getName().matches("pressure-[0-9]+-[a-f0-9-]{36}[.]jsonl"));
+        File[] files=dir.listFiles(LivePressureArchive::segment);
         if(files==null)return model;
         Arrays.sort(files,Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
         TreeMap<Long,JSONObject> rows=new TreeMap<>();Set<Long> duplicates=new HashSet<>();
@@ -63,6 +69,15 @@ public final class LivePressureArchive {
     public static void append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s)throws Exception{
         append(c,session,market,r,q,l1,s,null,-1);
     }
+    private static Object pairContext(LiveCrossContext.Snapshot cross)throws JSONException{
+        if(cross==null||cross.pair==null)return JSONObject.NULL;
+        LiveCrossContext.Pair p=cross.pair;
+        return new JSONObject().put("at",cross.at).put("closed_at",cross.closedAt).put("status",p.status.name()).put("spot",p.spot).put("perpetual",p.perpetual).put("basis_bps",finite(p.basisBps)).put("spot_return_3m",finite(p.spotReturn3)).put("perpetual_return_3m",finite(p.perpetualReturn3)).put("quote_skew_ms",p.quoteSkewMs).put("breadth_expected",cross.breadthExpected).put("breadth_observed",cross.breadthObserved).put("breadth",finite(cross.breadth));
+    }
+    private static Object quoteMeta(Market.Quote q)throws JSONException{
+        if(q==null)return JSONObject.NULL;
+        return new JSONObject().put("depth",q.depth).put("published",q.publishedAt).put("received",q.received).put("matching",q.matchingAt).put("sequence",q.sequence).put("update_id",q.updateId).put("sequence_reset_at",q.sequenceResetAt).put("bid",q.bid).put("ask",q.ask).put("imbalance",q.imbalance);
+    }
     private static JSONObject forecast(AutoScalp.Forecast f)throws JSONException{
         JSONArray vector=new JSONArray(),terms=new JSONArray();for(double x:f.features())vector.put(x);for(double x:f.contributions())terms.put(x);
         return new JSONObject().put("track",f.rolling?"ROLLING_DISPLAY":"NONOVERLAP_TRAIN").put("model",f.model).put("quality_state",f.qualityState).put("interval_scope",f.intervalScope).put("ridge_n",f.ridgeN).put("ridge_bps",finite(f.ridgeBps)).put("category_bps",f.categoryBps).put("features",vector).put("contribution_bps",terms).put("horizon_s",f.horizon).put("at",f.at).put("target",f.target).put("kind",f.kind.name()).put("sign",f.sign).put("anchor",f.anchor).put("estimate_bps",f.estimateBps).put("pooled_bps",f.pooledBps).put("radius_bps",finite(f.radiusBps)).put("category_n",f.categoryN).put("calibration_n",f.calibrationN);
@@ -79,25 +94,26 @@ public final class LivePressureArchive {
     public static void append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation)throws Exception{
         append(c,session,market,r,q,l1,s,frame,generation,null,Double.NaN);
     }
-    public static void append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation,LiveCrossContext.Snapshot cross,double labelMid)throws Exception{
+    public static boolean append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation,LiveCrossContext.Snapshot cross,double labelMid)throws Exception{
         if(!session.matches("[a-f0-9-]{36}")||r.at<=0||Thread.currentThread().isInterrupted())throw new IOException("Invalid or interrupted capture");
         File dir=new File(c.getFilesDir(),DIR);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create pressure archive");
         if(dir.getUsableSpace()<256L*1024*1024)throw new IOException("Low free storage");
         JSONObject data=row(session,market,r,q,l1,s);
+        data.put("quote_meta",quoteMeta(q)).put("l1_meta",quoteMeta(l1));
         if(frame!=null){LiveCrossContext.Pair pair=cross!=null&&cross.at==r.at&&cross.pair!=null&&cross.pair.status==LiveCrossContext.PairStatus.AVAILABLE?cross.pair:null;
-            data.put("label_mid",finite(labelMid)).put("book_imbalance",q!=null&&q.depth==50?finite(q.imbalance):JSONObject.NULL).put("pair_basis_bps",pair==null?JSONObject.NULL:finite(pair.basisBps)).put("pair_return_difference_bps",pair==null?JSONObject.NULL:finite(pair.perpetualReturn3-pair.spotReturn3));}
+            data.put("pair_context",pairContext(cross)).put("label_mid",finite(labelMid)).put("book_imbalance",q!=null&&q.depth==50?finite(q.imbalance):JSONObject.NULL).put("pair_basis_bps",pair==null?JSONObject.NULL:finite(pair.basisBps)).put("pair_return_difference_bps",pair==null?JSONObject.NULL:finite(pair.perpetualReturn3-pair.spotReturn3));}
         if(frame!=null){
             long attempt=System.currentTimeMillis();
             if(frame.at!=r.at||frame.replay||attempt<r.at||attempt-r.at>2000)throw new IOException("AutoScalp clock / stale decision");
             data.put("generation",generation).put("auto_archive_attempt_at",attempt).put("auto_scalp",auto(frame));
         }
         byte[] line=(data.toString()+"\n").getBytes(StandardCharsets.UTF_8);
-        File file=new File(dir,"pressure-"+(r.at/300000)+"-"+session+".jsonl");
-        if(file.length()+line.length>MAX_SEGMENT_BYTES)throw new IOException("Pressure segment limit");
+        File file=nextSegment(dir,"pressure-"+(r.at/300000)+"-"+session,line.length,MAX_SEGMENT_BYTES);
         try(FileOutputStream out=new FileOutputStream(file,true)){out.write(line);}
-        File[] entries=dir.listFiles(f->f.isFile()&&f.getName().matches("pressure-[0-9]+-[a-f0-9-]{36}[.]jsonl"));
-        if(entries==null)throw new IOException("Cannot enumerate pressure archive");
+        File[] entries=dir.listFiles(LivePressureArchive::segment);
+        if(entries==null)return false;
         Arrays.sort(entries,Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
-        for(int i=0;i<entries.length-CAP;i++)if(!entries[i].delete())throw new IOException("Pressure retention failed");
+        boolean retained=true;for(int i=0;i<entries.length-CAP;i++)if(!entries[i].delete())retained=false;
+        return retained;
     }
 }

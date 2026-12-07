@@ -237,6 +237,32 @@ public class ResearchZipDeviceTest{
             assertTrue(manifest);assertTrue(feature);
         }finally{if(uri!=null)app.getContentResolver().delete(uri,null,null);remove(root);}
     }
+    @Test public void exportBeyondLegacyEntryCeilingPreservesEveryFile()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File root=new File(app.getCacheDir(),"large-inventory-"+UUID.randomUUID());assertTrue(root.mkdirs());
+        Context c=new ContextWrapper(app){@Override public File getDatabasePath(String name){return new File(root,name);}@Override public File getFilesDir(){return root;}};
+        File datasets=new File(root,"research-datasets"),archive=new File(root,"export.zip");assertTrue(datasets.mkdirs());
+        try{
+            int count=1025;
+            for(int i=0;i<count;i++){
+                File f=new File(datasets,"fixture-"+i+".json");
+                try(OutputStream out=new FileOutputStream(f)){out.write(("fixture-"+i).getBytes(StandardCharsets.UTF_8));}
+            }
+            ResearchZip.build(c,archive,"linear:BTCUSDT","synthetic inventory fixture");
+            try(ZipFile zip=new ZipFile(archive)){
+                JSONObject m=new JSONObject(new String(read(zip,"manifest.json"),StandardCharsets.UTF_8));
+                JSONArray entries=m.getJSONArray("entries");assertEquals(zip.size()-1,entries.length());
+                Set<String> seen=new HashSet<>();
+                for(int i=0;i<entries.length();i++){
+                    JSONObject e=entries.getJSONObject(i);String path=e.getString("path");assertTrue(seen.add(path));
+                    byte[] data=read(zip,path);assertEquals(data.length,e.getLong("bytes"));
+                    assertEquals(ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(data)),e.getString("sha256"));
+                }
+                for(int i=0;i<count;i++)assertArrayEquals(("fixture-"+i).getBytes(StandardCharsets.UTF_8),read(zip,"05_datasets/research-datasets/fixture-"+i+".json"));
+            }
+            assertEquals(count,Objects.requireNonNull(datasets.list()).length);
+        }finally{remove(root);}
+    }
     private static byte[] read(ZipFile f,String name)throws Exception{ZipEntry e=f.getEntry(name);assertNotNull(name,e);try(InputStream in=f.getInputStream(e);ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[8192];for(int n;(n=in.read(b))!=-1;)o.write(b,0,n);return o.toByteArray();}}
     private static void remove(File f){File[] files=f.listFiles();if(files!=null)for(File x:files)remove(x);f.delete();}
 }

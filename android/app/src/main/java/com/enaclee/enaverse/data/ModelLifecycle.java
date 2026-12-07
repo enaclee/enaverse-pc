@@ -17,7 +17,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
     public static final String NAME="model-lifecycle.db";
     public static final long STEP=30*MIN,GRACE=30*MIN;
     public static final int SLOTS=672,MAX_CANDIDATES=32,CHUNK=32768,MAX_REPORT=4*1024*1024;
-    private static final long TOTAL=64L*1024*1024;
+    private static final long DISK_RESERVE=128L*1024*1024;
     private final File location;private final Context app;
     public ModelLifecycle(Context c){this(c,NAME);}
     public ModelLifecycle(Context c,String name){super(c,name,null,1);app=c.getApplicationContext();location=c.getDatabasePath(name);setWriteAheadLoggingEnabled(true);}
@@ -36,12 +36,11 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
     private static String hash(String s)throws Exception{return ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}
     private static long scalar(SQLiteDatabase d,String q,String... a){return android.database.DatabaseUtils.longForQuery(d,q,a);}
     private static void event(SQLiteDatabase d,String id,String kind,String detail,long at){
-        if(scalar(d,"SELECT count(*) FROM events")>=10000)throw new IllegalStateException("Lifecycle event quota");
+        if(location.getParentFile()==null||location.getParentFile().getUsableSpace()<DISK_RESERVE)throw new IllegalStateException("Lifecycle storage reserve");
         ContentValues v=new ContentValues();v.put("id",id);v.put("at",at);v.put("kind",kind);v.put("detail",detail);d.insertOrThrow("events",null,v);
     }
     private void budget(SQLiteDatabase d,long add){
-        long used=scalar(d,"SELECT coalesce(sum(length(CAST(payload AS BLOB))),0) FROM evidence")+scalar(d,"SELECT coalesce(sum(length(CAST(payload AS BLOB))),0) FROM observations");
-        if(add<0||used+add>TOTAL||location.getParentFile()==null||location.getParentFile().getUsableSpace()<128L*1024*1024+add)throw new IllegalStateException("Lifecycle storage quota");
+        if(add<0||location.getParentFile()==null||location.getParentFile().getUsableSpace()<DISK_RESERVE+add)throw new IllegalStateException("Lifecycle storage reserve");
     }
     private String save(SQLiteDatabase d,String id,String kind,JSONObject report)throws Exception{
         String raw=report.toString();int bytes=raw.getBytes(StandardCharsets.UTF_8).length;if(bytes>MAX_REPORT)throw new IOException("Report quota");budget(d,bytes);
@@ -63,7 +62,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             if(scalar(d,"SELECT count(*) FROM candidates WHERE market=? AND horizon=? AND train_start<? AND validation_end>?",ds.market,Integer.toString(ds.horizon),Long.toString(ds.validationEnd),Long.toString(ds.start))>0)throw new IOException("Overlapping lifecycle study; new dataset required");
             if(scalar(d,"SELECT count(*) FROM qualifications q JOIN candidates a ON q.candidate=a.id WHERE a.market=? AND q.start-360000<? AND q.end>?",ds.market,Long.toString(ds.validationEnd),Long.toString(ds.start))>0||scalar(d,"SELECT count(*) FROM cohorts q JOIN candidates a ON q.candidate=a.id WHERE a.market=? AND q.start-360000<? AND q.end>?",ds.market,Long.toString(ds.validationEnd),Long.toString(ds.start))>0)throw new IOException("Previously reserved OOS/shadow overlaps training; fresh data required");
             if(request!=null){try(Cursor c=d.rawQuery("SELECT market,horizon,after_end,state FROM retrain_requests WHERE id=?",new String[]{request})){if(!c.moveToFirst()||!ds.market.equals(c.getString(0))||ds.horizon!=c.getInt(1)||ds.start<c.getLong(2)||!"PENDING".equals(c.getString(3)))throw new IOException("Retrain request not ready");}}
-            if(scalar(d,"SELECT count(*) FROM candidates")>=MAX_CANDIDATES)throw new IOException("Candidate quota");
+            // Candidate history is durable; the fixed forward protocol and overlap rules remain.
             budget(d,MAX_REPORT);ContentValues a=new ContentValues();a.put("id",id);a.put("market",ds.market);a.put("horizon",ds.horizon);a.put("build",BuildConfig.SOURCE_SHA);a.put("created",now);a.put("train_start",ds.start);a.put("validation_end",ds.validationEnd);a.put("protocol",protocol.toString());a.put("state","TRAINING");d.insertOrThrow("candidates",null,a);if(request!=null){ContentValues q=new ContentValues();q.put("state","RUNNING");q.put("candidate",id);if(d.update("retrain_requests",q,"id=? AND state='PENDING'",new String[]{request})!=1)throw new IOException("Retrain claim race");}event(d,id,"REGISTERED",v.sha256,now);d.setTransactionSuccessful();
         }finally{d.endTransaction();}
         try{

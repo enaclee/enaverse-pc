@@ -14,7 +14,7 @@ import org.json.*;
  * No retries on the same validation window, including FAILED/interrupted jobs. */
 public final class HypothesisJournal extends SQLiteOpenHelper{
     public static final String NAME="hypothesis-research.db";public static final long COOLDOWN=6*60*Market.MIN;
-    private static final int MAX_JOBS=128,MAX_QUEUE=64,CHUNK=32768;private final java.io.File location;private static final long MAX_BYTES=64L*1024*1024,MAX_RESULT=8L*1024*1024;
+    private static final int MAX_QUEUE=64,CHUNK=32768;private final java.io.File location;private static final long MAX_RESULT=8L*1024*1024;
     public HypothesisJournal(Context c){this(c,NAME);}
     public HypothesisJournal(Context c,String name){super(c,name,null,1);location=c.getDatabasePath(name);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
@@ -28,7 +28,7 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
     private static String hash(String s)throws Exception{return ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}
     private static long scalar(SQLiteDatabase d,String q,String... args){return android.database.DatabaseUtils.longForQuery(d,q,args);}
     private static String scope(HypothesisEngine.Input in){return in.peerId!=null?"MULTI":in.hasFlow()?"FLOW":"SINGLE";}
-    private static long used(SQLiteDatabase d){return scalar(d,"SELECT coalesce(sum(length(CAST(protocol AS BLOB))),0) FROM jobs")+scalar(d,"SELECT coalesce(sum(length(CAST(payload AS BLOB))),0) FROM result_chunks");}
+    private boolean hasSpace(long extra){return extra>=0&&location.getParentFile()!=null&&location.getParentFile().getUsableSpace()>=128L*1024*1024+extra;}
     private static String safe(Exception e){String m=e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());return m.substring(0,Math.min(300,m.length()));}
     private static final class Job{final String id,parent,request;Job(String id,String parent,String request){this.id=id;this.parent=parent;this.request=request;}}
     private Job register(HypothesisEngine.Input in,JSONObject protocol,long now,boolean retest)throws Exception{
@@ -36,7 +36,7 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
         try{
             try(Cursor c=db.rawQuery("SELECT state FROM jobs WHERE id=?",new String[]{id})){if(c.moveToFirst())throw new IOException("DUPLICATE: "+c.getString(0)+" · "+id);}
             if(scalar(db,"SELECT count(*) FROM jobs WHERE market=? AND scope=? AND begin<? AND end>?",ds.market,scope,Long.toString(ds.validationEnd),Long.toString(ds.trainEnd))>0)throw new IOException("OVERLAPPING_VALIDATION: new window required (all horizons)");
-            if(scalar(db,"SELECT count(*) FROM jobs")>=MAX_JOBS||used(db)+protocol.toString().getBytes(StandardCharsets.UTF_8).length>MAX_BYTES-MAX_RESULT||location.getParentFile()==null||location.getParentFile().getUsableSpace()<128L*1024*1024+2*MAX_RESULT)throw new IOException("Hypothesis archive quota");
+            if(!hasSpace(2*MAX_RESULT+protocol.toString().getBytes(StandardCharsets.UTF_8).length))throw new IOException("Hypothesis storage reserve; history retained");
             String parent=null,request=null,reason="NEW_DATA_MANUAL";
             if(retest){
                 try(Cursor c=db.rawQuery("SELECT id,parent,reason,after_end,created FROM retests WHERE state='PENDING' AND market=? AND scope=? AND horizon=? ORDER BY created LIMIT 1",new String[]{ds.market,scope,Integer.toString(ds.horizon)})){
@@ -57,7 +57,7 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
             if(failure!=null){v.put("state","FAILED");v.put("error",safe(failure));}
             else{
                 String payload=result.toString();if(payload.getBytes(StandardCharsets.UTF_8).length>MAX_RESULT)throw new IOException("Hypothesis result quota");
-                if(used(db)+payload.getBytes(StandardCharsets.UTF_8).length>MAX_BYTES)throw new IOException("Hypothesis total quota");
+                if(!hasSpace(2L*payload.getBytes(StandardCharsets.UTF_8).length))throw new IOException("Hypothesis storage reserve; history retained");
                 v.put("state","COMPLETED");v.put("sha",hash(payload));
                 int part=0;for(int a=0;a<payload.length();){int b=Math.min(payload.length(),a+CHUNK);if(b<payload.length()&&Character.isHighSurrogate(payload.charAt(b-1)))b--;ContentValues chunk=new ContentValues();chunk.put("job",job.id);chunk.put("part",part++);chunk.put("payload",payload.substring(a,b));db.insertOrThrow("result_chunks",null,chunk);a=b;}
             }
@@ -66,7 +66,7 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
             if(failure==null){
                 JSONArray needs=result.getJSONObject("graph").getJSONArray("needs_retest");
                 if(needs.length()>0&&job.parent==null){
-                    ResearchDataset ds=in.own;String scope=scope(in);String id=hash(job.id+":retest");String state=scalar(db,"SELECT count(*) FROM retests")>=MAX_QUEUE?"QUEUE_QUOTA":"PENDING";
+                    ResearchDataset ds=in.own;String scope=scope(in);String id=hash(job.id+":retest");String state=scalar(db,"SELECT count(*) FROM retests WHERE state IN ('PENDING','RUNNING')")>=MAX_QUEUE?"QUEUE_QUOTA":"PENDING";
                     if("PENDING".equals(state)){
                         ContentValues q=new ContentValues();q.put("id",id);q.put("parent",job.id);q.put("market",ds.market);q.put("scope",scope);q.put("horizon",ds.horizon);q.put("after_end",ds.validationEnd);q.put("created",now);q.put("reason","NEEDS_RETEST:"+needs.toString());q.put("state",state);db.insertOrThrow("retests",null,q);
                     }else{ContentValues warning=new ContentValues();warning.put("error","RETEST_QUEUE_QUOTA");db.update("jobs",warning,"id=?",new String[]{job.id});}

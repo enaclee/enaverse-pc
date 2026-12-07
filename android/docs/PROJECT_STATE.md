@@ -1,3 +1,6 @@
+# R25 durability candidate — 70030
+R24 CI #64 passed. R25 removes selected lifetime journal quotas, retains protocol bounds, adds checked offline incremental backup/reconstruction. [R25 report](field-audit-2026-12-05/R25_DURABILITY_AND_BACKUP.md). New CI required. Historical status below.
+
 # R24 publication-admission candidate — 70029
 R23 #63 failed one API26 index-plan assertion; newer device suite and build passed. R24 corrects query access path and separates legacy admission lock wait from live market monitor. See [R24 publication admission](field-audit-2026-12-05/R24_PUBLICATION_ADMISSION.md). New CI required. Historical status below.
 

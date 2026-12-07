@@ -19,7 +19,11 @@ import com.enaclee.enaverse.core.ResearchDataset;
 import com.enaclee.enaverse.core.HistoryPlan;
 public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
-    public Store(Context c,String name){super(c,name,null,7);setWriteAheadLoggingEnabled(true);}
+    private static final long PUBLICATION_DISK_RESERVE=256L*1024*1024;
+    private final java.io.File storageDirectory;
+    public Store(Context c,String name){super(c,name,null,7);java.io.File parent=c.getDatabasePath(name).getAbsoluteFile().getParentFile();storageDirectory=parent!=null&&parent.exists()?parent:c.getFilesDir();setWriteAheadLoggingEnabled(true);}
+    private long publicationFreeBytes(){return Math.max(0,storageDirectory.getUsableSpace()-PUBLICATION_DISK_RESERVE);}
+
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE forecasts(m TEXT NOT NULL,origin INTEGER NOT NULL,created INTEGER NOT NULL,path TEXT NOT NULL,lo TEXT,hi TEXT,expected REAL,actual REAL,actual_at INTEGER,PRIMARY KEY(m,origin)) WITHOUT ROWID");
@@ -299,7 +303,7 @@ public final class Store extends SQLiteOpenHelper {
     public synchronized boolean forecast(String id,Forecast.Result f,long now,double anchor){return forecastInternal(id,f,now,anchor,0,null,false);}
     public synchronized boolean forecastWithEvidence(String id,Forecast.Result f,long now,double anchor,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input){return forecastInternal(id,f,now,anchor,calculated,input,true);}
     private boolean forecastInternal(String id,Forecast.Result f,long now,double anchor,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input,boolean required){
-        if(f==null||!f.available()||!PredictionGate.valid(f.origin,now,anchor,f.low,f.median,f.high))return false;
+        if(f==null||!f.available()||!PredictionGate.valid(f.origin,now,anchor,f.low,f.median,f.high)||required&&publicationFreeBytes()==0)return false;
         ContentValues v=new ContentValues();v.put("m",id);v.put("origin",f.origin);v.put("created",now);v.put("path",array(f.median));v.put("lo",array(f.low));v.put("hi",array(f.high));v.put("expected",f.median[Forecast.H-1]);
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
@@ -316,7 +320,7 @@ public final class Store extends SQLiteOpenHelper {
     public synchronized boolean scalpForecast(String id,ScalpStudy.Result r,long now){return scalpInternal(id,r,now,0,null,false);}
     public synchronized boolean scalpForecastWithEvidence(String id,ScalpStudy.Result r,long now,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input){return scalpInternal(id,r,now,calculated,input,true);}
     private boolean scalpInternal(String id,ScalpStudy.Result r,long now,long calculated,com.enaclee.enaverse.core.ModelInputIdentity input,boolean required){
-        if(r==null||!r.available()||!r.passed||required&&!r.historicalPathPassed()||!PredictionGate.valid(r.origin,now,r.anchor,r.low,r.median,r.high))return false;
+        if(r==null||!r.available()||!r.passed||required&&(!r.historicalPathPassed()||publicationFreeBytes()==0)||!PredictionGate.valid(r.origin,now,r.anchor,r.low,r.median,r.high))return false;
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
             if(!publicationAllowed(d,id,r.origin,now,r.anchor))return false;
@@ -327,7 +331,7 @@ public final class Store extends SQLiteOpenHelper {
         }finally{d.endTransaction();}
     }
     /** Calendar-rate estimate from the last 24 hours, not a reservation or guarantee.
-     * Count distinct newly stored memberships by first publication time. All markets share these limits. */
+     * Count distinct newly stored memberships by first publication time; disk free space is shared. */
     public synchronized String cohortCapacity(long now){
         SQLiteDatabase d=getReadableDatabase();d.beginTransactionNonExclusive();
         try{
@@ -337,10 +341,10 @@ public final class Store extends SQLiteOpenHelper {
             long since=now-1440L*Market.MIN;
             try(Cursor c=d.rawQuery("SELECT count(*) FROM prediction_provenance WHERE created>=? AND created<=?",new String[]{Long.toString(since),Long.toString(now)})){c.moveToFirst();recentRecords=c.getLong(0);}
             try(Cursor c=d.rawQuery("SELECT coalesce(sum(b.bytes),0) FROM prediction_membership b JOIN (SELECT training_sha,min(created) AS first_created FROM prediction_provenance GROUP BY training_sha) p ON p.training_sha=b.sha WHERE p.first_created>=? AND p.first_created<=?",new String[]{Long.toString(since),Long.toString(now)})){c.moveToFirst();recentBytes=c.getLong(0);}
-            long remainingRecords=Math.max(0,PredictionProvenance.RECORD_LIMIT-records),remainingBytes=Math.max(0,PredictionProvenance.PAYLOAD_LIMIT-bytes);
-            boolean full=remainingRecords==0||remainingBytes==0,observed=oldest>0&&oldest<=since&&recentRecords>0;
-            String state=full?"QUOTA_REACHED":!observed?"INSUFFICIENT_CAPACITY_HISTORY":recentRecords*14>remainingRecords||recentBytes*14>remainingBytes?"QUOTA_RISK_14D":"NO_RISK_AT_OBSERVED_RATE";
-            String report="14-дневная когорта · "+state+"\nОбщий остаток записей: "+remainingRecords+"; составов выборок: "+remainingBytes+" байт.\nЗа последние 24ч: "+recentRecords+" записей, "+recentBytes+" новых байт.\n"+(observed?"При неизменном темпе за 14 суток: "+recentRecords*14+" записей, "+recentBytes*14+" байт.":"Недостаточно календарной истории для оценки темпа.")+"\nЭто оценка общего бюджета всех рынков, не гарантия и не физический размер БД. Отсутствие риска при наблюдаемом темпе не исключает заполнение. История не удаляется.";
+            long remainingBytes=publicationFreeBytes();
+            boolean observed=oldest>0&&oldest<=since&&recentRecords>0;
+            String state=remainingBytes==0?"DISK_RESERVE_REACHED":!observed?"INSUFFICIENT_CAPACITY_HISTORY":recentBytes>remainingBytes/14?"DISK_RISK_14D":"NO_PAYLOAD_RISK_AT_OBSERVED_RATE";
+            String report="14-дневная когорта · "+state+"\nСвободно сверх резерва: "+remainingBytes+" байт.\nСохранено: "+records+" записей, "+bytes+" байт составов.\nЗа последние 24ч: "+recentRecords+" записей, "+recentBytes+" новых байт.\n"+(observed?"При неизменном темпе за 14 суток: "+recentRecords*14+" записей, "+recentBytes*14+" байт составов.":"Недостаточно календарной истории для оценки темпа.")+"\nЭто оценка только состава выборок, не всего роста SQLite, WAL или других архивов. Фиксированного пожизненного лимита нет; резерв накопителя и фактическое свободное место ограничивают запись. История не удаляется.";
             d.setTransactionSuccessful();return report;
         }finally{d.endTransaction();}
     }
@@ -354,7 +358,7 @@ public final class Store extends SQLiteOpenHelper {
             try(Cursor c=d.rawQuery("SELECT count(*) FROM forecasts f WHERE NOT EXISTS(SELECT 1 FROM prediction_provenance p WHERE p.m=f.m AND p.origin=f.origin AND p.family='FORECAST')",null)){c.moveToFirst();legacyForecast=c.getLong(0);}
             try(Cursor c=d.rawQuery("SELECT count(*) FROM scalp_points f WHERE f.h=1 AND NOT EXISTS(SELECT 1 FROM prediction_provenance p WHERE p.m=f.m AND p.origin=f.origin AND p.family='CSCALP')",null)){c.moveToFirst();legacyScalp=c.getLong(0);}
             PredictionProvenance.verify(d);
-            String report="PROVENANCE_LOCAL_INTEGRITY_CHECKED\nЗаписи "+records+" / "+PredictionProvenance.RECORD_LIMIT+"\nСоставы выборок "+bytes+" / "+PredictionProvenance.PAYLOAD_LIMIT+" байт\nИсторические записи без доказательств: Forecast "+legacyForecast+", CScalp "+legacyScalp+"\n"+(records>=PredictionProvenance.RECORD_LIMIT||bytes>=PredictionProvenance.PAYLOAD_LIMIT?"QUOTA_REACHED":records>=.8*PredictionProvenance.RECORD_LIMIT||bytes>=.8*PredictionProvenance.PAYLOAD_LIMIT?"QUOTA_WARNING":"QUOTA_AVAILABLE")+"\nПри достижении лимита новые прогнозы могут блокироваться. Запас не гарантирует 14 суток сбора. История не удаляется. Проверены хеши состава и опубликованного пути, не исходные признаки и не точность.";
+            String report="PROVENANCE_LOCAL_INTEGRITY_CHECKED\nЗаписи "+records+"\nСоставы выборок "+bytes+" байт\nИсторические записи без доказательств: Forecast "+legacyForecast+", CScalp "+legacyScalp+"\nСвободно сверх резерва: "+publicationFreeBytes()+" байт · "+(publicationFreeBytes()==0?"DISK_RESERVE_REACHED":"DISK_AVAILABLE")+"\nИстория не удаляется. Проверены хеши состава и опубликованного пути, не исходные признаки и не точность.";
             d.setTransactionSuccessful();return report;
         }finally{d.endTransaction();}
     }

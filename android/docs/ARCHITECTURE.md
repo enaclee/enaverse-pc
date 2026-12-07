@@ -28,3 +28,6 @@ See [R20 system audit](field-audit-2026-12-05/R20_SYSTEM_AUDIT.md). Three fixed 
 
 ## R24 update — legacy publication admission
 See [R24 publication admission](field-audit-2026-12-05/R24_PUBLICATION_ADMISSION.md). Store -> Engine for legacy candidates requiring a journal; non-writing decisions Engine only. No waiting to acquire Store while Engine is held in the two legacy admission paths. Release between market admissions and recheck original revision, selection and freshness. Canonical bar writer remains separate, Store OR Engine. The actual atomic forecast/provenance commit still holds both; not a lock-free rewrite. ZIP has three publication latency distributions. R23 API26 index-plan failure corrected via explicit observed-time access path; R24 CI required.
+
+## R25 — durable journals and incremental offline backup
+See [R25 report](field-audit-2026-12-05/R25_DURABILITY_AND_BACKUP.md). Provenance, regime, hypothesis, lifecycle append paths use free-space reserve instead of fixed lifetime counts/bytes, with existing atomicity and evaluation bounds. Active retest quota counts active states only. Offline incremental backup reconstructs verified standalone ZIPs from exact base + changed files. Android single-button export remains full, not dependent on external base. On-device restore and holdout scalability remain open.

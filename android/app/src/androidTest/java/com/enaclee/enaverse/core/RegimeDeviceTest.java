@@ -30,4 +30,17 @@ public class RegimeDeviceTest {
             }
         }finally{c.deleteDatabase(name);}
     }
+    @Test public void appendBeyondFormerLifetimeQuotaRetainsHistory()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="regime-growth-"+UUID.randomUUID()+".db";
+        long origin=1800000000000L;RegimeDetector.Observation a=observed(origin);
+        RegimeDetector.Snapshot first=RegimeDetector.advance(null,a,a.decision+100,"LIVE_OBSERVED");
+        try(RegimeJournal j=new RegimeJournal(c,name)){
+            // Synthetic other-market rows test admission at the old storage boundary, not market skill.
+            android.database.sqlite.SQLiteDatabase d=j.getWritableDatabase();
+            d.execSQL("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000) INSERT INTO observations SELECT 'spot:BTCUSDT','fixture',i,i,'{}' FROM n");
+            assertTrue(j.append(first));assertFalse(j.append(first));
+            assertEquals(20001,android.database.DatabaseUtils.longForQuery(d,"SELECT count(*) FROM observations",null));
+            assertEquals(1,j.recent("linear:BTCUSDT",1).getJSONArray("rows").length());
+        }finally{c.deleteDatabase(name);}
+    }
 }

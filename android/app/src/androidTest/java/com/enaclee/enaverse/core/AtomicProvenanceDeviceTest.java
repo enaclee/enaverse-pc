@@ -49,4 +49,21 @@ public class AtomicProvenanceDeviceTest {
             }
         }finally{c.deleteDatabase(name);c.deleteDatabase(copy);}
     }
+    @Test public void publicationBeyondFormerCountQuotaStillCommitsAtomically()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="proof-growth-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long o=(System.currentTimeMillis()/Market.MIN-10)*Market.MIN;
+        try(Store s=new Store(c,name)){
+            s.write(id,Collections.singletonList(new Market.Bar(o-Market.MIN,100,100,100,100,1)));
+            // Deliberately synthetic unrelated rows; exercise lifetime count only, not provenance integrity.
+            s.getWritableDatabase().execSQL("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<100000) INSERT INTO prediction_provenance SELECT 'spot:BTCUSDT',i,'FORECAST','fixture','fixture',i,i,'fixture','fixture','fixture',1,1,1,1 FROM n");
+            double[] mid={101,102,103,104,105},lo={99,100,101,102,103},hi={102,103,104,105,106};
+            Forecast.Result f=new Forecast.Result("SHADOW_HISTORICAL_SCREEN",1,1,1,o,1,2,2,.8,.2,0,0,mid,lo,hi);
+            TrainingMembership m=TrainingMembership.create(Collections.singletonList(o-20*Market.MIN),Collections.singletonList(o-10*Market.MIN),Collections.singletonList(o-20*Market.MIN),Collections.singletonList(o-10*Market.MIN),Collections.emptyList());
+            java.lang.reflect.Field field=Forecast.Result.class.getDeclaredField("membership");field.setAccessible(true);field.set(f,m);
+            ModelInputIdentity input=ModelInputIdentity.capture(Collections.emptyMap(),Collections.singletonMap(id,s.load(id)),o);
+            assertTrue(s.forecastWithEvidence(id,f,o+100,100,o,input));
+            assertEquals(100001,count(s,"prediction_provenance"));assertEquals(1,count(s,"prediction_membership"));assertEquals(5,count(s,"forecast_points"));
+            assertFalse(s.forecastWithEvidence(id,f,o+200,100,o,input));assertEquals(100001,count(s,"prediction_provenance"));
+        }finally{c.deleteDatabase(name);}
+    }
 }

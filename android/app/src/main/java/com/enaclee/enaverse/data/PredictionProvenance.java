@@ -10,8 +10,9 @@ import java.io.IOException;
  * This proves recorded identity/atomicity only, not complete point-in-time input availability. */
 public final class PredictionProvenance {
     private PredictionProvenance(){}
-    public static final long PAYLOAD_LIMIT=32L*1024*1024;
-    public static final int RECORD_LIMIT=100000;
+    /** Historical thresholds, retained only for source compatibility; no longer admission limits. */
+    @Deprecated public static final long PAYLOAD_LIMIT=32L*1024*1024;
+    @Deprecated public static final int RECORD_LIMIT=100000;
     static void create(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS prediction_membership(sha TEXT PRIMARY KEY,payload TEXT NOT NULL,bytes INTEGER NOT NULL CHECK(bytes>0)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE IF NOT EXISTS prediction_provenance(m TEXT NOT NULL,origin INTEGER NOT NULL,family TEXT NOT NULL,model TEXT NOT NULL,build TEXT NOT NULL,calculation INTEGER NOT NULL,created INTEGER NOT NULL,input_sha TEXT NOT NULL,training_sha TEXT NOT NULL,output_sha TEXT NOT NULL,source_count INTEGER NOT NULL,row_count INTEGER NOT NULL,train INTEGER NOT NULL,test INTEGER NOT NULL,PRIMARY KEY(m,origin,family)) WITHOUT ROWID");
@@ -19,15 +20,12 @@ public final class PredictionProvenance {
     static boolean insert(SQLiteDatabase d,String id,String family,String model,long origin,long calculated,long created,ModelInputIdentity input,TrainingMembership member,int train,int test,double anchor,double[] lo,double[] mid,double[] hi){
         if(!d.inTransaction())throw new IllegalStateException("Publication requires transaction");
         if(input==null||member==null||calculated<=0||calculated>created||!BuildConfig.SOURCE_SHA.matches("[0-9a-f]{40}")||train<0||test<0)return false;
-        long count;try(Cursor c=d.rawQuery("SELECT count(*) FROM prediction_provenance",null)){c.moveToFirst();count=c.getLong(0);}
-        if(count>=RECORD_LIMIT)return false;
         boolean known;
         try(Cursor c=d.rawQuery("SELECT payload FROM prediction_membership WHERE sha=?",new String[]{member.sha256})){
             known=c.moveToFirst();if(known&&!member.payload.equals(c.getString(0)))throw new IllegalStateException("Membership collision");
         }
         if(!known){
-            long bytes=member.payload.length();
-            try(Cursor c=d.rawQuery("SELECT coalesce(sum(bytes),0) FROM prediction_membership",null)){c.moveToFirst();if(c.getLong(0)+bytes>PAYLOAD_LIMIT)return false;}
+            long bytes=member.payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
             ContentValues v=new ContentValues();v.put("sha",member.sha256);v.put("payload",member.payload);v.put("bytes",bytes);d.insertOrThrow("prediction_membership",null,v);
         }
         ContentValues v=new ContentValues();v.put("m",id);v.put("origin",origin);v.put("family",family);v.put("model",model);v.put("build",BuildConfig.SOURCE_SHA);
@@ -36,9 +34,6 @@ public final class PredictionProvenance {
     }
     /** Recompute the published path fingerprint from actual points; never trust an imported hash alone. */
     static void verify(SQLiteDatabase d)throws IOException{
-        try(Cursor c=d.rawQuery("SELECT count(*),coalesce(sum(bytes),0) FROM prediction_membership",null)){
-            c.moveToFirst();if(c.getLong(0)>RECORD_LIMIT||c.getLong(1)>PAYLOAD_LIMIT)throw new IOException("Membership quota");
-        }
         try(Cursor c=d.rawQuery("SELECT sha,payload,bytes FROM prediction_membership",null)){
             while(c.moveToNext()){
                 if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Provenance audit interrupted");
@@ -48,7 +43,6 @@ public final class PredictionProvenance {
                 }catch(IllegalArgumentException ex){throw new IOException("Invalid membership payload",ex);}
             }
         }
-        try(Cursor c=d.rawQuery("SELECT count(*) FROM prediction_provenance",null)){c.moveToFirst();if(c.getLong(0)>RECORD_LIMIT)throw new IOException("Provenance quota");}
         try(Cursor c=d.rawQuery("SELECT a.m,a.origin,a.family,a.model,a.created,a.output_sha,b.sha FROM prediction_provenance a LEFT JOIN prediction_membership b ON a.training_sha=b.sha",null)){
             while(c.moveToNext()){
                 if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Provenance audit interrupted");
@@ -67,6 +61,6 @@ public final class PredictionProvenance {
                 if(n!=5||!c.getString(5).equals(ModelInputIdentity.output(anchor,lo,mid,hi)))throw new IOException("Provenance output mismatch");
             }
         }
-        try(Cursor c=d.rawQuery("SELECT 1 FROM prediction_membership b WHERE NOT EXISTS(SELECT 1 FROM prediction_provenance p WHERE p.training_sha=b.sha) LIMIT 1",null)){if(c.moveToFirst())throw new IOException("Orphan membership");}
+        try(Cursor c=d.rawQuery("SELECT 1 FROM prediction_membership b WHERE b.sha NOT IN (SELECT p.training_sha FROM prediction_provenance p) LIMIT 1",null)){if(c.moveToFirst())throw new IOException("Orphan membership");}
     }
 }

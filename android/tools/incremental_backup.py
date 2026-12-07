@@ -208,6 +208,21 @@ def self_test():
             pass
         else:
             raise AssertionError("Existing output overwritten")
+        # Old and new full archives remain reconstructable above the legacy ceiling.
+        many={f"06_reports/fixture-{i}.json":b"x" for i in range(1025)}
+        large_base=bundle("large-base.zip",many)
+        large_new=dict(many)
+        large_new["06_reports/fixture-0.json"]=b"changed"
+        large_new["06_reports/fixture-1025.json"]=b"added"
+        large_target=bundle("large-target.zip",large_new)
+        large_delta=root/"large-delta.zip"
+        stats=create(large_base,large_target,large_delta)
+        assert stats["changed_files"]==2 and stats["reused_files"]==1024
+        large_restored=root/"large-restored.zip"
+        rebuild(large_base,large_delta,large_restored)
+        with zipfile.ZipFile(large_target) as a,zipfile.ZipFile(large_restored) as b:
+            assert set(a.namelist())==set(b.namelist())
+            assert all(a.read(n)==b.read(n) for n in a.namelist())
     print("Incremental backup roundtrip, wrong-base, corruption and no-overwrite fixtures passed")
 
 if __name__=="__main__":

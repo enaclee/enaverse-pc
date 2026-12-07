@@ -55,12 +55,28 @@ public final class MultiMarketArchive {
     public static synchronized String runScalpV2(File dir,MultiMarketStudy.Dataset ds)throws Exception{return runInternal(dir,ds,1);}
     public static synchronized String runScalpCalibration(File dir,MultiMarketStudy.Dataset ds)throws Exception{return runInternal(dir,ds,2);}
     public static synchronized Verified saveVerified(File dir,MultiMarketStudy.Dataset ds)throws Exception{
-        if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Archive directory");budget(dir,LIMIT);
+        if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Archive directory");
+        // Resolve immutable identity before quota admission; no temporary copy for a duplicate.
+        final class Counter extends OutputStream{
+            long size;
+            @Override public void write(int b){size++;}
+            @Override public void write(byte[] b,int off,int len){size+=len;}
+        }
+        Counter counter=new Counter();String identity=write(ds,counter);
+        if(counter.size>LIMIT)throw new IOException("Archive size");
+        File dest=new File(dir,identity+".enmkt");
+        if(dest.exists()){
+            Verified existing=open(dest);
+            if(!identity.equals(existing.sha))throw new IOException("Existing archive damaged");
+            return existing;
+        }
+        budget(dir,counter.size);
         File tmp=File.createTempFile("multi-",".pending",dir);Verified v;
         try{
             String h;try(FileOutputStream raw=new FileOutputStream(tmp);BufferedOutputStream out=new BufferedOutputStream(raw)){h=write(ds,out);out.flush();raw.getFD().sync();}
+            if(!identity.equals(h)||tmp.length()!=counter.size)throw new IOException("Snapshot changed during serialization");
             v=open(tmp);if(!h.equals(v.sha))throw new IOException("Snapshot readback");
-            File dest=new File(dir,h+".enmkt");if(dest.exists()){if(!h.equals(open(dest).sha))throw new IOException("Existing archive damaged");}else if(!tmp.renameTo(dest))throw new IOException("Snapshot commit");
+            if(dest.exists()){if(!h.equals(open(dest).sha))throw new IOException("Existing archive damaged");}else if(!tmp.renameTo(dest))throw new IOException("Snapshot commit");
         }finally{if(tmp.exists())tmp.delete();}
         return v;
     }

@@ -9,17 +9,12 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import tempfile
 import zipfile
-from evaluate_autoscalp import verify, LIMIT
+from evaluate_autoscalp import verify, LIMIT, MANIFEST_LIMIT, MAX_ENTRIES, PATH, HASH
 
 SCHEMA = "enaverse-incremental-v1"
-MANIFEST_LIMIT = 4 * 1024 * 1024
-MAX_ENTRIES = 1024
-PATH = re.compile(r"[A-Za-z0-9_./-]{1,240}")
-HASH = re.compile(r"[0-9a-f]{64}")
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()

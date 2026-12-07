@@ -11,7 +11,7 @@ import com.enaclee.enaverse.BuildConfig;
 /** User-directed export of allowlisted research evidence only. No imports, credentials or deletion. */
 public final class ResearchZip{
     private static final long RESERVE=128L*1024*1024;
-    private static final int MAX_ENTRIES=1024;
+    private static final int MAX_ENTRIES=4096, MAX_MANIFEST_BYTES=4*1024*1024;
     private static final String[][] DBS={{"02_market","enacore7.db"},{"02_market",MarketObservationArchive.NAME},{"03_forecasts","model-attempts.db"},{"03_forecasts",ScenarioEventJournal.NAME},{"03_forecasts","prospective-validation.db"},{"03_forecasts","actual-model-cohort.db"},{"04_research","research-evidence.db"},{"04_research","hypothesis-research.db"},{"04_research","holdout-registry.db"},{"04_research","model-lifecycle.db"},{"04_research","regime-observed.db"},{"12_long_term",LongTermEvidence.NAME}};
     private static final String[][] DIRS={{"05_datasets","research-datasets"},{"06_reports","walk-forward"},{"06_reports","multi-market-research"},{"06_reports","hypothesis-multi"},{"07_events","event-captures"},{"08_features",AutomaticFeatureArchive.DIR},{"09_live_pressure",LivePressureArchive.DIR},{"10_learning",AutoScalpMemory.DIR},{"11_quality",MarketQualityFile.DIR}};
     private ResearchZip(){}
@@ -23,10 +23,15 @@ public final class ResearchZip{
         Writer(ZipOutputStream o,File destination){out=o;disk=destination.getAbsoluteFile().getParentFile();}
         void checkSpace()throws IOException{if(disk.getUsableSpace()<RESERVE)throw new IOException("Недостаточно места для полного ZIP; исходная история сохранена");}
         void add(String name,InputStream input)throws Exception{
-            if(entries.length()>=MAX_ENTRIES||!name.matches("[A-Za-z0-9_./-]{1,240}")||name.contains(".."))throw new IOException("Недопустимый путь или лимит файлов");
+            if(entries.length()>=MAX_ENTRIES)throw new IOException("Превышен безопасный предел ZIP: "+MAX_ENTRIES+" записей; исходная история сохранена");
+            if(!name.matches("[A-Za-z0-9_./-]{1,240}")||name.contains(".."))throw new IOException("Недопустимый путь ZIP");
             MessageDigest d=MessageDigest.getInstance("SHA-256");out.putNextEntry(new ZipEntry(name));byte[] b=new byte[65536];long n=0;
             for(int k;(k=input.read(b))!=-1;){cancel();bytes+=k;n+=k;if(bytes>=nextDiskCheck){checkSpace();nextDiskCheck=bytes+4L*1024*1024;}d.update(b,0,k);out.write(b,0,k);}
             out.closeEntry();checkSpace();entries.put(new JSONObject().put("path",name).put("bytes",n).put("sha256",hex(d.digest())));
+        }
+        void excluded(String name)throws IOException{
+            if(missing.length()>=MAX_ENTRIES)throw new IOException("Превышен предел списка исключений; исходная история сохранена");
+            missing.put(name);
         }
         void text(String name,String s)throws Exception{try(InputStream in=new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8))){add(name,in);}}
         void file(String name,File f)throws Exception{
@@ -57,20 +62,23 @@ public final class ResearchZip{
             Writer w=new Writer(out,destination);w.checkSpace();
             w.text("00_README.txt","ENAVERSE — архив для анализа, не установочный пакет.\nВсе доступные рынки в локальных базах; выбранный рынок указан в снимке.\nSQLite базы и их WAL следует извлечь в одну папку; открывать копии, не оригиналы.\nОтсутствующие источники перечислены в manifest.json.\nНикаких ключей, настроек входа, личных заметок или внешней отправки.\nНе подтверждает точность моделей.");
             w.text("01_snapshot/market.txt",snapshot==null?"Снимок отсутствует":snapshot);
-            File quality=MarketQualityFile.path(c);if(quality.isFile())w.file("01_snapshot/market-quality-last.json",quality);else w.missing.put("01_snapshot/market-quality-last.json");
-            for(String[] pair:DBS){File f=c.getDatabasePath(pair[1]),wal=new File(f.getPath()+"-wal");String name=pair[0]+"/"+pair[1];if(!f.isFile()){w.missing.put(name);continue;}
+            File quality=MarketQualityFile.path(c);if(quality.isFile())w.file("01_snapshot/market-quality-last.json",quality);else w.excluded("01_snapshot/market-quality-last.json");
+            for(String[] pair:DBS){File f=c.getDatabasePath(pair[1]),wal=new File(f.getPath()+"-wal");String name=pair[0]+"/"+pair[1];if(!f.isFile()){w.excluded(name);continue;}
                 File rollback=new File(f.getPath()+"-journal");if(unresolvedJournal(rollback))throw new IOException("Журнал SQLite требует проверки: "+pair[1]+". Исходная база сохранена.");
                 long dbSize=f.length(),dbAt=f.lastModified(),walSize=wal.exists()?wal.length():-1,walAt=wal.lastModified();
                 w.file(name,f);if(walSize>0)w.file(name+"-wal",wal);
                 if(f.length()!=dbSize||f.lastModified()!=dbAt||(wal.exists()?wal.length():-1)!=walSize||wal.lastModified()!=walAt||unresolvedJournal(rollback))throw new IOException("База изменилась: "+pair[1]);
             }
             w.text("01_snapshot/evaluation-index.json",EvaluationIndex.read(c).toString(2));
-            for(String[] pair:DIRS){File dir=new File(c.getFilesDir(),pair[1]);File[] files=dir.listFiles();if(files==null){if(dir.exists())throw new IOException("Не удалось прочитать "+pair[1]);w.missing.put(pair[1]);continue;}
-                Arrays.sort(files,Comparator.comparing(File::getName));for(File f:files){String n=f.getName();if(!f.isFile()||!n.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,170}\\.(end|enmkt|enc|protocol|result|cost|json|jsonl)")||n.contains("..")){w.missing.put(pair[1]+"/"+n+" (не завершён или не поддерживается)");continue;}w.file(pair[0]+"/"+pair[1]+"/"+n,f);}
+            for(String[] pair:DIRS){File dir=new File(c.getFilesDir(),pair[1]);File[] files=dir.listFiles();if(files==null){if(dir.exists())throw new IOException("Не удалось прочитать "+pair[1]);w.excluded(pair[1]);continue;}
+                Arrays.sort(files,Comparator.comparing(File::getName));for(File f:files){String n=f.getName();if(!f.isFile()||!n.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,170}\\.(end|enmkt|enc|protocol|result|cost|json|jsonl)")||n.contains("..")){w.excluded(pair[1]+"/"+n+" (не завершён или не поддерживается)");continue;}w.file(pair[0]+"/"+pair[1]+"/"+n,f);}
             }
-            w.text("01_snapshot/evidence-contract.json",new JSONObject().put("schema","evidence-contract-v1").put("pressure_interval_ms",5000).put("pressure_hot_target_segments",LivePressureArchive.CAP).put("cold_store","12_long_term/"+LongTermEvidence.NAME).put("cold_retention","No age deletion; free storage reserve; verified copy before removing hot source.").put("export_policy","Streaming full ZIP, disk-space guard, bounded manifest entries; no 512 MiB raw quota.").put("pressure_segment_bytes",LivePressureArchive.MAX_SEGMENT_BYTES).put("quality_hot_target_sessions",MarketQualityFile.CAP).put("memory_retention","Per market, no automatic count deletion").put("market_observations","Compressed SQLite, no age/count deletion; bounded queries").put("memory_bytes_per_market",AutoScalpMemory.MAX_BYTES).put("observations","Sampled and bounded, not full tick or order-book replay.").put("pending","Unresolved labels and failures are in market-quality-last.json; not scored as wins or losses.").put("chart","CPU draw and last sampled display state; not screenshot or GPU confirmation.").put("privacy","No credentials, personal notes or arbitrary private files.").toString(2));
+            w.text("01_snapshot/evidence-contract.json",new JSONObject().put("schema","evidence-contract-v1").put("pressure_interval_ms",5000).put("pressure_hot_target_segments",LivePressureArchive.CAP).put("cold_store","12_long_term/"+LongTermEvidence.NAME).put("cold_retention","No age deletion; free storage reserve; verified copy before removing hot source.").put("export_policy","Streaming full ZIP, disk-space guard, 4096 payload entries, 4 MiB manifest; no 512 MiB raw quota.").put("pressure_segment_bytes",LivePressureArchive.MAX_SEGMENT_BYTES).put("quality_hot_target_sessions",MarketQualityFile.CAP).put("memory_retention","Per market, no automatic count deletion").put("market_observations","Compressed SQLite, no age/count deletion; bounded queries").put("memory_bytes_per_market",AutoScalpMemory.MAX_BYTES).put("observations","Sampled and bounded, not full tick or order-book replay.").put("pending","Unresolved labels and failures are in market-quality-last.json; not scored as wins or losses.").put("chart","CPU draw and last sampled display state; not screenshot or GPU confirmation.").put("privacy","No credentials, personal notes or arbitrary private files.").toString(2));
             JSONObject manifest=new JSONObject().put("schema","enaverse-research-export-v1").put("source_sha",BuildConfig.SOURCE_SHA).put("created_utc_ms",System.currentTimeMillis()).put("market",market).put("scope","ALL_LOCAL_MARKETS_STOPPED_ANALYSIS").put("entries",w.entries).put("missing_or_excluded",w.missing).put("personal_notes_included",false).put("limits","Raw archived evidence; individual research validation and capture completeness are not certified by ZIP checksum.");
-            out.putNextEntry(new ZipEntry("manifest.json"));out.write(manifest.toString(2).getBytes(StandardCharsets.UTF_8));out.closeEntry();
+            byte[] metadata=manifest.toString(2).getBytes(StandardCharsets.UTF_8);
+            if(metadata.length>MAX_MANIFEST_BYTES)throw new IOException("Манифест ZIP превышает 4 МиБ; исходная история сохранена");
+            cancel();w.checkSpace();
+            out.putNextEntry(new ZipEntry("manifest.json"));out.write(metadata);out.closeEntry();w.checkSpace();
         }
     }
     /** Scoped-storage Downloads, pending until the existing byte-for-byte verification succeeds. */

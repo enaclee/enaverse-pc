@@ -18,7 +18,7 @@ def finite(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 # Shared with incremental_backup: payload budget is separate from metadata.
-MAX_ENTRIES = 1024
+MAX_ENTRIES = 4096
 MANIFEST_LIMIT = 4 * 1024 * 1024
 PATH = re.compile(r"[A-Za-z0-9_./-]{1,240}")
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -268,6 +268,26 @@ def self_test():
             pass
         else:
             raise AssertionError("Oversized metadata accepted")
+    # A full R28 archive beyond the previous 1024-file ceiling.
+    for count in (1025, MAX_ENTRIES, MAX_ENTRIES+1):
+        buf=io.BytesIO()
+        data=b"x"
+        entries=[{"path":f"06_reports/fixture-{i}.json","bytes":1,
+                  "sha256":hashlib.sha256(data).hexdigest()} for i in range(count)]
+        with zipfile.ZipFile(buf,"w") as z:
+            for e in entries:
+                z.writestr(e["path"],data)
+            z.writestr("manifest.json",json.dumps({"entries":entries}))
+        with zipfile.ZipFile(buf) as z:
+            if count<=MAX_ENTRIES:
+                assert len(verify(z,count)["entries"])==count
+            else:
+                try:
+                    verify(z,count)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("Entry ceiling not enforced")
     print("AutoScalp ZIP evaluator self-test passed")
 
 if __name__=="__main__":

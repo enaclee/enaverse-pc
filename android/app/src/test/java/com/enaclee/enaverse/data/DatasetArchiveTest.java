@@ -76,4 +76,26 @@ public class DatasetArchiveTest {
             assertArrayEquals(source.toByteArray(),java.nio.file.Files.readAllBytes(file.toPath()));
         }finally{for(File f:Objects.requireNonNull(dir.listFiles()))f.delete();dir.delete();}
     }
+    @Test public void existingDatasetIsReusableAtFileQuotaButDamageFailsClosed()throws Exception{
+        long m=Market.MIN,start=1800000000000L,end=start+60*m;
+        List<ResearchDataset.Row> rows=new ArrayList<>();
+        for(int i=0;i<60;i++){long t=start+i*m;rows.add(new ResearchDataset.Row(new Market.Bar(t,100,101,99,100,1),"WS_CONFIRMED",t+m,t+m,0));}
+        ResearchDataset ds=new ResearchDataset("linear:BTCUSDT",start,end,end+m,start+30*m,start+45*m,3,2,2,rows);
+        ResearchDataset other=new ResearchDataset("linear:BTCUSDT",start,end,end+2*m,start+30*m,start+45*m,3,2,2,rows);
+        File dir=java.nio.file.Files.createTempDirectory("ena-quota-").toFile();
+        try{
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();String hash=DatasetArchive.write(ds,bytes);
+            File existing=new File(dir,"dataset-"+hash+".end");
+            java.nio.file.Files.write(existing.toPath(),bytes.toByteArray());
+            for(int j=0;j<127;j++)assertTrue(new File(dir,"fixture-"+j).createNewFile());
+            assertEquals(existing,DatasetArchive.save(dir,ds));
+            assertEquals(128,Objects.requireNonNull(dir.list()).length);
+            assertArrayEquals(bytes.toByteArray(),java.nio.file.Files.readAllBytes(existing.toPath()));
+            try{DatasetArchive.save(dir,other);fail("New identity must respect quota");}catch(IOException expected){assertEquals("Dataset file quota",expected.getMessage());}
+            byte[] damaged=bytes.toByteArray();damaged[damaged.length-1]^=1;
+            java.nio.file.Files.write(existing.toPath(),damaged);
+            try{DatasetArchive.save(dir,ds);fail("Must not accept damaged identity");}catch(IOException expected){}
+            assertArrayEquals(damaged,java.nio.file.Files.readAllBytes(existing.toPath()));
+        }finally{for(File f:Objects.requireNonNull(dir.listFiles()))f.delete();dir.delete();}
+    }
 }

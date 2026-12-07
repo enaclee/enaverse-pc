@@ -239,6 +239,35 @@ def self_test():
         with zipfile.ZipFile(buf) as z:
             result=evaluate(z)
             assert result["groups"][0]["counts"]["matured"]==1 and result["raw_rows"]==2
+    # Reject malformed metadata before decompressing any payload.
+    good={"path":"a.json","bytes":1,"sha256":hashlib.sha256(b"a").hexdigest()}
+    cases=[(dict(good,bytes=True), "a.json", LIMIT),
+           (dict(good,path="../a.json"), "../a.json", LIMIT),
+           (dict(good,sha256="invalid"), "a.json", LIMIT),
+           (dict(good,bytes=2), "a.json", LIMIT),
+           (good, "a.json", 0)]
+    for entry,name,budget in cases:
+        bad=io.BytesIO()
+        with zipfile.ZipFile(bad,"w") as z:
+            z.writestr(name,b"a")
+            z.writestr("manifest.json",json.dumps({"entries":[entry]}))
+        with zipfile.ZipFile(bad) as z:
+            try:
+                verify(z,budget)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Invalid archive accepted")
+    bad=io.BytesIO()
+    with zipfile.ZipFile(bad,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json",b" "*(MANIFEST_LIMIT+1))
+    with zipfile.ZipFile(bad) as z:
+        try:
+            verify(z)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Oversized metadata accepted")
     print("AutoScalp ZIP evaluator self-test passed")
 
 if __name__=="__main__":

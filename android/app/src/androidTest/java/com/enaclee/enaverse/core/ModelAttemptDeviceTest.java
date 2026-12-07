@@ -52,4 +52,23 @@ public class ModelAttemptDeviceTest {
             try{j.statusHistory(id,"FORECAST",1,"","' OR 1=1",now+10);fail();}catch(IllegalArgumentException expected){}
         }finally{c.deleteDatabase(name);}
     }
+    @Test public void v2UpgradeRetainsRowsAndIndexesObservedTime()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="attempt-upgrade-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long t=System.currentTimeMillis()/Market.MIN*Market.MIN,now=t+1000;
+        ModelInputIdentity input=ModelInputIdentity.capture(Collections.emptyMap(),Collections.emptyMap(),now);
+        try{
+            try(ModelAttemptJournal j=new ModelAttemptJournal(c,name)){
+                j.append(Collections.singletonList(new ModelAttemptJournal.Event("FORECAST",id,"QUOTE_UNAVAILABLE","forecast-legacy",now,t,now+1,70,30,null)),input);
+                android.database.sqlite.SQLiteDatabase d=j.getWritableDatabase();
+                d.execSQL("DROP INDEX attempts_market_observed");d.setVersion(2);
+            }
+            try(ModelAttemptJournal j=new ModelAttemptJournal(c,name)){
+                assertEquals(1,j.statusHistory(id,"",7,"","",now+2).getLong("total_observed_status_rows"));
+                assertEquals(3,j.getReadableDatabase().getVersion());
+                try(android.database.Cursor r=j.getReadableDatabase().rawQuery("EXPLAIN QUERY PLAN SELECT count(*) FROM attempts WHERE m=? AND observed>=? AND observed<=?",new String[]{id,"0",Long.toString(now+2)})){
+                    boolean indexed=false;while(r.moveToNext())indexed|=r.getString(3).contains("attempts_market_observed");assertTrue(indexed);
+                }
+            }
+        }finally{c.deleteDatabase(name);}
+    }
 }

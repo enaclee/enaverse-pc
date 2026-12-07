@@ -1,3 +1,6 @@
+# R23 research durability candidate — 70028
+R22 CI #62 passed. R23 removes ModelAttemptJournal lifetime quotas, migrates observed-time index and adds isolated ZIP recovery verification. See [R23 research durability](field-audit-2026-12-05/R23_RESEARCH_DURABILITY.md). New CI required. Historical status below.
+
 # R22 reliability candidate — 70027
 R21 CI #61 passed. R22: disjoint ingress accounting and producer termination admission gate. See [R22 review](field-audit-2026-12-05/R22_RELIABILITY_REVIEW.md). New CI required. Historical status below.
 

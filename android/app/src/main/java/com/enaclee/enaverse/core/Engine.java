@@ -275,17 +275,21 @@ public final class Engine implements AutoCloseable {
     private ModelInputIdentity captureIdentity(Map<String,Market> catalog,Map<String,NavigableMap<Long,Bar>> history,long now){
         try{return ModelInputIdentity.capture(catalog,history,now);}catch(RuntimeException ex){attemptStatus="Model input audit: "+ex.getClass().getSimpleName();return null;}
     }
+    private synchronized void releaseFailedAttemptKeys(List<ModelAttemptJournal.Event> events){
+        // A failed sidecar write must not suppress a later observation in the same slot.
+        for(ModelAttemptJournal.Event e:events){String key=e.family+":"+e.market;if(Objects.equals(attemptMinutes.get(key),e.slot())){Set<String> states=attemptStates.get(key);if(states!=null)states.remove(e.status);}}
+    }
     private void persistAttempts(List<ModelAttemptJournal.Event> events,ModelInputIdentity input){
         if(events.isEmpty())return;
         EvaluationAudit.Family family=EvaluationAudit.Family.valueOf(events.get(0).family);
-        if(closed||Thread.currentThread().isInterrupted()){evaluationAudit.write(family,events.size(),false,true);return;}
+        if(closed||Thread.currentThread().isInterrupted()){releaseFailedAttemptKeys(events);evaluationAudit.write(family,events.size(),false,true);return;}
         try{if(actualPlan!=null)synchronized(actualCohort){if(!closed)for(ModelAttemptJournal.Event e:events)actualCohort.observe(actualPlan,e,input);}}
         catch(RuntimeException ex){cohortStatus="Actual cohort: "+ex.getClass().getSimpleName()+" (возможен пропуск)";}
         try{
             if(input==null)throw new IllegalStateException("Input identity unavailable");
             synchronized(modelAttempts){if(closed){evaluationAudit.write(family,events.size(),false,true);return;}modelAttempts.append(events,input);}
             evaluationAudit.write(family,events.size(),true,false);attemptStatus="Model input audit: сохранены наблюдения";
-        }catch(RuntimeException ex){evaluationAudit.write(family,events.size(),false,false);attemptStatus="Model input audit: "+ex.getClass().getSimpleName()+" (возможен пропуск)";}
+        }catch(RuntimeException ex){releaseFailedAttemptKeys(events);evaluationAudit.write(family,events.size(),false,false);attemptStatus="Model input audit: "+ex.getClass().getSimpleName()+" (возможен пропуск; повтор разрешён)";}
     }
     private void computeScalp(){
         final String id,peer;final long end,generation,epoch,rev,now=System.currentTimeMillis();synchronized(this){Feed f=feeds.get(scalpId);if(closed||f==null||f.bars.isEmpty())return;id=scalpId;generation=scalpGeneration;epoch=feedEpoch;rev=revision;end=f.bars.lastKey();peer=researchPeer(f.market);if(end==scalpEnd&&(now-scalpAttempt<60000||scalpPublished==end+MIN))return;scalpEnd=end;scalpAttempt=now;}
@@ -642,7 +646,7 @@ public final class Engine implements AutoCloseable {
         return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
             .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
             .put("scope","active markets only; current segment max 120 minutes; first-inspection session counters since activation; not exchange-wide completeness")
-            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("autoscalp_audit",autoAudit.json(now)).put("agent_lanes_quiesced",agents.terminated()).put("agent_lanes",agents.json()).put("pressure_compaction",pressureCompactionStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("bar_writer_wait",barWriterWait.snapshot().json()).put("bar_publish_wait",barPublishWait.snapshot().json()).put("live_snapshot_lock_wait",liveSnapshotWait.snapshot().json()).put("live_snapshot_build",liveSnapshotBuild.snapshot().json()).put("view_build",viewBuild.snapshot().json()).put("flow_write_latency",flowWriteLatency.snapshot().json()).put("markets",rows);
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("autoscalp_audit",autoAudit.json(now)).put("agent_lanes_quiesced",agents.terminated()).put("agent_lanes",agents.json()).put("pressure_compaction",pressureCompactionStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("model_attempt_status",attemptStatus).put("actual_cohort_status",cohortStatus).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("bar_writer_wait",barWriterWait.snapshot().json()).put("bar_publish_wait",barPublishWait.snapshot().json()).put("live_snapshot_lock_wait",liveSnapshotWait.snapshot().json()).put("live_snapshot_build",liveSnapshotBuild.snapshot().json()).put("view_build",viewBuild.snapshot().json()).put("flow_write_latency",flowWriteLatency.snapshot().json()).put("markets",rows);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */

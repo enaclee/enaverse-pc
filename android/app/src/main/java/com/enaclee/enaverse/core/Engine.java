@@ -54,7 +54,7 @@ public final class Engine implements AutoCloseable {
     private final Object barCommitLock=new Object();
     private final LatencyWindow barWriterWait=new LatencyWindow(512),barPublishWait=new LatencyWindow(512),
         liveSnapshotWait=new LatencyWindow(512),liveSnapshotBuild=new LatencyWindow(512),viewBuild=new LatencyWindow(512),
-        flowWriteLatency=new LatencyWindow(256);
+        flowWriteLatency=new LatencyWindow(256),publicationStoreWait=new LatencyWindow(256),publicationMarketWait=new LatencyWindow(256),publicationMarketHold=new LatencyWindow(256);
     private final java.util.concurrent.atomic.AtomicInteger ingressGaps=new java.util.concurrent.atomic.AtomicInteger();
     private static int categoryBit(String category){return "spot".equals(category)?1:"linear".equals(category)?2:0;}
     public void markIngressGap(String category){int bit=categoryBit(category);ingressGaps.getAndUpdate(x->x|bit);}
@@ -291,6 +291,19 @@ public final class Engine implements AutoCloseable {
             evaluationAudit.write(family,events.size(),true,false);attemptStatus="Model input audit: сохранены наблюдения";
         }catch(RuntimeException ex){releaseFailedAttemptKeys(events);evaluationAudit.write(family,events.size(),false,false);attemptStatus="Model input audit: "+ex.getClass().getSimpleName()+" (возможен пропуск; повтор разрешён)";}
     }
+    /** Legacy publication admission: wait for Store before taking Engine, never the reverse.
+     * The final atomic transaction still holds both for correctness. Non-writing decisions
+     * only need the market monitor. No callbacks to external code inside this gate. */
+    <T> T publicationAdmission(boolean mayWrite,java.util.function.Supplier<T> action){
+        if(Thread.holdsLock(this))throw new IllegalStateException("Publication lock order");
+        if(!mayWrite)return underMarketAdmission(action);
+        long waiting=System.nanoTime();
+        synchronized(store){publicationStoreWait.add(System.nanoTime()-waiting);return underMarketAdmission(action);}
+    }
+    private <T> T underMarketAdmission(java.util.function.Supplier<T> action){
+        long waiting=System.nanoTime();
+        synchronized(this){long entered=System.nanoTime();publicationMarketWait.add(entered-waiting);try{return action.get();}finally{publicationMarketHold.add(System.nanoTime()-entered);}}
+    }
     private void computeScalp(){
         final String id,peer;final long end,generation,epoch,rev,now=System.currentTimeMillis();synchronized(this){Feed f=feeds.get(scalpId);if(closed||f==null||f.bars.isEmpty())return;id=scalpId;generation=scalpGeneration;epoch=feedEpoch;rev=revision;end=f.bars.lastKey();peer=researchPeer(f.market);if(end==scalpEnd&&(now-scalpAttempt<60000||scalpPublished==end+MIN))return;scalpEnd=end;scalpAttempt=now;}
         evaluationAudit.begin(EvaluationAudit.Family.CSCALP);EvaluationAudit.Exit exit=EvaluationAudit.Exit.DISCARDED_BEFORE_DECISION;
@@ -308,7 +321,10 @@ public final class Engine implements AutoCloseable {
         Map<String,NavigableMap<Long,Bar>> attemptInputs=new LinkedHashMap<>();attemptInputs.put(id,own);attemptInputs.put(peer,related);
         ModelInputIdentity input=captureIdentity(Collections.emptyMap(),attemptInputs,now);
         List<ModelAttemptJournal.Event> observed=new ArrayList<>();
-        synchronized(this){if(closed||scenarioFinalized||generation!=scalpGeneration||epoch!=feedEpoch||rev!=revision||ingressGaps.get()!=0||!id.equals(scalpId)){scalpAttempt=0;return;}Feed f=feeds.get(id);if(f==null||f.bars.isEmpty()||f.bars.lastKey()!=end)return;
+        boolean mayWrite=result!=null&&result.passed&&result.historicalPathPassed()&&input!=null&&result.membership()!=null;
+        boolean admitted=publicationAdmission(mayWrite,()->{
+            if(closed||Thread.currentThread().isInterrupted()||scenarioFinalized||generation!=scalpGeneration||epoch!=feedEpoch||rev!=revision||ingressGaps.get()!=0||!id.equals(scalpId)){scalpAttempt=0;return false;}
+            Feed f=feeds.get(id);if(f==null||f.bars.isEmpty()||f.bars.lastKey()!=end)return false;
             long at=System.currentTimeMillis();
             if(scalpResult!=null&&(result==null||scalpResult.origin!=result.origin))endScenario("ORIGIN_REPLACED",at);
             scalpPublished=-1;String reason;
@@ -320,11 +336,12 @@ public final class Engine implements AutoCloseable {
             else if(freshQuote(f,at)==null)reason="QUOTE_UNAVAILABLE";
             else if(latchScenario(f,result,at,freshQuote(f,at))!=ScenarioGuard.State.CURRENT)reason="SCENARIO_NOT_CURRENT";
             else if(input==null||result.membership()==null)reason="PROVENANCE_UNAVAILABLE";
-            else if(store.scalpForecastWithEvidence(id,result,at,now,input)){scalpPublished=result.origin;reason="PUBLISHED";}
+            else if(mayWrite&&store.scalpForecastWithEvidence(id,result,at,now,input)){scalpPublished=result.origin;reason="PUBLISHED";}
             else reason="JOURNAL_REJECTED";
             addAttempt(observed,"CSCALP",id,reason,result==null?"cscalp-unknown":result.peer?"cscalp-knn-v1-peer":"cscalp-knn-v1-own",now,result==null?end+MIN:result.origin,at,result==null?0:result.train,result==null?0:result.test,result==null?0:result.anchor,result==null?null:result.low,result==null?null:result.median,result==null?null:result.high,result==null?null:result.membership());
             enqueueScenario(id,result==null?end+MIN:result.origin,at,"ATTEMPT",reason,scalpPublished==end+MIN,freshQuote(f,at),result==null||result.horizonScores().isEmpty()?null:result.horizonReport());
-            scalpResult=result;microResult=micro;scalpScore=score;if(experience!=null)experienceReport=ResearchExperience.report(experience);hypothesisReport=LeadLagStudy.report(lag,peer);graphReport=graph==null?"Граф: ошибка расчёта":graph.report();researchGraph=graph;}
+            scalpResult=result;microResult=micro;scalpScore=score;if(experience!=null)experienceReport=ResearchExperience.report(experience);hypothesisReport=LeadLagStudy.report(lag,peer);graphReport=graph==null?"Граф: ошибка расчёта":graph.report();researchGraph=graph;return true;});
+        if(!admitted)return;
         persistAttempts(observed,input);exit=EvaluationAudit.Exit.DECISION_STAGE_FINISHED;
         if(graph!=null){String archive=supervisor.run(StageMonitor.Task.LEDGER,()->{synchronized(ledger){if(closed||Thread.currentThread().isInterrupted())return null;try{ledger.record(id,graph,System.currentTimeMillis());return ledger.report(id);}catch(org.json.JSONException ex){throw new IllegalStateException("Evidence encoding",ex);}}});
             synchronized(this){if(!closed&&generation==scalpGeneration&&id.equals(scalpId)&&archive!=null)ledgerReport=archive;}}
@@ -646,7 +663,7 @@ public final class Engine implements AutoCloseable {
         return new org.json.JSONObject().put("schema","market-quality-v1").put("source_sha",com.enaclee.enaverse.BuildConfig.SOURCE_SHA)
             .put("session_started_ms",qualitySessionStarted).put("captured_ms",now).put("status",status)
             .put("scope","active markets only; current segment max 120 minutes; first-inspection session counters since activation; not exchange-wide completeness")
-            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("autoscalp_audit",autoAudit.json(now)).put("agent_lanes_quiesced",agents.terminated()).put("agent_lanes",agents.json()).put("pressure_compaction",pressureCompactionStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("model_attempt_status",attemptStatus).put("actual_cohort_status",cohortStatus).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("bar_writer_wait",barWriterWait.snapshot().json()).put("bar_publish_wait",barPublishWait.snapshot().json()).put("live_snapshot_lock_wait",liveSnapshotWait.snapshot().json()).put("live_snapshot_build",liveSnapshotBuild.snapshot().json()).put("view_build",viewBuild.snapshot().json()).put("flow_write_latency",flowWriteLatency.snapshot().json()).put("markets",rows);
+            .put("reconciled_rows_inserted_session",flowArchived).put("ingress_blocked_mask",ingressGaps.get()).put("rolling_observation_status",observationStatus).put("automatic_feature_status",automaticFeatureStatus).put("live_pressure_status",livePressureStatus).put("autoscalp_audit",autoAudit.json(now)).put("agent_lanes_quiesced",agents.terminated()).put("agent_lanes",agents.json()).put("pressure_compaction",pressureCompactionStatus).put("scenario_event_status",scenarioEventStatus).put("scenario_events_saved_session",scenarioRecorded).put("scenario_events_pending",scenarioPending.size()).put("scenario_events_dropped",scenarioDropped).put("evaluation_session",evaluationAudit.json()).put("model_attempt_status",attemptStatus).put("actual_cohort_status",cohortStatus).put("termination_reason",terminationReason).put("network_performance",finalNetworkPerformance==null?org.json.JSONObject.NULL:finalNetworkPerformance).put("chart_cpu_sample",lastChartPerformance==null?org.json.JSONObject.NULL:lastChartPerformance).put("resource_sample",deviceBudget.json()).put("sqlite_write_latency",writeLatency.snapshot().json()).put("engine_snapshot_latency",snapshotLatency.snapshot().json()).put("bar_writer_wait",barWriterWait.snapshot().json()).put("bar_publish_wait",barPublishWait.snapshot().json()).put("live_snapshot_lock_wait",liveSnapshotWait.snapshot().json()).put("live_snapshot_build",liveSnapshotBuild.snapshot().json()).put("view_build",viewBuild.snapshot().json()).put("flow_write_latency",flowWriteLatency.snapshot().json()).put("publication_store_wait",publicationStoreWait.snapshot().json()).put("publication_market_wait",publicationMarketWait.snapshot().json()).put("publication_market_hold",publicationMarketHold.snapshot().json()).put("markets",rows);
     }
     public synchronized String diagnostics(long now){return diagnostics(now,true);}
     /** Full or compact diagnostics for the operator. */
@@ -735,27 +752,36 @@ public final class Engine implements AutoCloseable {
         synchronized(this){
             if(closed||epoch!=feedEpoch||rev!=revision||ingressGaps.get()!=0)return;cacheReport=cache.report();qualityReport=DataQuality.report(quality)+"\nResearch CPU admission: "+admission;structures.clear();structures.putAll(ss);correlations.clear();correlations.putAll(cc);studies.clear();studies.putAll(ls);activities.clear();activities.putAll(aa);frames.clear();frames.putAll(tf);retests.clear();retests.putAll(rt);computed=rev;computeError="";computeMs=(System.nanoTime()-started)/1000000;computeCount++;lastComputedAt=System.currentTimeMillis();
             forecasts.keySet().retainAll(ff.keySet());
-            for(Map.Entry<String,Forecast.Result> x:ff.entrySet()){
-                String id=x.getKey();Feed f=feeds.get(id);Forecast.Result r=x.getValue();long at=System.currentTimeMillis();
+        }
+        // Release both locks between markets; recheck the original calculation identity
+        // after any disk wait. Already committed decisions still reach the sidecar.
+        boolean anyDecision=false,complete=true;
+        for(Map.Entry<String,Forecast.Result> x:ff.entrySet()){
+            String id=x.getKey();Forecast.Result r=x.getValue();
+            boolean mayWrite=r.available()&&input!=null&&r.membership()!=null;
+            boolean admitted=publicationAdmission(mayWrite,()->{
+                if(closed||Thread.currentThread().isInterrupted()||epoch!=feedEpoch||rev!=revision||ingressGaps.get()!=0){computed=-1;return false;}
+                Feed f=feeds.get(id);long at=System.currentTimeMillis();
                 Forecast.Result old=forecasts.get(id);
                 // Keep the original curve immutable until its horizon expires; never replace it with a revised calculation.
-                if(old!=null&&old.available()&&Objects.equals(published.get(id),old.origin)&&at<old.origin+Forecast.H*MIN){evaluationAudit.decision(EvaluationAudit.Family.FORECAST,"RETAINED_EXISTING_PUBLICATION");scores.put(id,retrospective.getOrDefault(id,"Ожидание"));continue;}
+                if(old!=null&&old.available()&&Objects.equals(published.get(id),old.origin)&&at<old.origin+Forecast.H*MIN){evaluationAudit.decision(EvaluationAudit.Family.FORECAST,"RETAINED_EXISTING_PUBLICATION");scores.put(id,retrospective.getOrDefault(id,"Ожидание"));return true;}
                 String reason=r.state;double anchor=0;
                 if(r.available()){
                     if(f==null||f.bars.isEmpty()||f.bars.lastKey()+MIN!=r.origin)reason="ORIGIN_CHANGED";
                     else if(f.instrument.view().blocksResearch(at))reason="INSTRUMENT_BLOCKED";
                     else if(freshQuote(f,at)==null)reason="QUOTE_UNAVAILABLE";
                     else if(input==null||r.membership()==null)reason="PROVENANCE_UNAVAILABLE";
-                    else if(store.forecastWithEvidence(id,r,at,f.bars.lastEntry().getValue().c,now,input)){
+                    else if(mayWrite&&store.forecastWithEvidence(id,r,at,f.bars.lastEntry().getValue().c,now,input)){
                         published.put(id,r.origin);forecasts.put(id,r);reason="PUBLISHED";anchor=f.bars.lastEntry().getValue().c;
                     }else reason="JOURNAL_REJECTED";
                     if(!"PUBLISHED".equals(reason)){forecasts.put(id,r.withheld("WAITING_FOR_PROSPECTIVE_JOURNAL"));if(at>=r.origin&&at-r.origin<25000)computed=-1;}
                 }else forecasts.put(id,r);
                 addAttempt(observed,"FORECAST",id,reason,"forecast-legacy",now,hist.get(id).lastKey()+MIN,at,r.train,r.test,anchor,r.low,r.median,r.high,r.membership());
-                scores.put(id,retrospective.getOrDefault(id,"Ожидание"));
-            }
+                scores.put(id,retrospective.getOrDefault(id,"Ожидание"));return true;
+            });
+            if(!admitted){complete=false;break;}anyDecision=true;
         }
-        persistAttempts(observed,input);exit=EvaluationAudit.Exit.DECISION_STAGE_FINISHED;changed();
+        persistAttempts(observed,input);if(complete||anyDecision)exit=EvaluationAudit.Exit.DECISION_STAGE_FINISHED;changed();
         }catch(RuntimeException|Error ex){exit=EvaluationAudit.Exit.FAILED;throw ex;}finally{evaluationAudit.end(EvaluationAudit.Family.FORECAST,exit==EvaluationAudit.Exit.DISCARDED_BEFORE_DECISION&&Thread.currentThread().isInterrupted()?EvaluationAudit.Exit.INTERRUPTED:exit);}
     }
     /** Drain scheduled producers before the final export checkpoint; expose timeout, do not claim completeness. */

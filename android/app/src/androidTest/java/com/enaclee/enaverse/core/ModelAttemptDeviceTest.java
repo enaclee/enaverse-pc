@@ -65,8 +65,8 @@ public class ModelAttemptDeviceTest {
             try(ModelAttemptJournal j=new ModelAttemptJournal(c,name)){
                 assertEquals(1,j.statusHistory(id,"",7,"","",now+2).getLong("total_observed_status_rows"));
                 assertEquals(3,j.getReadableDatabase().getVersion());
-                try(android.database.Cursor r=j.getReadableDatabase().rawQuery("EXPLAIN QUERY PLAN SELECT count(*) FROM attempts WHERE m=? AND observed>=? AND observed<=?",new String[]{id,"0",Long.toString(now+2)})){
-                    boolean indexed=false;while(r.moveToNext())indexed|=r.getString(3).contains("attempts_market_observed");assertTrue(indexed);
+                try(android.database.Cursor r=j.getReadableDatabase().rawQuery("EXPLAIN QUERY PLAN SELECT count(*) FROM attempts INDEXED BY attempts_market_observed WHERE m=? AND observed>=? AND observed<=?",new String[]{id,"0",Long.toString(now+2)})){
+                    boolean indexed=false;StringBuilder plan=new StringBuilder();while(r.moveToNext()){plan.append(r.getString(3)).append("\n");indexed|=r.getString(3).contains("attempts_market_observed");}assertTrue(plan.toString(),indexed);
                 }
             }
         }finally{c.deleteDatabase(name);}

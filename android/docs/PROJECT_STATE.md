@@ -1,3 +1,6 @@
+# R24 publication-admission candidate — 70029
+R23 #63 failed one API26 index-plan assertion; newer device suite and build passed. R24 corrects query access path and separates legacy admission lock wait from live market monitor. See [R24 publication admission](field-audit-2026-12-05/R24_PUBLICATION_ADMISSION.md). New CI required. Historical status below.
+
 # R23 research durability candidate — 70028
 R22 CI #62 passed. R23 removes ModelAttemptJournal lifetime quotas, migrates observed-time index and adds isolated ZIP recovery verification. See [R23 research durability](field-audit-2026-12-05/R23_RESEARCH_DURABILITY.md). New CI required. Historical status below.
 

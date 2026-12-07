@@ -49,6 +49,41 @@ public class StoreDeviceTest{
             for(String name:c.databaseList())if(name.startsWith(prefix))c.deleteDatabase(name);
         }
     }
+    @Test public void publicationWaitDoesNotHoldMarketMonitor()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String prefix="engine-admission-fixture-"+UUID.randomUUID();
+        Engine engine=new Engine(c,prefix+".db",prefix+".evidence");
+        java.util.concurrent.ExecutorService reader=java.util.concurrent.Executors.newSingleThreadExecutor();
+        Thread writer=null;
+        try{
+            engine.quiesceForFinalSnapshot();
+            java.lang.reflect.Field field=Engine.class.getDeclaredField("store");field.setAccessible(true);
+            Store store=(Store)field.get(engine);
+            java.util.concurrent.atomic.AtomicBoolean revised=new java.util.concurrent.atomic.AtomicBoolean();
+            java.util.concurrent.FutureTask<Boolean> task=new java.util.concurrent.FutureTask<>(()->engine.publicationAdmission(true,()->{
+                assertTrue(Thread.holdsLock(store));assertTrue(Thread.holdsLock(engine));return revised.get();
+            }));
+            synchronized(store){
+                writer=new Thread(task,"publication-lock-fixture");writer.start();
+                long end=android.os.SystemClock.elapsedRealtime()+3000;boolean waiting=false;
+                while(android.os.SystemClock.elapsedRealtime()<end&&!waiting){
+                    if(writer.getState()==Thread.State.BLOCKED)for(StackTraceElement x:writer.getStackTrace())if(x.getMethodName().equals("publicationAdmission"))waiting=true;
+                    if(!waiting)Thread.sleep(10);
+                }
+                assertTrue("publication waiting for Store",waiting);
+                assertTrue(reader.submit(()->engine.markets().stream().anyMatch(m->m.id.equals("linear:BTCUSDT"))).get(2,java.util.concurrent.TimeUnit.SECONDS));
+                assertTrue(reader.submit(()->engine.publicationAdmission(false,()->{
+                    assertTrue(Thread.holdsLock(engine));assertFalse(Thread.holdsLock(store));revised.set(true);return true;
+                })).get(2,java.util.concurrent.TimeUnit.SECONDS));
+                assertFalse(task.isDone());
+            }
+            assertTrue(task.get(5,java.util.concurrent.TimeUnit.SECONDS));
+            synchronized(engine){try{engine.publicationAdmission(true,()->true);fail("inverted lock order accepted");}catch(IllegalStateException expected){assertEquals("Publication lock order",expected.getMessage());}}
+        }finally{
+            if(writer!=null)writer.join(5000);reader.shutdownNow();engine.close();
+            for(String name:c.databaseList())if(name.startsWith(prefix))c.deleteDatabase(name);
+        }
+    }
     @Test public void migrationRetainsHistoryAndJournal(){
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="enacore-test-"+UUID.randomUUID()+".db";
         SQLiteDatabase old=c.openOrCreateDatabase(name,Context.MODE_PRIVATE,null);

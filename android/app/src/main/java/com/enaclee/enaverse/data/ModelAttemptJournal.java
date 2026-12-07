@@ -71,14 +71,16 @@ public final class ModelAttemptJournal extends SQLiteOpenHelper {
         if("NOT_PUBLISHED".equals(filter))where+=" AND status<>'PUBLISHED'";
         else if(!filter.isEmpty()){where+=" AND status=?";args.add(filter);}
         String[] params=args.toArray(new String[0]);org.json.JSONArray summary=new org.json.JSONArray(),details=new org.json.JSONArray();
+        // Explicit observed-time range access, including SQLite versions with different cost estimates.
+        String from=" FROM attempts INDEXED BY attempts_market_observed";
         long total=0;boolean summaryMore=false;
         SQLiteDatabase d=getReadableDatabase();d.beginTransactionNonExclusive();
         try{
-            try(Cursor c=d.rawQuery("SELECT count(*) FROM attempts"+where,params)){if(!c.moveToFirst())throw new IllegalStateException("Attempt count unavailable");total=c.getLong(0);}
-            try(Cursor c=d.rawQuery("SELECT status,count(*) AS n FROM attempts"+where+" GROUP BY status ORDER BY n DESC,status LIMIT 51",params)){
+            try(Cursor c=d.rawQuery("SELECT count(*)"+from+where,params)){if(!c.moveToFirst())throw new IllegalStateException("Attempt count unavailable");total=c.getLong(0);}
+            try(Cursor c=d.rawQuery("SELECT status,count(*) AS n"+from+where+" GROUP BY status ORDER BY n DESC,status LIMIT 51",params)){
                 while(c.moveToNext()){if(summary.length()==50){summaryMore=true;break;}summary.put(new org.json.JSONObject().put("status",c.getString(0)).put("count",c.getLong(1)));}
             }
-            try(Cursor c=d.rawQuery("SELECT build,family,model,slot,origin,calculation,observed,status,train,test,input_sha,training_sha,output_sha FROM attempts"+where+" ORDER BY observed DESC,build,family,slot,status LIMIT 50",params)){
+            try(Cursor c=d.rawQuery("SELECT build,family,model,slot,origin,calculation,observed,status,train,test,input_sha,training_sha,output_sha"+from+where+" ORDER BY observed DESC,build,family,slot,status LIMIT 50",params)){
                 while(c.moveToNext())details.put(new org.json.JSONObject().put("build",c.getString(0)).put("family",c.getString(1)).put("model",c.getString(2)).put("slot",c.getLong(3)).put("origin",c.getLong(4)).put("calculation",c.getLong(5)).put("observed",c.getLong(6)).put("status",c.getString(7)).put("train",c.getInt(8)).put("test",c.getInt(9)).put("input_sha",c.getString(10)).put("training_sha",c.isNull(11)?org.json.JSONObject.NULL:c.getString(11)).put("output_sha",c.isNull(12)?org.json.JSONObject.NULL:c.getString(12)));
             }
             d.setTransactionSuccessful();

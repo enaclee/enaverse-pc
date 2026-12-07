@@ -756,6 +756,7 @@ public final class Engine implements AutoCloseable {
     }
     /** Drain scheduled producers before the final export checkpoint; expose timeout, do not claim completeness. */
     public void quiesceForFinalSnapshot(){agents.close();}
+    public boolean producersTerminated(){return agents.terminated();}
     @Override public void close(){
         synchronized(this){closed=true;listener=()->{};}agents.close();
         finishScenarioEvents();synchronized(scenarioFlushLock){scenarioEvents.close();}

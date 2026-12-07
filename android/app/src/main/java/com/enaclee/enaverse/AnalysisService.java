@@ -16,12 +16,14 @@ public final class AnalysisService extends Service {
     private static volatile String lastTermination="Не зафиксировано";
     private volatile long startupMs=-1;
     private static volatile String qualityStatus="Не зафиксировано";
-    private static boolean maintenance=false;
+    private static volatile boolean maintenance=false;
+    // Shared across service instances; fail closed if a prior producer did not stop.
+    private static volatile boolean writersQuiescent=true;
     public static boolean maintenance(){return maintenance;}
     public interface Maintenance {void run()throws Exception;}
     public static boolean maintain(AnalysisService service,Maintenance task,java.util.function.Consumer<String> done){
         if(maintenance||service==null||service.active())return false;maintenance=true;
-        worker.execute(()->{String error=null;try{task.run();}catch(Exception e){error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}final String result=error;new Handler(Looper.getMainLooper()).post(()->{maintenance=false;done.accept(result);});});return true;
+        worker.execute(()->{String error=null;try{if(!writersQuiescent)throw new IllegalStateException("Предыдущие рабочие потоки не завершены; экспорт отменён, исходные данные сохранены. Перезапустите приложение.");task.run();}catch(Exception e){error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}final String result=error;new Handler(Looper.getMainLooper()).post(()->{maintenance=false;done.accept(result);});});return true;
     }
     /** UI thread: stop first, then queue export behind every start/teardown on the same worker.
      * User action explicitly requests a stopped snapshot; do not silently restart analysis. */
@@ -61,6 +63,8 @@ public final class AnalysisService extends Service {
         worker.execute(()->{
             Engine local=null;BybitFeed network=null;
             try{
+                if(!writersQuiescent)throw new IllegalStateException("Предыдущая сессия не завершена; требуется перезапуск процесса");
+                writersQuiescent=false;
                 local=new Engine(getApplicationContext());writeQuality(local,"INCOMPLETE_SESSION");EventRecorder recorder=null;
                 if(captureMarket!=null){
                     try{boolean known=false;for(com.enaclee.enaverse.core.Market m:local.markets())if(m.id.equals(captureMarket))known=true;if(!known)throw new IllegalArgumentException("Unknown active market");
@@ -68,20 +72,40 @@ public final class AnalysisService extends Service {
                     }catch(Exception ex){captureStatus="Запись не запущена: "+ex.getClass().getSimpleName();}
                 }
                 network=new BybitFeed(local,recorder,getApplicationContext(),archiveMarket);
-                if(!active||destroyed||g!=generation){network.close();local.close();return;}
+                if(!active||destroyed||g!=generation){finishStop(local,network,"START_CANCELLED");return;}
                 network.start();
-                synchronized(this){if(!active||destroyed||g!=generation){network.close();local.close();return;}engine=local;feed=network;startupMs=Math.max(0,SystemClock.elapsedRealtime()-startup);status="LIVE · Аналитическое ядро запущено";}
-            }catch(Exception e){if(network!=null)network.close();if(local!=null)local.close();if(g==generation){String error="Ошибка запуска: "+e.getClass().getSimpleName()+": "+e.getMessage();new Handler(Looper.getMainLooper()).post(()->{if(g==generation){halt();status=error;}});}}
+                boolean admitted;
+                synchronized(this){admitted=active&&!destroyed&&g==generation;if(admitted){engine=local;feed=network;startupMs=Math.max(0,SystemClock.elapsedRealtime()-startup);status="LIVE · Аналитическое ядро запущено";}}
+                // Never wait for socket/SQLite shutdown under the service monitor (UI lifecycle).
+                if(!admitted)finishStop(local,network,"START_CANCELLED");
+            }catch(Exception e){if(network!=null||local!=null)finishStop(local,network,"START_FAILED");if(g==generation){String error="Ошибка запуска: "+e.getClass().getSimpleName()+": "+e.getMessage();new Handler(Looper.getMainLooper()).post(()->{if(g==generation){halt();status=error;}});}}
         });
         return START_NOT_STICKY;
     }
     private synchronized void shutdown(){
         active=false;generation++;Engine old=engine;BybitFeed net=feed;engine=null;feed=null;status="Остановлено";
         final String reason=lastTermination;
-        if(old!=null||net!=null)worker.execute(()->{try{if(net!=null)net.close();}finally{if(old!=null){try{
-            org.json.JSONObject perf=null;try{if(net!=null)perf=net.performanceJson();}catch(org.json.JSONException ignored){}
-            old.terminationDiagnostics(reason,perf);old.quiesceForFinalSnapshot();writeQuality(old,"STOPPED_SNAPSHOT");
-        }finally{old.close();}}}});
+        if(old!=null||net!=null)worker.execute(()->finishStop(old,net,reason));
+    }
+    private void finishStop(Engine old,BybitFeed net,String reason){
+        writersQuiescent=false;boolean drained=false,closedCleanly=false;
+        try{
+            try{if(net!=null)net.close();}finally{
+                if(old!=null){
+                    org.json.JSONObject perf=null;try{if(net!=null)perf=net.performanceJson();}catch(org.json.JSONException ignored){}
+                    old.quiesceForFinalSnapshot();
+                    drained=(net==null||net.terminated())&&old.producersTerminated();
+                    old.terminationDiagnostics(drained?reason:reason+" · PRODUCER_DRAIN_INCOMPLETE",perf);
+                    writeQuality(old,drained?"STOPPED_SNAPSHOT":"RUNNING_CHECKPOINT");
+                }else drained=net==null||net.terminated();
+            }
+        }catch(RuntimeException ex){qualityStatus="STOP_FAILED "+ex.getClass().getSimpleName();}
+        finally{
+            try{if(old!=null)old.close();closedCleanly=true;}
+            catch(RuntimeException ex){qualityStatus="CLOSE_FAILED "+ex.getClass().getSimpleName();}
+            writersQuiescent=closedCleanly&&drained&&(net==null||net.terminated())&&(old==null||old.producersTerminated());
+            if(!writersQuiescent)qualityStatus="PRODUCER_DRAIN_INCOMPLETE · экспорт заблокирован";
+        }
     }
     private void writeQuality(Engine e,String state){
         try{if(e.persistMarketQuality(state))qualityStatus=state;}

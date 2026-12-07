@@ -93,6 +93,7 @@ public final class EventRecorder implements AutoCloseable {
     public synchronized String report(){
         return market+" · "+reason+" · записано "+written+" / предложено "+offered+" · пропущено рекордером "+dropped+" · очередь "+queue.size()+" · "+bytes+" байт"+(finished?" · файл завершён":" · файл не подтверждён как завершённый")+" · "+file.getName();
     }
+    public boolean terminated(){return !worker.isAlive();}
     @Override public void close(){
         stop("STOPPED",false);
         try{worker.join(5000);}catch(InterruptedException e){Thread.currentThread().interrupt();}

@@ -24,7 +24,7 @@ public final class BybitFeed implements AutoCloseable {
     private final IngressPartitions ingress=new IngressPartitions(1024,8*1024*1024,256*1024);
     private final LatencyWindow queueLatency=new LatencyWindow(1024),applyLatency=new LatencyWindow(1024);
     private boolean started;
-    public org.json.JSONObject performanceJson()throws org.json.JSONException{org.json.JSONObject parts=new org.json.JSONObject();for(Channel c:channels.values())parts.put(c.category,new org.json.JSONObject().put("queue_wait",c.waitLatency.snapshot().json()).put("apply",c.workLatency.snapshot().json()).put("worker_alive",c.worker!=null&&c.worker.isAlive()));return new org.json.JSONObject().put("captured_ms",System.currentTimeMillis()).put("queue_wait",queueLatency.snapshot().json()).put("apply",applyLatency.snapshot().json()).put("ingress",ingress.json()).put("channel_latency",parts);}
+    public org.json.JSONObject performanceJson()throws org.json.JSONException{org.json.JSONObject parts=new org.json.JSONObject();for(Channel c:channels.values())parts.put(c.category,new org.json.JSONObject().put("queue_wait",c.waitLatency.snapshot().json()).put("apply",c.workLatency.snapshot().json()).put("worker_alive",c.worker!=null&&c.worker.isAlive()));return new org.json.JSONObject().put("captured_ms",System.currentTimeMillis()).put("queue_wait",queueLatency.snapshot().json()).put("apply",applyLatency.snapshot().json()).put("ingress",ingress.json()).put("channel_latency",parts).put("producers_terminated",terminated()).put("rest_terminated",rest.isTerminated()).put("timer_terminated",timer.isTerminated()).put("recorder_terminated",recorder==null||recorder.terminated());}
     public String performanceReport(){return ingress.report()+"\nQueue "+queueLatency.snapshot().report()+"\nApply "+applyLatency.snapshot().report();}
     private final class Channel{
         final String category;volatile WebSocket ws;volatile long last=0;volatile int generation=0;int attempt=0;boolean pending=false,opened=false;long openedAt=0;final FeedRepairPolicy repair=new FeedRepairPolicy();final SubscriptionTracker subscriptions=new SubscriptionTracker();final Set<String> initialRequests=new HashSet<>();
@@ -387,6 +387,8 @@ public final class BybitFeed implements AutoCloseable {
     private boolean savePlan(String key,HistoryPlan p)throws JSONException{
         return checkpoints.edit().putString(key,new JSONObject().put("floor",p.floor).put("end",p.end).put("cursor",p.cursor).toString()).commit();
     }
+    /** All producers with possible local writes have actually exited. */
+    public boolean terminated(){if(!closed||!timer.isTerminated()||!rest.isTerminated()||recorder!=null&&!recorder.terminated())return false;for(Channel c:channels.values())if(c.worker!=null&&c.worker.isAlive())return false;return true;}
     @Override public void close(){
         synchronized(this){if(closed)return;closed=true;}
         ingress.close();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();
@@ -394,6 +396,7 @@ public final class BybitFeed implements AutoCloseable {
         for(Channel c:channels.values())c.stop();
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
         for(Channel c:channels.values()){Thread w=c.worker;if(w==null||w==Thread.currentThread())continue;try{long left=deadline-System.nanoTime();if(left>0)w.join(Math.max(1,TimeUnit.NANOSECONDS.toMillis(left)));}catch(InterruptedException e){Thread.currentThread().interrupt();break;}}
+        try{for(ExecutorService executor:new ExecutorService[]{timer,rest})executor.awaitTermination(Math.max(0,deadline-System.nanoTime()),TimeUnit.NANOSECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
         client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();
     }
 }

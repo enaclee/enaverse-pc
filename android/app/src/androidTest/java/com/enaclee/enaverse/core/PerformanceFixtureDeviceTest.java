@@ -33,6 +33,23 @@ public class PerformanceFixtureDeviceTest{
             assertEquals(0,j.getJSONObject("partitions").getJSONObject("linear").getLong("loss"));
         }finally{p.close();}
     }
+    @Test public void rawFrameAccountingBalancesOverflowReconnectAndShutdown()throws Exception{
+        IngressQueue q=new IngressQueue(2,20,10);q.advance("spot",1);
+        assertTrue(q.offer("spot",1,"a",1,1));assertTrue(q.offer("spot",1,"b",1,2));
+        assertEquals("a",q.take().raw);
+        assertTrue(q.offer("spot",1,"c",1,3));assertFalse(q.offer("spot",1,"d",1,4));
+        q.done(false,false);assertTrue(q.take().gap);
+        assertFalse(q.offer("spot",1,"poison",1,5));q.advance("spot",2);
+        assertFalse(q.offer("spot",1,"old",1,6));assertTrue(q.offer("spot",2,"snapshot",1,7));
+        q.advance("spot",3);assertTrue(q.offer("spot",3,"new",1,8));
+        assertEquals("new",q.take().raw);q.done(true,false);
+        assertTrue(q.offer("spot",3,"end",1,9));q.close();assertFalse(q.offer("spot",3,"closed",1,10));
+        org.json.JSONObject j=q.accounting();
+        assertTrue(j.getBoolean("offered_balanced"));assertTrue(j.getBoolean("accepted_balanced"));assertTrue(j.getBoolean("taken_balanced"));
+        assertEquals(2,j.getLong("evicted_gap"));assertEquals(1,j.getLong("evicted_generation"));assertEquals(1,j.getLong("evicted_shutdown"));
+        assertEquals(1,j.getLong("rejected_overflow"));assertEquals(1,j.getLong("rejected_poisoned"));assertEquals(1,j.getLong("rejected_stale"));assertEquals(1,j.getLong("rejected_closed"));
+        assertEquals(0,j.getLong("in_flight"));assertEquals(0,j.getLong("unexpected_done"));
+    }
     @Test public void concurrentBoundedQueueShutdown()throws Exception{
         IngressQueue q=new IngressQueue(32,4096,128);ExecutorService worker=Executors.newSingleThreadExecutor();CountDownLatch entered=new CountDownLatch(1);
         try{Future<Integer> future=worker.submit(()->{entered.countDown();int count=0;for(IngressQueue.Frame f;(f=q.take())!=null;){count++;if(!f.gap)q.done(true,false);}return count;});

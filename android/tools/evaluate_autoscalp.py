@@ -8,6 +8,7 @@ import tempfile
 import io
 import json
 import math
+import re
 import zipfile
 
 LIMIT = 512 * 1024 * 1024
@@ -16,23 +17,49 @@ TRACKS = {"NONOVERLAP_TRAIN", "ROLLING_DISPLAY"}
 def finite(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
+# Shared with incremental_backup: payload budget is separate from metadata.
+MAX_ENTRIES = 1024
+MANIFEST_LIMIT = 4 * 1024 * 1024
+PATH = re.compile(r"[A-Za-z0-9_./-]{1,240}")
+HASH = re.compile(r"[0-9a-f]{64}")
+
 def verify(z, max_bytes=LIMIT):
-    names = z.namelist()
-    if len(names) != len(set(names)) or len(names) > 1025:
-        raise ValueError("Duplicate or too many ZIP entries")
-    if sum(x.file_size for x in z.infolist()) > max_bytes + 2 * 1024 * 1024:
-        raise ValueError("Archive exceeds bounded export size")
+    infos = z.infolist()
+    names = [x.filename for x in infos]
+    if len(names) != len(set(names)) or len(names) > MAX_ENTRIES + 1 or "manifest.json" not in names:
+        raise ValueError("Duplicate, missing manifest or too many ZIP entries")
+    if z.getinfo("manifest.json").file_size > MANIFEST_LIMIT:
+        raise ValueError("Manifest exceeds bounded metadata size")
+    if sum(x.file_size for x in infos if x.filename != "manifest.json") > max_bytes:
+        raise ValueError("Archive exceeds bounded payload size")
     manifest = json.loads(z.read("manifest.json"))
-    entries = manifest["entries"]
-    if len(entries) != len(names)-1 or set(names) != {"manifest.json"} | {e["path"] for e in entries}:
+    entries = manifest.get("entries") if isinstance(manifest, dict) else None
+    if not isinstance(entries, list) or len(entries) != len(names)-1:
+        raise ValueError("Manifest inventory mismatch")
+    seen = set()
+    name_set = set(names)
+    for e in entries:
+        if not isinstance(e, dict):
+            raise ValueError("Invalid manifest entry")
+        name, size, sha = e.get("path"), e.get("bytes"), e.get("sha256")
+        if (not isinstance(name, str) or not PATH.fullmatch(name)
+            or name == "manifest.json" or any(p in ("", ".", "..") for p in name.split("/"))
+            or name in seen or name not in name_set or not isinstance(size, int)
+            or isinstance(size, bool) or size < 0 or not isinstance(sha, str)
+            or not HASH.fullmatch(sha) or z.getinfo(name).file_size != size):
+            raise ValueError("Invalid manifest entry")
+        seen.add(name)
+    if name_set != {"manifest.json"} | seen:
         raise ValueError("Manifest inventory mismatch")
     for e in entries:
         h = hashlib.sha256()
         n = 0
         with z.open(e["path"]) as stream:
             for chunk in iter(lambda: stream.read(65536), b""):
-                h.update(chunk)
                 n += len(chunk)
+                if n > e["bytes"]:
+                    raise ValueError("Entry exceeds declared size")
+                h.update(chunk)
         if n != e["bytes"] or h.hexdigest() != e["sha256"]:
             raise ValueError("Checksum or size mismatch: "+e["path"])
     return manifest

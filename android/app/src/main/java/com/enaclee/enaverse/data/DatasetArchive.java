@@ -52,17 +52,31 @@ public final class DatasetArchive {
     }
     public static synchronized File save(File dir,ResearchDataset ds)throws IOException{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Dataset directory unavailable");
+        // Resolve immutable identity before admission: an existing verified dataset
+        // does not consume another file slot or require a temporary disk copy.
+        final class Counter extends OutputStream {
+            long size;
+            @Override public void write(int b){size++;}
+            @Override public void write(byte[] b,int off,int len){size+=len;}
+        }
+        Counter counter=new Counter();
+        String identity=write(ds,counter);
+        if(counter.size>MAX_BYTES)throw new IOException("Dataset byte limit");
+        File dest=new File(dir,"dataset-"+identity+".end");
+        if(dest.exists()){
+            open(dir,dest.getName());
+            return dest;
+        }
         File[] entries=dir.listFiles();if(entries==null||entries.length>=128)throw new IOException("Dataset file quota");
         long used=0;for(File f:entries)if(f.isFile())used+=f.length();
-        if(used+MAX_BYTES>TOTAL_BYTES||dir.getUsableSpace()<128L*1024*1024+MAX_BYTES)throw new IOException("Dataset storage quota");
+        if(used+counter.size>TOTAL_BYTES||dir.getUsableSpace()<128L*1024*1024+counter.size)throw new IOException("Dataset storage quota");
         File tmp=File.createTempFile("dataset-",".pending",dir);
         try{
             String hash;try(FileOutputStream file=new FileOutputStream(tmp);BufferedOutputStream out=new BufferedOutputStream(file)){hash=write(ds,out);out.flush();file.getFD().sync();}
-            if(tmp.length()>MAX_BYTES)throw new IOException("Dataset byte limit");
+            if(tmp.length()!=counter.size||!identity.equals(hash))throw new IOException("Dataset changed during serialization");
             Verified check;try(InputStream in=new FileInputStream(tmp)){check=read(in);}
             if(!hash.equals(check.sha256))throw new IOException("Dataset readback mismatch");
-            File dest=new File(dir,"dataset-"+hash+".end");
-            if(dest.exists()){try(InputStream in=new FileInputStream(dest)){if(!hash.equals(read(in).sha256))throw new IOException("Existing dataset damaged");}return dest;}
+            if(dest.exists()){open(dir,dest.getName());return dest;}
             if(!tmp.renameTo(dest))throw new IOException("Dataset commit failed");
             return dest;
         }finally{if(tmp.exists())tmp.delete();}

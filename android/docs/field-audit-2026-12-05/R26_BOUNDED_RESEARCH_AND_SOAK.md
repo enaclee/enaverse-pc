@@ -1,0 +1,11 @@
+# R26 — bounded research audit and simulated endurance (70031)
+Includes all R25 durability changes, with static lifecycle event path correction (8ac22ce). R25 run #66 is pending at preparation time. R26 must pass build and both device suites before acceptance.
+
+## Holdout registry
+Schema 1 -> 2 adds index (m,start,end), no row rewrites. Remove 64 trial lifetime and 32 MiB lifetime aggregate quotas. Stream trial metadata in market/time order, verify every stored manifest/report one at a time and detect overlapping reservations with running end per market. Keep strict verify-all before admission and immutable reservation before evaluation. No reused, corrupt or unsealed interval becomes eligible. Keep per-report size and free-space reserve. History verifies all, displays at most 32 detailed records and complete aggregate counts; older details remain in DB/ZIP. Read back newly sealed result by primary key instead of rereading full registry. Audit time still grows with historical records; no claim constant runtime. Fixture populates 65 synthetic reserved intervals, migrates index from v1, verifies old overlap rejected and new disjoint trial persists. Does not manufacture market evidence.
+
+## Simulated endurance
+Unit fixture drives 34,560 five-second observations (two simulated days) through the actual AutoScalp implementation, varying price/flow, deliberate gaps, seven checkpoint restores. Verifies bounded retained training/residual windows, timeline cap, monotonic outcome identity, finite matured outcomes vs missing, target time, checkpoint size and restoration. Simulated time is not two days of device operation; no measurement of real Android thermal, ingress throughput or forecast skill.
+
+## Remaining
+On-device full ZIP still the safe default; offline incremental tool is not phone import/restore. Manual dataset/report/capture lifetime file limits, finite protocol and per-record bounds, 1024 ZIP entry safeguard and local offline verifier resource budget remain. Do not silently remove these without paged indexed archive design and compatibility testing. Independent market skill, real ARM thermal/jank/latency and actual months-long durability require field evidence. No automatic orders.

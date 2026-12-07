@@ -44,4 +44,28 @@ public class FrozenHoldoutDeviceTest{
             }
         }finally{c.deleteDatabase(name);}
     }
+    @Test public void streamingRegistryRetainsReservationsBeyondFormerLimit()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();String name="holdout-growth-"+UUID.randomUUID()+".db";
+        long start=1790000000000L/MIN*MIN;
+        try(HoldoutRegistry j=new HoldoutRegistry(c,name)){
+            android.database.sqlite.SQLiteDatabase db=j.getWritableDatabase();db.beginTransaction();
+            try{
+                for(int i=0;i<65;i++){
+                    long a=start+i*2*MIN,b=a+MIN;
+                    String manifest=new JSONObject().put("build",com.enaclee.enaverse.BuildConfig.SOURCE_SHA).put("fixed",new JSONObject().put("market","linear:BTCUSDT").put("dataset_sha",TestStrings.repeat('a',64)).put("test_start",a).put("test_end",b)).toString();
+                    StringBuilder hash=new StringBuilder();for(byte v:java.security.MessageDigest.getInstance("SHA-256").digest(manifest.getBytes(java.nio.charset.StandardCharsets.UTF_8)))hash.append(String.format(Locale.ROOT,"%02x",v&255));
+                    db.execSQL("INSERT INTO trials(id,m,start,end,registered,manifest) VALUES(?,?,?,?,?,?)",new Object[]{hash.toString(),"linear:BTCUSDT",a,b,a,manifest});
+                }
+                db.setTransactionSuccessful();
+            }finally{db.endTransaction();}
+            db.execSQL("DROP INDEX trials_market_window");db.setVersion(1);
+        }
+        try(HoldoutRegistry j=new HoldoutRegistry(c,name)){
+            assertEquals(2,j.getWritableDatabase().getVersion());
+            assertTrue(j.history().contains("Записей 65"));assertTrue(j.history().contains("без итога 65"));
+            try{j.requireUnused("linear:BTCUSDT",start,start+MIN);fail("Old reservation reusable");}catch(IllegalStateException expected){}
+            DatasetArchive.Verified v=verified(fixture(0,5));j.run(v);assertTrue(j.run(v).contains("без пересчёта"));
+            assertTrue(j.history().contains("Записей 66"));assertTrue(j.history().contains("проверено 1"));
+        }finally{c.deleteDatabase(name);}
+    }
 }

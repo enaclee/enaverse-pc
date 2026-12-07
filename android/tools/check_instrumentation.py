@@ -28,7 +28,7 @@ REQUIRED = {
     "RegimeForecastDeviceTest": {"actualRegimeForecastCausalFitAndTestMutation"},
     "ScalpV2DeviceTest": {"actualMatchedAnalogExperimentAndFutureMutation"},
     "ModelLibraryDeviceTest": {"deterministicArtifactCausalFitAndOod", "libraryDagDoesNotUseTestAndRetainsDenominator", "trainOnlyOnDeviceExcludesTestAndRefusesEmpty"},
-    "FrozenHoldoutDeviceTest": {"testPricesCannotAlterFitAndOverlappingTrialIsConsumed"},
+    "FrozenHoldoutDeviceTest": {"testPricesCannotAlterFitAndOverlappingTrialIsConsumed","streamingRegistryRetainsReservationsBeyondFormerLimit"},
     "WalkForwardDeviceTest": {"testPartitionMutationCannotChangeWalkForwardAndTrainIsPurged"},
     "ActualCohortDeviceTest": {"allSlotsRetainedAndSealSurvivesReopen", "cannotSealOrReplaceFuturePlan", "migrationRetainsOriginalSchedule"},
     "AtomicProvenanceDeviceTest": {"missingEvidenceRollsBackBothFamiliesAndLegacyRemainsUnknown", "v6MigrationRetainsLegacyAndV7EvidenceRoundTrips","publicationBeyondFormerCountQuotaStillCommitsAtomically"},

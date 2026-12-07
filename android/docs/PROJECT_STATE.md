@@ -1,3 +1,6 @@
+# R26 bounded research / endurance candidate — 70031
+Includes R25 and static lifecycle path fix. R26 adds streaming holdout audit, schema index migration and simulated two-day AutoScalp fixture. [R26 report](field-audit-2026-12-05/R26_BOUNDED_RESEARCH_AND_SOAK.md). New CI required. Historical status below.
+
 # R25 durability candidate — 70030
 R24 CI #64 passed. R25 removes selected lifetime journal quotas, retains protocol bounds, adds checked offline incremental backup/reconstruction. [R25 report](field-audit-2026-12-05/R25_DURABILITY_AND_BACKUP.md). New CI required. Historical status below.
 

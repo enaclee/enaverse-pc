@@ -11,10 +11,11 @@ import org.json.*;
 /** One local irreversible reservation per overlapping market TEST range, across builds and horizons.
  * Crash after reservation consumes the range; no rerun of an unsealed trial. Not tamper-proof. */
 public final class HoldoutRegistry extends SQLiteOpenHelper {
-    public static final String NAME="holdout-registry.db";private static final int CAP=64,MAX=1024*1024;public static final long TOTAL=32L*1024*1024;private final java.io.File location;
-    public HoldoutRegistry(Context c,String name){super(c,name,null,1);location=c.getDatabasePath(name);setWriteAheadLoggingEnabled(true);}
-    @Override public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE trials(id TEXT PRIMARY KEY,m TEXT NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,registered INTEGER NOT NULL,manifest TEXT NOT NULL,result TEXT,result_sha TEXT) WITHOUT ROWID");}
-    @Override public void onUpgrade(SQLiteDatabase d,int old,int next){throw new IllegalStateException("Unsupported holdout migration");}
+    public static final String NAME="holdout-registry.db";private static final int DETAIL_LIMIT=32,MAX=1024*1024;@Deprecated public static final long TOTAL=32L*1024*1024;private final java.io.File location;
+    public HoldoutRegistry(Context c,String name){super(c,name,null,2);location=c.getDatabasePath(name);setWriteAheadLoggingEnabled(true);}
+    @Override public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE trials(id TEXT PRIMARY KEY,m TEXT NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,registered INTEGER NOT NULL,manifest TEXT NOT NULL,result TEXT,result_sha TEXT) WITHOUT ROWID");createWindowIndex(d);}
+    private static void createWindowIndex(SQLiteDatabase d){d.execSQL("CREATE INDEX IF NOT EXISTS trials_market_window ON trials(m,start,end)");}
+    @Override public void onUpgrade(SQLiteDatabase d,int old,int next){if(old==1&&next==2){createWindowIndex(d);return;}throw new IllegalStateException("Unsupported holdout migration");}
     private static String sha(String p)throws Exception{return ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(p.getBytes(StandardCharsets.UTF_8)));}
     private static long size(String s){return s.getBytes(StandardCharsets.UTF_8).length;}
     private static String value(SQLiteDatabase d,String id,String column)throws Exception{
@@ -30,11 +31,8 @@ public final class HoldoutRegistry extends SQLiteOpenHelper {
         final String id,market,hash;final long start,end,registered;
         Trial(Cursor c){id=c.getString(0);market=c.getString(1);start=c.getLong(2);end=c.getLong(3);registered=c.getLong(4);hash=c.getString(5);}
     }
-    private static List<Trial> trials(SQLiteDatabase d){
-        List<Trial> out=new ArrayList<>();
-        try(Cursor c=d.rawQuery("SELECT id,m,start,end,registered,result_sha FROM trials ORDER BY registered DESC,id",null)){
-            while(c.moveToNext()){if(out.size()>=CAP)throw new IllegalStateException("Trial count exceeds quota");out.add(new Trial(c));}
-        }return out;
+    private static Trial find(SQLiteDatabase d,String id){
+        try(Cursor c=d.rawQuery("SELECT id,m,start,end,registered,result_sha FROM trials WHERE id=?",new String[]{id})){return c.moveToFirst()?new Trial(c):null;}
     }
     private static JSONObject verifyTrial(SQLiteDatabase d,Trial t)throws Exception{
         if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Registry audit interrupted");
@@ -67,10 +65,35 @@ public final class HoldoutRegistry extends SQLiteOpenHelper {
     private static long allocated(SQLiteDatabase d){
         try(Cursor c=d.rawQuery("SELECT coalesce(sum(length(CAST(manifest AS BLOB))+coalesce(length(CAST(result AS BLOB)), "+MAX+")),0) FROM trials",null)){c.moveToFirst();return c.getLong(0);}
     }
-    private static int overlaps(List<Trial> rows){
-        Map<String,List<Trial>> markets=new HashMap<>();
-        for(Trial t:rows)markets.computeIfAbsent(t.market,k->new ArrayList<>()).add(t);
-        int overlaps=0;for(List<Trial> list:markets.values()){list.sort(Comparator.comparingLong(t->t.start));long end=0;for(Trial t:list){if(t.start<end)overlaps++;end=Math.max(end,t.end);}}return overlaps;
+    /** Stream metadata and one bounded report at a time. Preserve verify-all and interval non-reuse. */
+    private static final class Scan{
+        long rows,sealed,pending,invalid,overlap;boolean found;JSONObject saved;String savedHash;
+        final StringBuilder details=new StringBuilder();
+    }
+    private static Scan scan(SQLiteDatabase d,String wanted,boolean strict)throws Exception{
+        Scan out=new Scan();String market=null;long end=Long.MIN_VALUE;
+        try(Cursor c=d.rawQuery("SELECT id,m,start,end,registered,result_sha FROM trials ORDER BY m,start,end,id",null)){
+            while(c.moveToNext()){
+                if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Registry audit interrupted");
+                Trial t=new Trial(c);out.rows++;
+                if(!Objects.equals(market,t.market)){market=t.market;end=Long.MIN_VALUE;}
+                if(t.start<end){out.overlap++;if(strict)throw new IllegalStateException("Registry overlap; review required");}
+                end=Math.max(end,t.end);
+                boolean detail=!strict&&out.rows<=DETAIL_LIMIT;
+                if(detail)out.details.append("\n\n").append(t.market).append(" · ").append(java.time.Instant.ofEpochMilli(t.start)).append(" — ").append(java.time.Instant.ofEpochMilli(t.end)).append("\n").append(t.id);
+                try{
+                    JSONObject checked=verifyTrial(d,t);
+                    if(checked==null){out.pending++;if(detail)out.details.append("\nRESERVED_NO_RESULT");}
+                    else{out.sealed++;if(detail)out.details.append("\nSEALED_CHECKED ").append(t.hash);}
+                    if(t.id.equals(wanted)){out.found=true;out.saved=checked;out.savedHash=t.hash;}
+                }catch(java.util.concurrent.CancellationException ex){throw ex;}
+                catch(Exception ex){
+                    if(strict)throw ex;out.invalid++;
+                    if(detail){String msg=String.valueOf(ex.getMessage());out.details.append("\nCORRUPT: ").append(ex.getClass().getSimpleName()).append(" · ").append(msg,0,Math.min(200,msg.length()));}
+                }
+            }
+        }
+        return out;
     }
     public synchronized void requireUnused(String market,long start,long end){
         if(start>=end)throw new IllegalArgumentException("Invalid development range");
@@ -84,23 +107,16 @@ public final class HoldoutRegistry extends SQLiteOpenHelper {
         if(manifest.getBytes(StandardCharsets.UTF_8).length>MAX)throw new IllegalStateException("Manifest quota");
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
-            List<Trial> existing=trials(d);
-            if(overlaps(existing)>0)throw new IllegalStateException("Registry overlap; review required");
-            JSONObject saved=null;boolean found=false;String savedHash=null;
-            for(Trial t:existing){
-                JSONObject r=verifyTrial(d,t);
-                if(t.id.equals(id)){found=true;saved=r;savedHash=t.hash;}
-            }
-            if(found){
+            Scan existing=scan(d,id,true);
+            if(existing.found){
                 if(!manifest.equals(value(d,id,"manifest")))throw new IllegalStateException("Manifest mismatch");
-                if(saved==null)throw new IllegalStateException("Период уже зарезервирован, итог отсутствует. Повторный запуск запрещён.");
-                return FrozenHoldout.report(saved)+"\nSHA-256: "+savedHash+"\nСохранённый итог, без пересчёта.";
+                if(existing.saved==null)throw new IllegalStateException("Период уже зарезервирован, итог отсутствует. Повторный запуск запрещён.");
+                return FrozenHoldout.report(existing.saved)+"\nSHA-256: "+existing.savedHash+"\nСохранённый итог, без пересчёта.";
             }
             try(Cursor c=d.rawQuery("SELECT 1 FROM trials WHERE m=? AND start<? AND end>? LIMIT 1",new String[]{v.dataset.market,Long.toString(v.dataset.end),Long.toString(v.dataset.validationEnd)})){
                 if(c.moveToFirst())throw new IllegalStateException("Пересекающийся TEST уже использован для этого рынка. Новый подбор запрещён.");
             }
-            try(Cursor c=d.rawQuery("SELECT count(*) FROM trials",null)){c.moveToFirst();if(c.getInt(0)>=CAP)throw new IllegalStateException("Trial quota; history retained");}
-            if(allocated(d)+size(manifest)+MAX>TOTAL||location.getParentFile()==null||location.getParentFile().getUsableSpace()<128L*1024*1024+2L*MAX)throw new IllegalStateException("Holdout storage quota; TEST not consumed");
+            if(location.getParentFile()==null||location.getParentFile().getUsableSpace()<128L*1024*1024+2L*MAX+size(manifest))throw new IllegalStateException("Holdout storage reserve; TEST not consumed");
             ContentValues row=new ContentValues();row.put("id",id);row.put("m",v.dataset.market);row.put("start",v.dataset.validationEnd);row.put("end",v.dataset.end);row.put("registered",System.currentTimeMillis());row.put("manifest",manifest);d.insertOrThrow("trials",null,row);
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
@@ -109,26 +125,16 @@ public final class HoldoutRegistry extends SQLiteOpenHelper {
         String p=result.toString();if(p.getBytes(StandardCharsets.UTF_8).length>MAX)throw new IllegalStateException("Report quota; reservation retained");
         String hash=sha(p);ContentValues r=new ContentValues();r.put("result",p);r.put("result_sha",hash);
         if(d.update("trials",r,"id=? AND result IS NULL",new String[]{id})!=1)throw new IllegalStateException("Immutable result conflict");
-        for(Trial t:trials(d))if(t.id.equals(id)){
-            JSONObject checked=verifyTrial(d,t);
-            if(checked==null)throw new IllegalStateException("Seal missing");
-            return FrozenHoldout.report(checked)+"\nSHA-256: "+hash;
-        }
-        throw new IllegalStateException("Seal readback missing");
+        Trial sealed=find(d,id);if(sealed==null)throw new IllegalStateException("Seal readback missing");
+        JSONObject checked=verifyTrial(d,sealed);
+        if(checked==null)throw new IllegalStateException("Seal missing");
+        return FrozenHoldout.report(checked)+"\nSHA-256: "+hash;
     }
     public synchronized String history()throws Exception{
         SQLiteDatabase d=getReadableDatabase();d.beginTransactionNonExclusive();
         try{
-            List<Trial> rows=trials(d);long used=allocated(d);int sealed=0,pending=0,invalid=0;
-            StringBuilder details=new StringBuilder();
-            for(Trial t:rows){
-                details.append("\n\n").append(t.market).append(" · ").append(java.time.Instant.ofEpochMilli(t.start)).append(" — ").append(java.time.Instant.ofEpochMilli(t.end)).append("\n").append(t.id);
-                try{JSONObject r=verifyTrial(d,t);if(r==null){pending++;details.append("\nRESERVED_NO_RESULT");}else{sealed++;details.append("\nSEALED_CHECKED ").append(t.hash);}}
-                catch(java.util.concurrent.CancellationException ex){throw ex;}
-                catch(Exception ex){invalid++;details.append("\nCORRUPT: ").append(ex.getClass().getSimpleName()).append(" · ").append(ex.getMessage());}
-            }
-            int overlap=overlaps(rows);
-            String result="Локальный реестр TEST · не слепой OOS\nЗаписей "+rows.size()+" / "+CAP+" · проверено "+sealed+" · без итога "+pending+" · повреждено "+invalid+" · пересечения "+overlap+"\nБюджет "+used+" / "+TOTAL+" байт (включая резерв). "+(invalid>0||overlap>0||used>TOTAL?"REVIEW_REQUIRED":"LOCAL_INTEGRITY_CHECKED")+"\nКонтроль хешей, структуры и пересчёт метрик из сохранённых окон. Не внешняя аттестация."+details;
+            Scan rows=scan(d,null,false);long used=allocated(d);
+            String result="Локальный реестр TEST · не слепой OOS\nЗаписей "+rows.rows+" · проверено "+rows.sealed+" · без итога "+rows.pending+" · повреждено "+rows.invalid+" · пересечения "+rows.overlap+"\nОбъём "+used+" байт (включая резерв). "+(rows.invalid>0||rows.overlap>0?"REVIEW_REQUIRED":"LOCAL_INTEGRITY_CHECKED")+"\nКонтроль хешей, структуры и пересчёт метрик из сохранённых окон. Не внешняя аттестация.\nПодробности первых "+Math.min(rows.rows,DETAIL_LIMIT)+" записей; весь реестр сохранён."+rows.details;
             d.setTransactionSuccessful();return result;
         }finally{d.endTransaction();}
     }

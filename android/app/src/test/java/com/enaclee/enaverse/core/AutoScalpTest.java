@@ -93,4 +93,29 @@ public class AutoScalpTest {
         assertEquals(2,DeviceBudget.learnerCapacity(4096*m,16*m,false));
         assertEquals(2,DeviceBudget.learnerCapacity(4096*m,256*m,true));
     }
+    @Test public void simulatedTwoDaySoakRetainsBoundedStateAcrossRestarts()throws Exception{
+        AutoScalp a=new AutoScalp();long t=1800000000000L;int samples=2*24*60*12;
+        long[] lastOrigin=new long[4];int matured=0,gaps=0,restarts=0;
+        for(int i=0;i<samples;i++){
+            t+=5000;if(i>0&&i%997==0){t+=20000;gaps++;}
+            boolean buy=Math.cos(i*.025)>=0;double price=100+.5*Math.sin(i*.025);
+            AutoScalp.Sample in=sample(t,price,buy?.8:-.8,i%11==0?(buy?-.8:.8):(buy?.8:-.8),buy?LiveMarketState.Direction.UP:LiveMarketState.Direction.DOWN);
+            AutoScalp.Frame f=a.step(t,in,false);
+            assertTrue(f.decisions.size()<=4);assertTrue(f.events.size()<=ScalpTimeline.CAP);
+            assertTrue(f.scores.get(2).ridgeTrainN<=AutoScalp.CAP);assertTrue(f.scores.get(2).ridgeCalN<=AutoScalp.CAP);
+            for(AutoScalp.Outcome o:f.outcomes){
+                int lane=o.forecast.rolling?3:o.forecast.horizon==15?0:o.forecast.horizon==30?1:2;
+                assertTrue(o.forecast.at>lastOrigin[lane]);lastOrigin[lane]=o.forecast.at;
+                if("MATURED".equals(o.status)){assertTrue(o.at>=o.forecast.target);assertTrue(Double.isFinite(o.actualBps));matured++;}
+                else assertFalse(Double.isFinite(o.actualBps));
+            }
+            if(i>0&&i%4320==0){
+                java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();a.writeMemory(new java.io.DataOutputStream(bytes),t);
+                assertTrue(bytes.size()<384*1024);
+                a=AutoScalp.readMemory(new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray())),t+5000);
+                assertEquals(t,a.restoredThrough());restarts++;
+            }
+        }
+        assertTrue(matured>samples/2);assertTrue(gaps>0);assertTrue(restarts>=7);
+    }
 }

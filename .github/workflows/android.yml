@@ -126,6 +126,12 @@ jobs:
           fi
           chmod 600 "$KEY"
           test -s "$KEY"
+          echo "ENA_DEBUG_KEYSTORE=$KEY" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/heads/android-field-audit-r09-focused-terminal ]]; then
+            CERT_HASH=$(keytool -exportcert -keystore "$KEY" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+            echo "Cached preview public certificate SHA-256: $CERT_HASH"
+            test "$CERT_HASH" = 5395c5f2fd7d43b0f3adf48fd0007e45e59a7bf1a1c3d410f68e9a5331113eb1
+          fi
       - name: Check architecture and source inventory
         run: python3 android/tools/audit.py
       - name: Inventory sources and lexical dependencies
@@ -153,6 +159,7 @@ jobs:
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           "$SDK/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk > preview-certificate.txt
+          cat preview-certificate.txt
           grep -Fx "Signer #1 certificate SHA-256 digest: 5395c5f2fd7d43b0f3adf48fd0007e45e59a7bf1a1c3d410f68e9a5331113eb1" preview-certificate.txt
       - name: Download original accepted APK for signer comparison
         if: github.ref == 'refs/heads/android-field-audit-r05-validation'

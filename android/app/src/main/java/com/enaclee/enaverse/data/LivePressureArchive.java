@@ -95,10 +95,14 @@ public final class LivePressureArchive {
         append(c,session,market,r,q,l1,s,frame,generation,null,Double.NaN);
     }
     public static boolean append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation,LiveCrossContext.Snapshot cross,double labelMid)throws Exception{
+        return append(c,session,market,r,q,l1,s,frame,generation,cross,labelMid,null);
+    }
+    public static boolean append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation,LiveCrossContext.Snapshot cross,double labelMid,MarketLinkStudy.Result btcLink)throws Exception{
         if(!Market.validId(market)||!session.matches("[a-f0-9-]{36}")||r.at<=0||Thread.currentThread().isInterrupted())throw new IOException("Invalid or interrupted capture");
         File dir=new File(c.getFilesDir(),DIR);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create pressure archive");
         if(dir.getUsableSpace()<256L*1024*1024)throw new IOException("Low free storage");
         JSONObject data=row(session,market,r,q,l1,s);
+        data.put("btc_link",btcLink==null?JSONObject.NULL:btcLink.json());
         data.put("quote_meta",quoteMeta(q)).put("l1_meta",quoteMeta(l1));
         if(frame!=null){LiveCrossContext.Pair pair=cross!=null&&cross.at==r.at&&cross.pair!=null&&cross.pair.status==LiveCrossContext.PairStatus.AVAILABLE?cross.pair:null;
             data.put("pair_context",pairContext(cross)).put("label_mid",finite(labelMid)).put("book_imbalance",q!=null&&q.depth==50?finite(q.imbalance):JSONObject.NULL).put("pair_basis_bps",pair==null?JSONObject.NULL:finite(pair.basisBps)).put("pair_return_difference_bps",pair==null?JSONObject.NULL:finite(pair.perpetualReturn3-pair.spotReturn3));}

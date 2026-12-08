@@ -147,6 +147,21 @@ public final class MarketPresentation{
         if(!frame.events.isEmpty()){ScalpTimeline.Event last=frame.events.get(frame.events.size()-1);out.append("\nПоследнее событие: ").append(eventLabel(last));}
         return out.toString();
     }
+    public static String marketLinks(Engine.View v,long now){
+        if(v==null)return "Ожидание синхронных данных рынков";
+        StringBuilder out=new StringBuilder(crossContext(v.crossObserved));
+        MarketLinkStudy.Result link=v.btcLink;
+        if(link==null||!link.fresh(now)||v.quote==null||!v.quote.fresh(now))out.append("\nBTC: недостаточно свежих синхронных данных");
+        else if(link.state.equals("SELF_REFERENCE"))out.append("\nBTC — опорный рынок; его собственный прогноз не замыкается на себя.");
+        else{
+            out.append("\nСвязь с BTC · ").append(link.leader.startsWith("spot")?"спот":"фьючерс");
+            if(Double.isFinite(link.correlation))out.append(String.format(Locale.US," · r = %+.2f",link.correlation));
+            out.append("\n").append(link.supported()?(link.conflict()?"Расхождение: движение пары противоречит исторической связи с BTC":"Связь прошла исторический экран; это не подтверждение будущего движения"):"Влияние BTC не подтверждено; самостоятельный расчёт пары сохраняется");
+            if(link.n>0)out.append(String.format(Locale.US,"\nОшибка связи / ноль / импульс пары: %.2f / %.2f / %.2f б.п. · n=%d",link.modelMae,link.zeroMae,link.momentumMae,link.n));
+            out.append("\nСравнение пересчитывается по закрытым минутам. Корреляция не доказывает причинность; прогноз не переписывается.");
+        }
+        return out.toString();
+    }
     public static String contextBrief(Engine.View v){
         if(v==null)return "Нет наблюдений";
         StringBuilder s=new StringBuilder();for(MarketContext.ClosedFrame f:v.closedFrames){

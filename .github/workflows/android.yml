@@ -117,7 +117,7 @@ jobs:
           set -euo pipefail
           KEY="$HOME/.android/debug.keystore"
           mkdir -p "$(dirname "$KEY")"
-          if [[ "$GITHUB_REF" == refs/heads/android-field-audit-r05-validation ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/android-field-audit-r05-validation || "$GITHUB_REF" == refs/heads/android-field-audit-r09-focused-terminal ]]; then
             test "${{ steps.debug-cache.outputs.cache-hit }}" = true || { echo "::error::Previous branch signing cache unavailable; do not generate replacement key."; exit 1; }
             test -s "$KEY"
           fi
@@ -146,6 +146,14 @@ jobs:
           ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
           ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
         run: bash tools/gradle_ci.sh :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Require preview signer continuity
+        if: github.ref == 'refs/heads/android-field-audit-r09-focused-terminal'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          "$SDK/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk > preview-certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: 5395c5f2fd7d43b0f3adf48fd0007e45e59a7bf1a1c3d410f68e9a5331113eb1" preview-certificate.txt
       - name: Download original accepted APK for signer comparison
         if: github.ref == 'refs/heads/android-field-audit-r05-validation'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -300,6 +308,14 @@ jobs:
           run-id: 47541386905
           github-token: ${{ github.token }}
           path: previous-70010
+      - name: Download exact previous preview for update test
+        if: github.ref == 'refs/heads/android-field-audit-r09-focused-terminal'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ENAVERSE-70033-ENDURANCE-PREVIEW
+          run-id: 47820242687
+          github-token: ${{ github.token }}
+          path: previous-preview
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -350,6 +366,14 @@ jobs:
           run-id: 47541386905
           github-token: ${{ github.token }}
           path: previous-70010
+      - name: Download exact previous preview for update test
+        if: github.ref == 'refs/heads/android-field-audit-r09-focused-terminal'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ENAVERSE-70033-ENDURANCE-PREVIEW
+          run-id: 47820242687
+          github-token: ${{ github.token }}
+          path: previous-preview
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -483,7 +507,7 @@ jobs:
           import hashlib,json,os,pathlib
           version=int(os.environ["EXPECTED_VERSION"])
           p=pathlib.Path(f"accepted/ENAVERSE-{version}-TEST.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.preview","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":False,"side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.preview","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_version_code":70033,"upgrade_scope":"API26/API35 exact APK update with disposable marker and SQLite bytes preserved","side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
           (cd accepted && sha256sum "ENAVERSE-${EXPECTED_VERSION}-TEST.apk" identity.json certificate.txt > SHA256SUMS)

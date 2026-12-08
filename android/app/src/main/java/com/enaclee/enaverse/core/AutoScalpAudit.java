@@ -3,7 +3,8 @@ import java.util.*;
 import org.json.*;
 /** Session accounting independent of the sampled archive; counters survive individual write failures in RAM. */
 public final class AutoScalpAudit {
-    private static final int CAP=128,PENDING_CAP=384;
+    private static final int CAP=128,PENDING_CAP=1024;
+    private final Map<String,Long> lastByMarket=new HashMap<>();
     private final String session;
     private final long started;
     private long attempts,saved,failed,skipped,missingSlots,clockRegressions,invalidInputs,memoryFailed,memorySaved,first=-1,last=-1,evictedErrors,pendingEvicted,retentionWarnings,decisions,outcomes,orphanOutcomes;
@@ -11,7 +12,13 @@ public final class AutoScalpAudit {
     private final LinkedHashMap<String,JSONObject> pending=new LinkedHashMap<>();
     private final LatencyWindow captureLatency=new LatencyWindow(128);
     public AutoScalpAudit(String session,long started){this.session=session;this.started=started;}
-    public synchronized void attempt(long at){attempts++;if(first<0)first=at;if(last>0){if(at<last)clockRegressions++;else missingSlots+=Math.max(0,at/5000-last/5000-1);}last=at;}
+    public synchronized void attempt(long at){attempt("legacy-selected",at);}
+    public synchronized void attempt(String market,long at){
+        attempts++;if(first<0)first=at;
+        Long prior=lastByMarket.put(market,at);
+        if(prior!=null){if(at<prior)clockRegressions++;else missingSlots+=Math.max(0,at/5000-prior/5000-1);}
+        last=at;
+    }
     public synchronized void skip(){skipped++;}
     private static String key(String market,AutoScalp.Forecast f){return market+":"+f.horizon+":"+f.at+":"+f.rolling;}
     public synchronized void saved(String market,long generation,AutoScalp.Frame frame,long duration,boolean retentionWarning){
@@ -48,6 +55,6 @@ public final class AutoScalpAudit {
             .put("invalid_input_rows",invalidInputs).put("memory_saved",memorySaved).put("memory_failed",memoryFailed).put("retention_warnings",retentionWarnings)
             .put("decisions",decisions).put("outcomes",outcomes).put("outcomes_without_tracked_decision",orphanOutcomes).put("unresolved_count",pending.size()).put("unresolved_tracking_evicted",pendingEvicted)
             .put("unresolved",p).put("recent_chart_samples",charts).put("recent_failures",f).put("failure_events_evicted",evictedErrors).put("capture_latency",captureLatency.snapshot().json())
-            .put("scope","session only; unresolved is not a forecast error; buckets are not independent samples");
+            .put("scope","session only; unresolved is not a forecast error; missing buckets counted per market; buckets are not independent samples");
     }
 }

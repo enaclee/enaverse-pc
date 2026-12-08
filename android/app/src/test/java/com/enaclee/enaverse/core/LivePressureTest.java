@@ -24,6 +24,9 @@ public class LivePressureTest {
         ChartTape.Snapshot snap=tape.snapshot("linear:BTCUSDT",T);
         LivePressure.Liquidity levels=LivePressure.liquidity(snap,"linear:BTCUSDT",T);
         assertNotNull(levels);assertEquals(99,levels.bid.price,0);assertEquals(102,levels.ask.price,0);
+        LivePressure.Liquidity direct=LivePressure.liquidity(book.levels(T,0),T,0);
+        assertNotNull(direct);assertEquals(levels.bid.price,direct.bid.price,0);assertEquals(levels.ask.price,direct.ask.price,0);
+        assertNull(LivePressure.liquidity(book.levels(T,0),T+2001,2001));
         assertNull(LivePressure.liquidity(snap,"spot:BTCUSDT",T));assertNull(LivePressure.liquidity(snap,"linear:BTCUSDT",T+2001));
     }
     @Test public void queueAndPriceDisagreementNotForecast(){

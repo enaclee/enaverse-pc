@@ -367,7 +367,7 @@ public final class MainActivity extends Activity {
         theme=btn(dark?"Светлая тема":"Тёмная тема");theme.setOnClickListener(v->{saveViewport();dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();build();render();});section(root,theme,-2);
         LinearLayout updates=card("Обновление приложения");
         updateStatus=text("Установлено: "+AppUpdater.installedName(this),13,true);updates.addView(updateStatus);
-        updateButton=btn("Проверить обновления");updateButton.setOnClickListener(v->checkUpdate());if(BuildConfig.APPLICATION_ID.equals("com.enaclee.enaverse"))updates.addView(updateButton);else updates.addView(text("Тестовая версия установлена отдельно. Старая версия и её данные не изменяются.",12,true));
+        updateButton=btn("Проверить обновления");updateButton.setOnClickListener(v->checkUpdate());if(BuildConfig.APPLICATION_ID.equals("com.enaclee.enaverse"))updates.addView(updateButton);else updates.addView(text("Тестовая Studio установлена отдельно. История прежней версии остаётся в ней и автоматически не переносится.",12,true));
         maintenanceStatus=text("",12,true);root.addView(maintenanceStatus);
         root=panels.get(Workspace.SETTINGS);
         LinearLayout diagnostics=card("Диагностика");diagToggle=btn(showDiag?"Свернуть":"Показать технические данные");diagnostics.addView(diagToggle);

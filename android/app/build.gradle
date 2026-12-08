@@ -8,7 +8,7 @@ android {
     defaultConfig {
         applicationId 'com.enaclee.enaverse'
         manifestPlaceholders = [enaAppLabel:'Enaverse']
-        if (System.getenv('ENA_SIDE_BY_SIDE') == '1') testApplicationId 'com.enaclee.enaverse.preview.test'
+        if (System.getenv('ENA_SIDE_BY_SIDE') == '1') testApplicationId 'com.enaclee.enaverse.studio.test'
         minSdk 26
         targetSdk 35
         def sourceSha = System.getenv('ENA_SOURCE_SHA') ?: 'UNKNOWN'
@@ -19,7 +19,7 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     if (System.getenv('ENA_SIDE_BY_SIDE') == '1') {
-        buildTypes { debug { applicationIdSuffix '.preview'; manifestPlaceholders = [enaAppLabel:'Enaverse'] } }
+        buildTypes { debug { applicationIdSuffix '.studio'; manifestPlaceholders = [enaAppLabel:'Enaverse Studio'] } }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     if (System.getenv('ENA_DEBUG_KEYSTORE')) {

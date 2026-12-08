@@ -130,7 +130,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/android-field-audit-r09-focused-terminal ]]; then
             CERT_HASH=$(keytool -exportcert -keystore "$KEY" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
             echo "Cached preview public certificate SHA-256: $CERT_HASH"
-            test "$CERT_HASH" = 5395c5f2fd7d43b0f3adf48fd0007e45e59a7bf1a1c3d410f68e9a5331113eb1
+            test "$CERT_HASH" = a3fdf35281cc5b99a90f2188b178c5888754e263f3f1f9d96afaf9f0f94e5e2e
           fi
       - name: Check architecture and source inventory
         run: python3 android/tools/audit.py
@@ -152,7 +152,7 @@ jobs:
           ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
           ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
         run: bash tools/gradle_ci.sh :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Require preview signer continuity
+      - name: Require pinned Studio signer
         if: github.ref == 'refs/heads/android-field-audit-r09-focused-terminal'
         shell: bash
         run: |
@@ -160,7 +160,7 @@ jobs:
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           "$SDK/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk > preview-certificate.txt
           cat preview-certificate.txt
-          grep -Fx "Signer #1 certificate SHA-256 digest: 5395c5f2fd7d43b0f3adf48fd0007e45e59a7bf1a1c3d410f68e9a5331113eb1" preview-certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: a3fdf35281cc5b99a90f2188b178c5888754e263f3f1f9d96afaf9f0f94e5e2e" preview-certificate.txt
       - name: Download original accepted APK for signer comparison
         if: github.ref == 'refs/heads/android-field-audit-r05-validation'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -315,7 +315,7 @@ jobs:
           run-id: 47541386905
           github-token: ${{ github.token }}
           path: previous-70010
-      - name: Download exact previous preview for update test
+      - name: Download exact previous preview for coexistence
         if: github.ref == 'refs/heads/android-field-audit-r09-focused-terminal'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -373,7 +373,7 @@ jobs:
           run-id: 47541386905
           github-token: ${{ github.token }}
           path: previous-70010
-      - name: Download exact previous preview for update test
+      - name: Download exact previous preview for coexistence
         if: github.ref == 'refs/heads/android-field-audit-r09-focused-terminal'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -501,26 +501,26 @@ jobs:
           TOOLS="$SDK/build-tools/35.0.0"
           test -x "$TOOLS/apksigner"
           BADGING="$("$TOOLS/aapt" dump badging device-apks/app-debug.apk)"
-          grep -F "package: name='com.enaclee.enaverse.preview' versionCode='$EXPECTED_VERSION'" <<< "$BADGING"
-          grep -Fx "application-label:'Enaverse'" <<< "$BADGING"
+          grep -F "package: name='com.enaclee.enaverse.studio' versionCode='$EXPECTED_VERSION'" <<< "$BADGING"
+          grep -Fx "application-label:'Enaverse Studio'" <<< "$BADGING"
           grep -F "sdkVersion:'26'" <<< "$BADGING"
           grep -F "targetSdkVersion:'35'" <<< "$BADGING"
           grep -F "application-debuggable" <<< "$BADGING"
           "$TOOLS/apksigner" verify --verbose --print-certs device-apks/app-debug.apk > certificate.txt
           mkdir accepted
-          cp device-apks/app-debug.apk "accepted/ENAVERSE-${EXPECTED_VERSION}-TEST.apk"
+          cp device-apks/app-debug.apk "accepted/ENAVERSE-${EXPECTED_VERSION}-STUDIO.apk"
           cp certificate.txt accepted/
           python3 - <<'PY'
           import hashlib,json,os,pathlib
           version=int(os.environ["EXPECTED_VERSION"])
-          p=pathlib.Path(f"accepted/ENAVERSE-{version}-TEST.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.preview","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_version_code":70033,"upgrade_scope":"API26/API35 exact APK update with disposable marker and SQLite bytes preserved","side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          p=pathlib.Path(f"accepted/ENAVERSE-{version}-STUDIO.apk")
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.studio","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":False,"legacy_preview_version":70033,"coexistence_scope":"API26/API35 separate Studio install; original and preview marker/SQLite bytes retained; no automatic history import","side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
-          (cd accepted && sha256sum "ENAVERSE-${EXPECTED_VERSION}-TEST.apk" identity.json certificate.txt > SHA256SUMS)
+          (cd accepted && sha256sum "ENAVERSE-${EXPECTED_VERSION}-STUDIO.apk" identity.json certificate.txt > SHA256SUMS)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ENAVERSE-${{ needs.build.outputs.version }}-ENDURANCE-PREVIEW
+          name: ENAVERSE-${{ needs.build.outputs.version }}-STUDIO-PREVIEW
           path: accepted/
           if-no-files-found: error
           retention-days: 30

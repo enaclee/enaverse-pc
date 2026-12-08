@@ -41,6 +41,8 @@ Validation status at initial commit: source inventory and diff whitespace checks
 - https://www.oanda.com/us-en/skills-and-insights/education/trading-asset-classes/forex/when-is-the-best-time-for-forex-trading/ — session overlap and liquidity context; clocks here deliberately use explicit local-time conventions.
 - https://developers.googleblog.com/making-it-easier-to-build-with-the-gemini-api-in-google-ai-studio/ — Studio workspace design reference, adapted to the existing native app.
 
-## APK update continuity
+## APK delivery and signing
 
-Sibling branch builds use a different debug signing cache and cannot update the existing preview. The final candidate is therefore built on the established `android-field-audit-r09-focused-terminal` branch. CI requires its existing signing cache and the public certificate fingerprint from accepted 70033. Both emulator jobs install the exact SHA-pinned 70033 APK, update with `adb install -r`, and verify a disposable marker and SQLite fixture remain byte-identical through instrumentation. No uninstall, data clearing, key export or signature bypass. This verifies emulator update continuity, not every user database or physical-device installation.
+The restored CI debug key does not match the accepted 70033 APK certificate. A compatible update of that legacy preview cannot be claimed. Studio uses the separate `com.enaclee.enaverse.studio` package and launcher label `Enaverse Studio`; Gradle explicitly uses the restored key path, with its public SHA-256 fingerprint pinned before and after the build. Missing or changed key blocks delivery.
+
+Both emulator jobs install exact SHA-pinned main 70010 and preview 70033 APKs, seed disposable markers/SQLite, install Studio separately and verify both legacy sandboxes remain intact through instrumentation. No uninstall, data clearing, signature bypass or automatic history import. Existing history stays in the old application; Studio begins with its own data. Deliver the accepted APK through GitHub Actions artifacts, per the owner's request.

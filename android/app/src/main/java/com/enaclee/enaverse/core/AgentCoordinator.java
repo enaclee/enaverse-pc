@@ -20,7 +20,7 @@ public final class AgentCoordinator implements AutoCloseable {
     public synchronized void start(Runnable market,Runnable scalp,Runnable flow,java.util.function.IntSupplier budget){start(market,()->{},scalp,flow,budget);}
     public synchronized void start(Runnable capture,Runnable compute,Runnable laboratory,Runnable maintenance,java.util.function.IntSupplier budget){
         if(started||closed)throw new IllegalStateException("coordinator lifecycle");started=true;
-        live.executor.scheduleWithFixedDelay(()->live.run(capture),0,5,TimeUnit.SECONDS);
+        live.executor.scheduleWithFixedDelay(()->live.run(capture),0,50,TimeUnit.MILLISECONDS);
         analytics.executor.scheduleWithFixedDelay(()->analytics.run(compute),0,5,TimeUnit.SECONDS);
         analytics.executor.scheduleWithFixedDelay(()->analytics.run(maintenance),15,15,TimeUnit.SECONDS);
         research.executor.scheduleWithFixedDelay(()->{

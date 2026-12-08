@@ -33,6 +33,14 @@ public final class LivePressure {
         }
         return bid==null&&ask==null?null:new Liquidity(last.at,bid,ask);
     }
+    /** Same observed L50 levels for every market, independent of the display tape. */
+    public static Liquidity liquidity(Book.Levels book,long now,long elapsed){
+        if(book==null||book.quote.depth!=50||!fresh(book.quote,now,elapsed))return null;
+        ChartTape.Level bid=null,ask=null;
+        for(double[] row:book.bids)if(Market.positive(row[0])&&Market.positive(row[1])&&(bid==null||row[1]>bid.quantity))bid=new ChartTape.Level(row[0],row[1],true);
+        for(double[] row:book.asks)if(Market.positive(row[0])&&Market.positive(row[1])&&(ask==null||row[1]>ask.quantity))ask=new ChartTape.Level(row[0],row[1],false);
+        return bid==null&&ask==null?null:new Liquidity(book.quote.publishedAt,bid,ask);
+    }
     private static double delta(LiveMarketState.Window w){
         if(!w.tradeObserved)return Double.NaN;
         double total=w.buyNotional+w.sellNotional;

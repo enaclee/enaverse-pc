@@ -9,7 +9,7 @@ adb wait-for-device
 # Some older emulator images refuse logcat -c even after boot; preserve the run and collect bounded logs on exit.
 if ! adb logcat -c 2>/dev/null; then echo "WARNING: could not clear logcat buffer; report may include emulator boot records." >&2; fi
 pkg=com.enaclee.enaverse
-if [[ "${GITHUB_REF:-}" == refs/heads/android-field-audit-r09-focused-terminal ]]; then
+if [[ "${GITHUB_REF:-}" == refs/heads/android-field-audit-r09-focused-terminal || "${GITHUB_REF:-}" == refs/heads/android-studio-sessions-cfd ]]; then
   pkg=com.enaclee.enaverse.preview
   original=previous-70010/ENAVERSE-70010-TEST.apk
   echo "82be84f55e4733ed8261e6dfb6fca6ea5605eab411367c563eaf9b3f3d9d7779  $original" | sha256sum -c -
@@ -53,7 +53,7 @@ expected_sha="${GITHUB_SHA:?Expected checked-out commit is required}"
 adb shell am instrument -w -r -e expected_sha "$expected_sha" -e upgrade_fixture "$upgrade" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$reports/instrumentation.log"
 python3 android/tools/check_instrumentation.py "$reports/instrumentation.log" --json "$reports/summary.json"
 mkdir -p "$reports/workspace-screens"
-for screen in market-offline market-chart-offline cscalp-offline export settings design-dark design-light design-fullscreen; do
+for screen in market-offline market-chart-offline cscalp-offline export settings design-dark design-light design-fullscreen gold-cfd; do
   adb exec-out run-as "$pkg" cat "files/workspace-screens/$screen.png" > "$reports/workspace-screens/$screen.png"
   test -s "$reports/workspace-screens/$screen.png"
 done

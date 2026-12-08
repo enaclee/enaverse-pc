@@ -92,6 +92,27 @@ public class WorkspaceDeviceTest{
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
         assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));
     }
+    @Test public void goldCfdNeverShowsProxyChartAndSessionsWorkOffline()throws Exception{
+        Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
+        MainActivity activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{
+            View root=activity.findViewById(android.R.id.content),chart=root.findViewWithTag("market-chart");
+            inst.runOnMainSync(()->{
+                assertNotNull(find(root,"Торговые сессии и ликвидность"));
+                findTextExact(root,"GOLD").performClick();
+                View cfd=find(root,"XAUUSD.s CFD");assertNotNull(cfd);cfd.performClick();
+                assertTrue(root.findViewWithTag("panel-CFD").isShown());assertFalse(chart.isShown());
+                assertTrue(findText(root,"прямой источник CFD пока недоступен").isShown());
+                assertTrue(findTextExact(root,"Открыть Bybit CFD").isShown());
+            });
+            screenshot(inst,"gold-cfd");
+            inst.runOnMainSync(()->{
+                findTextExact(root,"ETH").performClick();assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-CFD").isShown());
+                assertNotNull(findText(root,"Связи рынков"));
+                findTextExact(root,"BTC").performClick();
+            });
+        }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
+    }
     private static void assertTouchTargets(View view,int min){
         if(!view.isShown())return;
         if(view instanceof android.widget.Button){assertTrue("Touch width: "+((TextView)view).getText()+" "+view.getWidth(),view.getWidth()>=min);assertTrue("Touch height: "+((TextView)view).getText()+" "+view.getHeight(),view.getHeight()>=min);}

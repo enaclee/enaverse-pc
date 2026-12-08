@@ -131,9 +131,10 @@ public final class MarketPresentation{
         AutoScalp.Frame frame=v.autoScalp;
         StringBuilder out=new StringBuilder("AutoScalp +60с · ").append(autoKind(sample)).append("\nЭкспериментальная оценка, не подтверждённый прогноз");
         if(frame==null||now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return out.append("\nОжидание записанного расчёта").toString();
-        int i=AutoScalp.HORIZONS.length-1;AutoScalp.Forecast f=frame.compatible(AutoScalp.PRIMARY,now,sample);AutoScalp.Score score=frame.scores.get(i);
+        AutoScalpDisplay display=AutoScalpDisplay.from(v,now,android.os.SystemClock.elapsedRealtime());
+        int i=AutoScalp.HORIZONS.length-1;AutoScalp.Forecast f=display.forecast;AutoScalp.Score score=frame.scores.get(i);
         if(f!=null)out.append("\n").append(autoDirection(f)).append(" · цель: ").append(price(f.center())).append(" · ").append(price(f.low())).append("–").append(price(f.high())).append(" · ").append(f.model).append("\nВклад в оценку: ").append(autoFactors(f,7)).append("\nВклады модели не доказывают причинность.");
-        else out.append("\nНет активной оценки (набор / отмена / пауза)");
+        else out.append("\n").append(display.detail);
         out.append("\nКонтроль: ").append(autoQuality(frame.qualityState)).append(" · n=").append(frame.recentN).append(" · текущий режим n=").append(frame.recentKindN);
         if(frame.recentN>0)out.append(String.format(Locale.US,"\nНедавние ошибки Ridge / категории / ноль: %.2f / %.2f / %.2f б.п.",frame.recentRidgeMae,frame.recentCategoryMae,frame.recentZeroMae));
         if(frame.recentIntervalN>0)out.append("\nНедавнее покрытие контрольных интервалов: ").append(frame.recentHits).append("/").append(frame.recentIntervalN);

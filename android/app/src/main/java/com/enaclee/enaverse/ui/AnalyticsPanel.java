@@ -7,13 +7,18 @@ import com.enaclee.enaverse.core.*;
 import com.enaclee.enaverse.data.*;
 /** Optional observed indicators on the exact drawn chart frame. Research-only forecast remains withheld. */
 public final class AnalyticsPanel extends View{
-    public enum Mode{NONE,OI,BASIS,MOMENTUM,FORECAST}
+    public enum Mode{NONE,PRESSURE,OI,BASIS,MOMENTUM,FORECAST}
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final PressureSeries pressure=new PressureSeries();
     private Mode mode=Mode.NONE;private MarketChart.PanelFrame frame;private boolean dark=true;
     public void theme(boolean dark){this.dark=dark;postInvalidateOnAnimation();}
     public AnalyticsPanel(Context c){super(c);setTag("market-analytics-panel");setContentDescription("Дополнительная аналитика рынка");}
     public void mode(Mode m){mode=Objects.requireNonNull(m);setVisibility(m==Mode.NONE?GONE:VISIBLE);postInvalidateOnAnimation();}
-    public void update(MarketChart.PanelFrame f){frame=f;if(mode!=Mode.NONE)postInvalidateOnAnimation();}
+    public void update(MarketChart.PanelFrame f){frame=f;
+        if(f==null||f.snapshot==null)pressure.clear();
+        else if(mode==Mode.PRESSURE){LivePressure.Result r=f.snapshot.livePressure;long now=System.currentTimeMillis();
+            pressure.add(f.snapshot.market.id,r==null?0:r.at,now,r==null||r.quoteAgeMs<0||r.quoteAgeMs>2000?Double.NaN:r.spreadBps,r==null||r.trades5<5?Double.NaN:r.delta5,r==null||r.l1AgeMs<0||r.l1AgeMs>2000?Double.NaN:r.queue);}
+        if(mode!=Mode.NONE)postInvalidateOnAnimation();}
     public Mode mode(){return mode;}
     private void text(Canvas c,String s,float x,float y,float size,int color){p.setColor(color);p.setTextSize(size);c.drawText(s,x,y,p);}
     private static String num(double x){return String.format(Locale.US,"%.3g",x);}
@@ -24,31 +29,54 @@ public final class AnalyticsPanel extends View{
         ChartViewport.Time t=f.time;float ratio=w/f.width,left=t.left*ratio,right=t.right*ratio,top=30*d,bottom=h-14*d;
         if(right<=left||bottom<=top)return;
         switch(mode){
+            case PRESSURE: pressure(c,f,d,ink,blue);return;
             case OI:
-                text(c,"Open Interest · поле биржи, без конвертации",left,12*d,10*d,ink);
+                text(c,"OI · архив 1м / последнее поле биржи",left,12*d,10*d,ink);
                 if(!f.snapshot.market.category.equals("linear")){text(c,"OI доступен только для деривативов",left,26*d,10*d,ink);break;}
                 DerivativeState.Observation oi=f.snapshot.derivatives.get(DerivativeState.Field.OPEN_INTEREST);
                 text(c,oi.quality==DerivativeState.Quality.FRESH?"Последнее: "+num(oi.value)+" raw":"Последнее: "+oi.quality.name(),left,24*d,9*d,ink);
                 sampled(c,f,f.evidence==null?Collections.emptyList():f.evidence.oi,t,ratio,left,right,top,bottom,d,ink,blue,false);break;
             case BASIS:
-                text(c,"Spot / perpetual · базис mid, б.п.",left,12*d,10*d,ink);
+                text(c,"Spot / perpetual · архив 1м / живой базис",left,12*d,10*d,ink);
                 LiveCrossContext.Pair pair=f.snapshot.crossObserved==null?null:f.snapshot.crossObserved.pair;
-                text(c,pair!=null&&pair.status==LiveCrossContext.PairStatus.AVAILABLE?"Последнее: "+num(pair.basisBps)+" б.п.":"Нет синхронной текущей пары",left,24*d,9*d,ink);
+                text(c,pair!=null&&pair.status==LiveCrossContext.PairStatus.AVAILABLE&&System.currentTimeMillis()>=f.snapshot.crossObserved.at&&System.currentTimeMillis()-f.snapshot.crossObserved.at<=2000?"Последнее: "+num(pair.basisBps)+" б.п.":"Нет синхронной текущей пары",left,24*d,9*d,ink);
                 pairChart(c,f,t,ratio,left,right,top,bottom,d,ink,blue);break;
             case MOMENTUM:
                 text(c,"Momentum 5 · RMS 5/20 · ускорение",left,12*d,10*d,ink);
-                text(c,"Закрытые свечи · синий M / янтарный RMS",left,24*d,9*d,ink);
+                text(c,"Обновление на закрытии · M синий / RMS янтарный",left,24*d,9*d,ink);
                 momentum(c,f,t,ratio,left,right,top,bottom,d,ink,blue);break;
             case FORECAST:
-                text(c,"Качество прогнозной модели",left,12*d,10*d,ink);
-                text(c,"Нет допущенной к публикации модели",left,26*d,10*d,ink);
-                text(c,"Исторические аналоги ≠ вероятности",left,40*d,10*d,ink);
-                ScalpStudy.Result sr=f.snapshot.scalp;
-                if(sr!=null){text(c,"Ист. выборка: "+sr.train+" / "+sr.test+" · "+sr.neighbors+" аналогов",left,54*d,9*d,ink);text(c,sr.historicalPathPassed()?"Ист. экран +1…5м пройден; независимая оценка нужна":"Ист. экран +1…5м не пройден",left,68*d,9*d,ink);}
+                AutoScalpDisplay display=AutoScalpDisplay.from(f.snapshot,System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime());
+                text(c,"AutoScalp +60с · контроль ошибок",left,12*d,10*d,ink);
+                text(c,display.detail,left,27*d,9*d,ink);
+                AutoScalp.Frame model=f.snapshot.autoScalp;
+                if(model!=null){
+                    text(c,"Независимые по времени исходы: "+model.recentN,left,43*d,9*d,ink);
+                    if(model.recentN>0)text(c,"MAE модель / ноль: "+num(model.recentRidgeMae)+" / "+num(model.recentZeroMae)+" б.п.",left,58*d,9*d,ink);
+                    text(c,"Попадания в диапазон: "+model.recentHits+" / "+model.recentIntervalN,left,73*d,9*d,ink);
+                }
+                text(c,"Эксперимент · прибыльность не подтверждена",left,90*d,9*d,ink);
                 return;
             default:return;
         }
         if(f.selection>=t.start&&f.selection<t.end){float x=t.x(f.selection+t.width/2)*ratio;p.setColor(ink);c.drawLine(x,top,x,bottom,p);}
+    }
+    private void pressure(Canvas c,MarketChart.PanelFrame f,float d,int ink,int blue){
+        long now=System.currentTimeMillis();java.util.List<PressureSeries.Point> rows=pressure.points();
+        float left=6*d,right=getWidth()-8*d,top=43*d,bottom=getHeight()-22*d,middle=(top+bottom)/2;
+        PressureSeries.Point last=rows.isEmpty()?null:rows.get(rows.size()-1);
+        boolean fresh=last!=null&&now>=last.at&&now-last.at<=PressureSeries.GAP;
+        text(c,"Живой поток · последние 120с",left,12*d,10*d,ink);
+        text(c,fresh?"Спред "+num(last.spread)+" б.п. · возраст "+(now-last.at)+" мс":"Нет свежего согласованного потока",left,26*d,9*d,ink);
+        if(last==null)return;double max=.01;for(PressureSeries.Point row:rows)max=Math.max(max,row.spread);
+        c.save();c.clipRect(left,top,right,bottom);PressureSeries.Point prev=null;
+        for(PressureSeries.Point row:rows){float x=left+(row.at-(now-PressureSeries.WINDOW))/(float)PressureSeries.WINDOW*(right-left);
+            if(prev!=null&&row.at-prev.at<=PressureSeries.GAP){float px=left+(prev.at-(now-PressureSeries.WINDOW))/(float)PressureSeries.WINDOW*(right-left);
+                p.setColor(ink);c.drawLine(px,middle-5*d-(float)(prev.spread/max)*(middle-top-5*d),x,middle-5*d-(float)(row.spread/max)*(middle-top-5*d),p);
+                p.setColor(blue);c.drawLine(px,(middle+bottom)/2-(float)prev.delta*(bottom-middle)/2,x,(middle+bottom)/2-(float)row.delta*(bottom-middle)/2,p);
+                p.setColor(DesignSystem.amber(f.dark));c.drawLine(px,(middle+bottom)/2-(float)prev.queue*(bottom-middle)/2,x,(middle+bottom)/2-(float)row.queue*(bottom-middle)/2,p);
+            }prev=row;
+        }c.restore();text(c,"Верх: спред · низ: Δ сделок / дисбаланс L1",left,getHeight()-6*d,9*d,ink);
     }
     private void pairChart(Canvas c,MarketChart.PanelFrame f,ChartViewport.Time t,float ratio,float left,float right,float top,float bottom,float d,int ink,int blue){
         PairDynamics.Result r=PairDynamics.capture(f.evidence==null?Collections.emptyList():f.evidence.basis,t.start,t.end);

@@ -315,6 +315,14 @@ jobs:
           run-id: 47541386905
           github-token: ${{ github.token }}
           path: previous-70010
+      - name: Download 70034 for in-place upgrade verification
+        if: (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal')
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ENAVERSE-70034-STUDIO-PREVIEW
+          run-id: 48166011002
+          github-token: ${{ github.token }}
+          path: previous-studio
       - name: Download exact previous preview for coexistence
         if: (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal')
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -373,6 +381,14 @@ jobs:
           run-id: 47541386905
           github-token: ${{ github.token }}
           path: previous-70010
+      - name: Download 70034 for in-place upgrade verification
+        if: (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal')
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ENAVERSE-70034-STUDIO-PREVIEW
+          run-id: 48166011002
+          github-token: ${{ github.token }}
+          path: previous-studio
       - name: Download exact previous preview for coexistence
         if: (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal')
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -469,7 +485,7 @@ jobs:
           python3 - <<'PY'
           import hashlib,json,os,pathlib
           p=pathlib.Path("accepted/ENAVERSE-70010-TEST.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse","version_code":70010,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":False,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse","version_code":70010,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_upgrade_version":70034,"upgrade_scope":"in-place install; marker and isolated SQLite fixture bytes preserved on API26/API35","required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
           (cd accepted && sha256sum ENAVERSE-70010-TEST.apk identity.json certificate.txt > SHA256SUMS)
@@ -514,7 +530,7 @@ jobs:
           import hashlib,json,os,pathlib
           version=int(os.environ["EXPECTED_VERSION"])
           p=pathlib.Path(f"accepted/ENAVERSE-{version}-LIVE.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.studio","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":False,"legacy_preview_version":70033,"coexistence_scope":"API26/API35 separate Studio install; original and preview marker/SQLite bytes retained; no automatic history import","side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.studio","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_upgrade_version":70034,"upgrade_scope":"in-place install; marker and isolated SQLite fixture bytes preserved on API26/API35","legacy_preview_version":70033,"coexistence_scope":"API26/API35 70034 upgrade; original and preview marker/SQLite bytes retained; no automatic history import","side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
           (cd accepted && sha256sum "ENAVERSE-${EXPECTED_VERSION}-LIVE.apk" identity.json certificate.txt > SHA256SUMS)

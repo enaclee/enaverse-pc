@@ -54,6 +54,21 @@ PYFIXTURE
     echo "Legacy preview marker and SQLite bytes verified."
   }
   check_preview_data
+  previous_studio=previous-studio/ENAVERSE-70034-STUDIO.apk
+  echo "46745bebaab66171b10a4d4dc54124a7603e3a7a52eeff0a66922072a8e4ce5e  $previous_studio" | sha256sum -c -
+  adb install -t "$previous_studio" | tee "$reports/install-70034.log"
+  grep -Fxq Success "$reports/install-70034.log"
+  adb shell -T "run-as $pkg sh -c 'mkdir -p files databases && printf %s live-70034-preserved > files/live35-upgrade-marker.txt'"
+  adb shell -T "run-as $pkg sh -c 'cat > databases/live35-upgrade-fixture.db'" < "$fixture"
+  check_studio_data() {
+    local marker actual
+    marker=$(adb shell -T "run-as $pkg sh -c 'cat files/live35-upgrade-marker.txt'" | tr -d '\r')
+    test "$marker" = live-70034-preserved
+    actual=$(adb exec-out run-as "$pkg" cat databases/live35-upgrade-fixture.db | sha256sum | cut -d' ' -f1)
+    test "$actual" = "$fixture_sha"
+    echo "70034 in-place upgrade marker and SQLite bytes verified."
+  }
+  check_studio_data
   preview_coexist=true
 fi
 upgrade=false
@@ -61,12 +76,13 @@ if [[ -n "${3:-}" ]]; then
   bash android/tools/check_upgrade.sh "$3/app-debug.apk" "$apks/app-debug.apk" "$reports"
   upgrade=true
 else
-  adb install -t "$apks/app-debug.apk" | tee "$reports/install-app.log"
+  adb install -r -t "$apks/app-debug.apk" | tee "$reports/install-app.log"
 fi
 grep -Fxq Success "$reports/install-app.log"
 if [[ "$pkg" == com.enaclee.enaverse.studio ]]; then
   check_original_marker
   check_preview_data
+  check_studio_data
   isolated=$(adb shell -T "run-as $pkg sh -c 'if [ -e files/preview-coexist-marker.txt ] || [ -e files/studio-upgrade-marker.txt ] || [ -e databases/studio-upgrade-fixture.db ]; then echo PRESENT; else echo ABSENT; fi'" | tr -d '\r')
   if [[ "$isolated" != ABSENT ]]; then
     printf 'ERROR: preview app sandbox isolation check: %q\n' "$isolated" >&2
@@ -93,6 +109,7 @@ if [[ "$pkg" == com.enaclee.enaverse.studio ]]; then
 fi
 
 if [[ "$preview_coexist" == true ]]; then
+  check_studio_data > "$reports/70034-upgrade-preservation.txt"
   check_preview_data
   echo "Exact preview 70033 retained alongside Studio; marker and SQLite fixture bytes preserved through tests. No automatic history import." > "$reports/preview-coexistence-preservation.txt"
 fi

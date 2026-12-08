@@ -27,6 +27,6 @@ Sources reviewed 2026-12-09:
 
 ## Validation scope
 
-New JVM cases distinguish ready, calibration, replay and stale display states and verify pressure bounds, gaps and market isolation. An Android raster test exercises the actual production AutoScalp drawing method with an explicitly synthetic calibrated fixture at portrait dimensions, then verifies removal on stale input. Existing complete chart/gesture and workspace tests remain required on API26/API35. Synthetic fixtures verify implementation only, never predictive value.
+New JVM cases distinguish ready, calibration, replay and stale display states and verify pressure bounds, gaps and market isolation. An Android raster test exercises the actual production AutoScalp drawing method with an explicitly synthetic calibrated fixture at portrait dimensions, then verifies removal on stale input. Existing complete chart/gesture and workspace tests remain required on API26/API35. CI also installs the SHA-pinned 70034 APK first, seeds a marker and isolated SQLite fixture, upgrades in place and verifies the exact bytes before and after the tests. This is a bounded preservation fixture, not a claim to have tested every user database. Synthetic fixtures verify implementation only, never predictive value.
 
 Full CI must pass before acceptance. Physical-device latency, long-running battery cost, model advantage after costs, and an exact live CFD connection remain unverified. More overlays or faster display do not establish greater forecast accuracy.

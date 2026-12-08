@@ -21,7 +21,7 @@ public final class AnalyticsPanel extends View{
         if(mode!=Mode.NONE)postInvalidateOnAnimation();}
     public Mode mode(){return mode;}
     private void text(Canvas c,String s,float x,float y,float size,int color){p.setColor(color);p.setTextSize(size);c.drawText(s,x,y,p);}
-    private static String num(double x){return String.format(Locale.US,"%.3g",x);}
+    private static String num(double x){return Double.isFinite(x)?String.format(Locale.US,"%.3g",x):"—";}
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);if(mode==Mode.NONE)return;
         MarketChart.PanelFrame f=frame;float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();boolean night=f==null?dark:f.dark;int ink=DesignSystem.muted(night),blue=DesignSystem.accent(night);c.drawColor(DesignSystem.surface(night));
@@ -34,7 +34,7 @@ public final class AnalyticsPanel extends View{
                 text(c,"OI · архив 1м / последнее поле биржи",left,12*d,10*d,ink);
                 if(!f.snapshot.market.category.equals("linear")){text(c,"OI доступен только для деривативов",left,26*d,10*d,ink);break;}
                 DerivativeState.Observation oi=f.snapshot.derivatives.get(DerivativeState.Field.OPEN_INTEREST);
-                text(c,oi.quality==DerivativeState.Quality.FRESH?"Последнее: "+num(oi.value)+" raw":"Последнее: "+oi.quality.name(),left,24*d,9*d,ink);
+                text(c,oi.quality==DerivativeState.Quality.FRESH&&System.currentTimeMillis()>=oi.publishedAt&&System.currentTimeMillis()-oi.publishedAt<=oi.ttlMs?"Последнее: "+num(oi.value)+" raw":"Нет свежего OI",left,24*d,9*d,ink);
                 sampled(c,f,f.evidence==null?Collections.emptyList():f.evidence.oi,t,ratio,left,right,top,bottom,d,ink,blue,false);break;
             case BASIS:
                 text(c,"Spot / perpetual · архив 1м / живой базис",left,12*d,10*d,ink);
@@ -51,7 +51,7 @@ public final class AnalyticsPanel extends View{
                 text(c,display.detail,left,27*d,9*d,ink);
                 AutoScalp.Frame model=f.snapshot.autoScalp;
                 if(model!=null){
-                    text(c,"Независимые по времени исходы: "+model.recentN,left,43*d,9*d,ink);
+                    text(c,"Неперекрывающиеся исходы: "+model.recentN,left,43*d,9*d,ink);
                     if(model.recentN>0)text(c,"MAE модель / ноль: "+num(model.recentRidgeMae)+" / "+num(model.recentZeroMae)+" б.п.",left,58*d,9*d,ink);
                     text(c,"Попадания в диапазон: "+model.recentHits+" / "+model.recentIntervalN,left,73*d,9*d,ink);
                 }

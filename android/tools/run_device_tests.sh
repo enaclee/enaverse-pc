@@ -43,13 +43,15 @@ with sqlite3.connect(sys.argv[1]) as db:
     db.executescript("CREATE TABLE retained(m TEXT PRIMARY KEY, value TEXT); INSERT INTO retained VALUES ('linear:ETHUSDT','preserve existing evidence');")
 PYFIXTURE
   fixture_sha=$(sha256sum "$fixture" | cut -d' ' -f1)
-  adb exec-in run-as "$legacy_pkg" tee databases/studio-upgrade-fixture.db < "$fixture" >/dev/null
+  # Use shell-v2 with PTY explicitly disabled for a byte-preserving stdin transfer.
+  adb shell -T "run-as $legacy_pkg sh -c 'cat > databases/studio-upgrade-fixture.db'" < "$fixture"
   check_preview_data() {
     local marker actual
     marker=$(adb shell -T "run-as $legacy_pkg sh -c 'cat files/studio-upgrade-marker.txt'" | tr -d '\r')
-    test "$marker" = preview-70033-preserved
+    test "$marker" = preview-70033-preserved || { echo "ERROR: legacy preview marker mismatch" >&2; return 1; }
     actual=$(adb exec-out run-as "$legacy_pkg" cat databases/studio-upgrade-fixture.db | sha256sum | cut -d' ' -f1)
-    test "$actual" = "$fixture_sha"
+    test "$actual" = "$fixture_sha" || { echo "ERROR: legacy fixture checksum $actual differs from $fixture_sha" >&2; return 1; }
+    echo "Legacy preview marker and SQLite bytes verified."
   }
   check_preview_data
   preview_coexist=true

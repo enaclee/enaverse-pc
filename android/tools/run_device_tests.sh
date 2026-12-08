@@ -9,7 +9,7 @@ adb wait-for-device
 # Some older emulator images refuse logcat -c even after boot; preserve the run and collect bounded logs on exit.
 if ! adb logcat -c 2>/dev/null; then echo "WARNING: could not clear logcat buffer; report may include emulator boot records." >&2; fi
 pkg=com.enaclee.enaverse
-if [[ "${GITHUB_REF:-}" == refs/heads/android-field-audit-r09-focused-terminal || "${GITHUB_REF:-}" == refs/heads/android-studio-sessions-cfd ]]; then
+if [[ "${GITHUB_REF:-}" == refs/heads/android-field-audit-r09-focused-terminal ]]; then
   pkg=com.enaclee.enaverse.preview
   original=previous-70010/ENAVERSE-70010-TEST.apk
   echo "82be84f55e4733ed8261e6dfb6fca6ea5605eab411367c563eaf9b3f3d9d7779  $original" | sha256sum -c -
@@ -28,10 +28,38 @@ if [[ "${GITHUB_REF:-}" == refs/heads/android-field-audit-r09-focused-terminal |
   }
   check_original_marker
 fi
+preview_upgrade=false
+if [[ "$pkg" == com.enaclee.enaverse.preview ]]; then
+  previous_preview=previous-preview/ENAVERSE-70033-TEST.apk
+  echo "75b31b76b88caf9a10227e2431f139b32f648267769fd991abb5ac90f5c905e1  $previous_preview" | sha256sum -c -
+  adb install -t "$previous_preview" | tee "$reports/install-previous-preview.log"
+  grep -Fxq Success "$reports/install-previous-preview.log"
+  adb shell -T "run-as $pkg sh -c 'mkdir -p files databases && printf %s preview-70033-preserved > files/studio-upgrade-marker.txt'"
+  fixture="$reports/studio-upgrade-fixture.db"
+  python3 - "$fixture" <<'PYFIXTURE'
+import sqlite3,sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.executescript("CREATE TABLE retained(m TEXT PRIMARY KEY, value TEXT); INSERT INTO retained VALUES ('linear:ETHUSDT','preserve existing evidence');")
+PYFIXTURE
+  fixture_sha=$(sha256sum "$fixture" | cut -d' ' -f1)
+  adb exec-in run-as "$pkg" tee databases/studio-upgrade-fixture.db < "$fixture" >/dev/null
+  check_preview_data() {
+    local marker actual
+    marker=$(adb shell -T "run-as $pkg sh -c 'cat files/studio-upgrade-marker.txt'" | tr -d '\r')
+    test "$marker" = preview-70033-preserved
+    actual=$(adb exec-out run-as "$pkg" cat databases/studio-upgrade-fixture.db | sha256sum | cut -d' ' -f1)
+    test "$actual" = "$fixture_sha"
+  }
+  check_preview_data
+  preview_upgrade=true
+fi
 upgrade=false
 if [[ -n "${3:-}" ]]; then
   bash android/tools/check_upgrade.sh "$3/app-debug.apk" "$apks/app-debug.apk" "$reports"
   upgrade=true
+elif [[ "$preview_upgrade" == true ]]; then
+  adb install -r -t "$apks/app-debug.apk" | tee "$reports/install-app.log"
+  check_preview_data
 else
   adb install -t "$apks/app-debug.apk" | tee "$reports/install-app.log"
 fi
@@ -61,4 +89,9 @@ done
 if [[ "$pkg" == com.enaclee.enaverse.preview ]]; then
   check_original_marker
   echo "Original installed package and data marker retained through preview tests." > "$reports/coexistence.txt"
+fi
+
+if [[ "$preview_upgrade" == true ]]; then
+  check_preview_data
+  echo "Exact preview 70033 upgraded without uninstall; marker and SQLite fixture bytes preserved through tests." > "$reports/preview-upgrade-preservation.txt"
 fi

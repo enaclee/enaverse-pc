@@ -40,3 +40,7 @@ Validation status at initial commit: source inventory and diff whitespace checks
 - https://www.bybit.com/en/learn/tradfi/bybit-tradfi-how-to-trade-on-bybit-app — mobile CFD/Metal navigation.
 - https://www.oanda.com/us-en/skills-and-insights/education/trading-asset-classes/forex/when-is-the-best-time-for-forex-trading/ — session overlap and liquidity context; clocks here deliberately use explicit local-time conventions.
 - https://developers.googleblog.com/making-it-easier-to-build-with-the-gemini-api-in-google-ai-studio/ — Studio workspace design reference, adapted to the existing native app.
+
+## APK update continuity
+
+Sibling branch builds use a different debug signing cache and cannot update the existing preview. The final candidate is therefore built on the established `android-field-audit-r09-focused-terminal` branch. CI requires its existing signing cache and the public certificate fingerprint from accepted 70033. Both emulator jobs install the exact SHA-pinned 70033 APK, update with `adb install -r`, and verify a disposable marker and SQLite fixture remain byte-identical through instrumentation. No uninstall, data clearing, key export or signature bypass. This verifies emulator update continuity, not every user database or physical-device installation.

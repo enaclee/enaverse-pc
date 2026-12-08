@@ -123,6 +123,7 @@ public final class Engine implements AutoCloseable {
         final String id;final long generation,prepareAt=System.currentTimeMillis();
         synchronized(this){
             if(closed)return;
+            autoLearners.keySet().retainAll(feeds.keySet());
             id=marketSampling.next(feeds.keySet(),SystemClock.elapsedRealtime());
             if(id==null)return;generation=feeds.get(id).autoGeneration;
         }
@@ -383,7 +384,7 @@ public final class Engine implements AutoCloseable {
             synchronized(this){if(closed||feeds.containsKey(m.id)||feeds.size()>=32)return false;feeds.put(m.id,new Feed(m,history));feedEpoch++;revision++;return true;}
         }
     }
-    public synchronized List<Market> expireDated(long now){List<Market> removed=new ArrayList<>();Iterator<Map.Entry<String,Feed>> it=feeds.entrySet().iterator();while(it.hasNext()){Map.Entry<String,Feed> x=it.next();Market m=x.getValue().market;if(m.deliveryAt>0&&now>=m.deliveryAt){removed.add(m);it.remove();structures.remove(m.id);forecasts.remove(m.id);correlations.remove(m.id);studies.remove(m.id);activities.remove(m.id);frames.remove(m.id);retests.remove(m.id);scores.remove(m.id);published.remove(m.id);if(scalpId.equals(m.id)){endScenario("INSTRUMENT_EXPIRED",now);scalpGeneration++;endedOrigin=-1;scalpId="";scalpResult=null;microResult=null;scalpPublished=-1;scalpScore="0 оценённых прогнозов CScalp";experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}}if(!removed.isEmpty()){feedEpoch++;flowGraph.clear();flowAt=0;correlations.clear();revision++;changed();}return removed;}
+    public synchronized List<Market> expireDated(long now){List<Market> removed=new ArrayList<>();Iterator<Map.Entry<String,Feed>> it=feeds.entrySet().iterator();while(it.hasNext()){Map.Entry<String,Feed> x=it.next();Market m=x.getValue().market;if(m.deliveryAt>0&&now>=m.deliveryAt){removed.add(m);it.remove();btcLinks.remove(m.id);structures.remove(m.id);forecasts.remove(m.id);correlations.remove(m.id);studies.remove(m.id);activities.remove(m.id);frames.remove(m.id);retests.remove(m.id);scores.remove(m.id);published.remove(m.id);if(scalpId.equals(m.id)){endScenario("INSTRUMENT_EXPIRED",now);scalpGeneration++;endedOrigin=-1;scalpId="";scalpResult=null;microResult=null;scalpPublished=-1;scalpScore="0 оценённых прогнозов CScalp";experienceReport="Опыт: ожидание данных";hypothesisReport="Гипотеза: ожидание данных";graphReport="Граф: ожидание данных";researchGraph=null;ledgerReport="Архив: ожидание";}}}if(!removed.isEmpty()){feedEpoch++;flowGraph.clear();flowAt=0;correlations.clear();revision++;changed();}return removed;}
     private static Quote latestQuote(Feed f){return f.top!=null&&(f.quote==null||f.top.event>f.quote.event)?f.top:f.quote;}
     private Quote freshQuote(Feed f,long now){if(ingressBlocked(f))return null;return Quote.prefer(f.quote,f.top,now,SystemClock.elapsedRealtime());}
     private ScenarioGuard.State assessScalp(Feed f,ScalpStudy.Result r,long now,Quote q){
@@ -660,7 +661,10 @@ public final class Engine implements AutoCloseable {
                 .put("flow_bucket_status",counts).put("flow_session",session).put("topic_telemetry",topicRows).put("ingress_blocked_at_snapshot",blocked).put("accepted_trade_rows",c.accepted).put("duplicate_trade_rows",c.duplicates)
                 .put("invalid_trade_rows",c.invalid).put("too_old_trade_rows",c.tooOld).put("future_trade_rows",c.tooFuture)
                 .put("reordered_trade_rows",c.reordered).put("active_id_evictions",c.activeIdEvictions).put("segment_resets",c.resets)
-                .put("rest_status",f.rest).put("history_archive_status",f.historyProgressStatus);
+                .put("rest_status",f.rest).put("history_archive_status",f.historyProgressStatus)
+                .put("autoscalp_generation",f.autoGeneration).put("autoscalp_frame_at",f.autoFrame==null?org.json.JSONObject.NULL:f.autoFrame.at)
+                .put("autoscalp_quality",f.autoFrame==null?"NOT_SAMPLED":f.autoFrame.qualityState)
+                .put("autoscalp_scope","same 5s desired cadence for all subscribed markets; actual gaps remain explicit");
             HistoryProgress p=f.historyProgress;
             row.put("history_archive",p==null?org.json.JSONObject.NULL:new org.json.JSONObject().put("floor_ms",p.plan.floor).put("end_ms",p.plan.end).put("cursor_ms",p.plan.cursor).put("attempted_minutes",p.plan.attemptedMinutes()).put("total_minutes",p.plan.totalMinutes()).put("stored_slots_when_inspected",p.storedSlots).put("successful_network_pages",p.requests).put("already_complete_pages",p.cachedPages).put("empty_responses",p.emptyResponses));
             rows.put(row);
@@ -740,7 +744,7 @@ public final class Engine implements AutoCloseable {
         for(Market m:list){
             if(closed||Thread.currentThread().isInterrupted())return;
             NavigableMap<Long,Bar> h=hist.get(m.id);DataQuality.Result qr=supervisor.run(StageMonitor.Task.QUALITY,()->DataQuality.inspect(h,now));if(qr!=null)quality.put(m.id,qr);ResearchActivityPolicy.State active=ResearchActivityPolicy.classify(h,now);admission.put(m.id,active);cc.put(m.id,new LinkedHashMap<>());if(active!=ResearchActivityPolicy.State.ACTIVE){if(m.target)evaluationAudit.decision(EvaluationAudit.Family.FORECAST,"SKIP_"+active.name());continue;}List<Bar> tail=Structure.tail(h,600);Structure.Result s=supervisor.run(StageMonitor.Task.STRUCTURE,()->Structure.analyze(tail));if(s!=null)ss.put(m.id,s);
-            links.put(m.id,MarketLinkStudy.compute(m,h,hist.get(m.category+":BTCUSDT"),now));
+            MarketLinkStudy.Result link=supervisor.run("btc-link-study",()->MarketLinkStudy.compute(m,h,hist.get(m.category+":BTCUSDT"),now));if(link!=null)links.put(m.id,link);
             List<Bar> longTail=Structure.tail(h,4500);LevelStudy lsResult=supervisor.run(StageMonitor.Task.LEVELS,()->LevelStudy.compute(longTail));if(lsResult!=null)ls.put(m.id,lsResult);List<MarketContext.Frame> frameResult=supervisor.run(StageMonitor.Task.FRAMES,()->MarketContext.frames(longTail));if(frameResult!=null)tf.put(m.id,frameResult);MarketContext.Retest rr=supervisor.run(StageMonitor.Task.RETEST,()->MarketContext.retest(tail));if(rr!=null)rt.put(m.id,rr);PriceActivity.Result activity=supervisor.run(StageMonitor.Task.ACTIVITY,()->PriceActivity.compute(Structure.tail(h,1440)));if(activity!=null)aa.put(m.id,activity);cc.put(m.id,new LinkedHashMap<>());
             if(m.target){if(h.isEmpty())evaluationAudit.decision(EvaluationAudit.Family.FORECAST,"NO_HISTORY_BEFORE_CALCULATION");else{Forecast.Result result=supervisor.run(StageMonitor.Task.FORECAST,()->Forecast.compute(ms,hist,m,now,s,cache));if(result!=null)ff.put(m.id,result);else evaluationAudit.decision(EvaluationAudit.Family.FORECAST,"CALCULATION_NO_RESULT");}}
         }

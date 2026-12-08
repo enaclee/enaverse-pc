@@ -26,6 +26,12 @@ public class MarketSamplingTest {
         assertEquals("A",s.next(ids,0));assertEquals("B",s.next(ids,9000));assertEquals("C",s.next(ids,18000));
         assertEquals("A",s.next(ids,27000));assertEquals("B",s.next(ids,27050));assertEquals("C",s.next(ids,27100));assertNull(s.next(ids,27150));
     }
+    @Test public void auditDoesNotHideOneMarketsGapBehindAnotherMarketsTraffic()throws Exception{
+        AutoScalpAudit a=new AutoScalpAudit("fixture",10000);
+        a.attempt("BTC",10000);a.skip();a.attempt("ETH",15000);a.skip();a.attempt("BTC",20000);a.skip();
+        assertEquals(1,a.json(20000).getLong("uncaptured_intervening_5s_buckets"));
+        assertEquals(0,a.json(20000).getLong("in_flight_or_unaccounted"));
+    }
     @Test public void allDefaultMarketsLearnIndependentlyWithEqualEvidence(){
         Map<String,AutoScalp> models=new LinkedHashMap<>();for(Market m:Market.defaults())models.put(m.id,new AutoScalp());
         Map<String,AutoScalp.Frame> frames=new HashMap<>();long start=1800000000000L;

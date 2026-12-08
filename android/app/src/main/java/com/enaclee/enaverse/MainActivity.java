@@ -284,7 +284,7 @@ public final class MainActivity extends Activity {
         addButton(row,layer);addButton(row,minus);addButton(row,plus);addButton(row,screen);horizontalScroll(parent,row);
     }
     private void build(){
-        layoutRevision++;studyButtons.clear();panels.clear();navigation.clear();chartPanel=null;workspaceScroll=null;marketFacts=marketUnknown=historyIntro=null;pulse=null;analytics.clear();liveFootprint=liveHeatmap=null;pulseSummary=null;footprint=null;fullInfo=null;
+        layoutRevision++;studyButtons.clear();panels.clear();navigation.clear();chartPanel=null;workspaceScroll=null;marketFacts=marketUnknown=historyIntro=marketLinks=sessionContext=null;sessionButton=null;cfdPanel=null;pulse=null;analytics.clear();liveFootprint=liveHeatmap=null;pulseSummary=null;footprint=null;fullInfo=null;
         windowMode();sourceKey="";assets.clear();sources.clear();scalpCard=null;scalpInfo=null;
         root=column();root.setBackgroundColor(bg());root.setPadding(dp(pageInset()),dp(DesignSystem.S),dp(pageInset()),dp(DesignSystem.L));
         if(full){
@@ -309,7 +309,7 @@ public final class MainActivity extends Activity {
             fullInfo=text("",DesignSystem.BODY,false);fullInfo.setPadding(dp(DesignSystem.S),dp(DesignSystem.M),dp(DesignSystem.S),dp(DesignSystem.M));fullInfo.setBackground(shape(surface(),border(),DesignSystem.CARD_RADIUS));section(root,fullInfo,-2);
             Button upper=btn("↑ К графику");compactChartControl(upper);root.addView(upper);
             marketLinks=cardBody("Связи рынков");
-        addExecutionPanel(root);
+            addExecutionPanel(root);
             lower.setOnClickListener(v->fullScroll.smoothScrollTo(0,fullInfo.getTop()));upper.setOnClickListener(v->fullScroll.smoothScrollTo(0,0));
             final MarketChart expandedChart=chart;final LinearLayout expandedRoot=root;
             Runnable resize=()->{
@@ -353,6 +353,7 @@ public final class MainActivity extends Activity {
         chart=new MarketChart(this);chart.update(null,dark);chart.setTag("market-chart");chart.setContentDescription("График рынка; масштаб двумя пальцами; двойное касание — к текущей цене");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);section(root,chart,DesignSystem.portraitChartHeight(widthDp(),getResources().getConfiguration().screenHeightDp));
 
         scalpInfo=text("Ожидание свежих данных",DesignSystem.BODY,false);LinearLayout quick=card("Скальпинг · 1 минута");quick.addView(scalpInfo);
+        marketLinks=cardBody("Связи рынков");
         addExecutionPanel(root);
         LinearLayout facts=card("Наблюдаемое состояние");facts.addView(marketFacts);facts.addView(marketUnknown);
         pulseSummary=text("Нет наблюдавшихся сделок.",13,true);root.addView(pulseSummary);
@@ -1074,7 +1075,7 @@ public final class MainActivity extends Activity {
         if(lastView!=null&&lastView.livePressure!=null&&System.currentTimeMillis()-lastView.livePressure.at>2000){
             set(full?fullInfo:scalpInfo,"Быстрый анализ: ожидание свежего снимка");
             if(liveFootprint!=null)liveFootprint.postInvalidateOnAnimation();if(liveHeatmap!=null)liveHeatmap.postInvalidateOnAnimation();
-            if(!full){set(quoteNote,"Проверка свежести…");set(marketLinks,"Проверка свежести межрыночных данных…");}
+            set(marketLinks,"Проверка свежести межрыночных данных…");if(!full)set(quoteNote,"Проверка свежести…");
         }
         if(!visible||isDestroyed()||!snapshotBusy.compareAndSet(false,true))return;
         final String wanted=selected;final long layout=layoutRevision;final int tf=interval;final boolean mode=scalpMode,details=showDiag&&!full&&workspace==Workspace.SETTINGS,archiveLayers=full||workspace.chart(),pairArchive=archiveLayers;
@@ -1123,9 +1124,10 @@ public final class MainActivity extends Activity {
             long elapsed=android.os.SystemClock.elapsedRealtime();Engine activeEngine=engine();if(activeEngine!=null&&(lastChartMetricsElapsed<0||elapsed-lastChartMetricsElapsed>=10000)){lastChartMetricsElapsed=elapsed;org.json.JSONObject metrics=chart.renderMetrics();if(liveFootprint!=null)metrics.put("footprint",liveFootprint.renderMetrics());if(liveHeatmap!=null)metrics.put("heatmap",liveHeatmap.renderMetrics());if(expandedMicro!=null)metrics.put("expanded_microstructure",expandedMicro.renderMetrics());activeEngine.chartPerformance(metrics);}
             long displayedAt=System.currentTimeMillis();String summary=(scalpMode?MarketPresentation.autoScalp(v,displayedAt)+"\n\n":"")+MarketPresentation.livePressure(v,displayedAt)+"\n"+corridor(v,displayedAt);
             lastMarketSnapshot=v.market.id+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+MarketPresentation.livePressure(v,now)+"\n"+MarketPresentation.autoScalp(v,displayedAt)+"\n"+MarketPresentation.scenario(v,now)+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
+            set(marketLinks,MarketPresentation.marketLinks(v,displayedAt));
             if(full){set(price,name+"   "+q);set(fullInfo,summary+(chart.selectedMinute()<0?"":"\n"+candleDetail(v,false)));return;}
             boolean quoteFresh=v.quote!=null&&v.quote.fresh(displayedAt,android.os.SystemClock.elapsedRealtime());set(status,quoteFresh?"Рынок онлайн":"Нет свежей котировки");set(price,q);set(quoteNote,quoteFresh?"Свежая котировка":v.quote==null?"Последнее закрытие":"Котировка устарела");
-            set(marketLinks,MarketPresentation.marketLinks(v,displayedAt));set(marketFacts,MarketPresentation.contextBrief(v));set(marketUnknown,"");
+            set(marketFacts,MarketPresentation.contextBrief(v));set(marketUnknown,"");
             populateSources(markets,selected);set(scalpInfo,summary);updateSessions();
             set(pulseSummary,"");
             set(footprint,chart.selectedMinute()<0?"":candleDetail(v,true));

@@ -19,7 +19,7 @@ public final class AppUpdater {
     }
     private static long version(PackageInfo p){return androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(p);}
     public static long installed(Context c)throws Exception{return version(c.getPackageManager().getPackageInfo(PACKAGE,0));}
-    public static String installedName(Context c){try{return c.getPackageManager().getPackageInfo(PACKAGE,0).versionName;}catch(Exception e){return "—";}}
+    public static String installedName(Context c){try{return c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;}catch(Exception e){return "—";}}
     private static byte[] read(InputStream in,long cap)throws IOException{
         ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[16384];int n;long size=0;while((n=in.read(b))!=-1){size+=n;if(size>cap)throw new IOException("Response limit");out.write(b,0,n);}return out.toByteArray();
     }

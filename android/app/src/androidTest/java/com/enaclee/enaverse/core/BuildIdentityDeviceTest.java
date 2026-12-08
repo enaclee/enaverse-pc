@@ -34,6 +34,7 @@ public class BuildIdentityDeviceTest {
         assertTrue(BuildIdentity.report().contains(expected));
         android.content.Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertEquals(BuildConfig.APPLICATION_ID,c.getPackageName());
+        assertEquals(BuildConfig.VERSION_NAME,com.enaclee.enaverse.data.AppUpdater.installedName(c));
         String name="identity-"+java.util.UUID.randomUUID()+".db";
         try(com.enaclee.enaverse.data.Store store=new com.enaclee.enaverse.data.Store(c,name)){
             int version=store.getReadableDatabase().getVersion();

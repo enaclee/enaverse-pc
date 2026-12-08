@@ -55,7 +55,10 @@ public class WorkspaceDeviceTest{
         scroll.scrollTo(0,Math.max(0,target.top-Math.max(0,(viewport-chart.getHeight())/2)));
     }
     private static void screenshot(Instrumentation i,String name)throws Exception{
-        i.waitForIdleSync();Bitmap b=i.getUiAutomation().takeScreenshot();assertNotNull(b);File dir=new File(i.getTargetContext().getFilesDir(),"workspace-screens");assertNotNull(dir);if(!dir.exists())assertTrue(dir.mkdirs());
+        i.waitForIdleSync();
+        // Looper idle alone can precede SurfaceFlinger presenting the new layout, especially on API26.
+        i.getUiAutomation().waitForIdle(300,5000);Thread.sleep(100);
+        Bitmap b=i.getUiAutomation().takeScreenshot();assertNotNull(b);File dir=new File(i.getTargetContext().getFilesDir(),"workspace-screens");assertNotNull(dir);if(!dir.exists())assertTrue(dir.mkdirs());
         try(OutputStream o=new FileOutputStream(new File(dir,name+".png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,o));}finally{b.recycle();}
     }
     @Test public void actualWorkspacesKeepChartAndOfflineStates()throws Exception{

@@ -11,7 +11,11 @@ public final class PressureSeries {
     public void add(String id,long at,long now,double spread,double delta,double queue){
         if(!market.equals(id)){market=id;rows.clear();}
         while(!rows.isEmpty()&&now-rows.peekFirst().at>WINDOW)rows.removeFirst();
-        if(at<=0||at>now||now-at>GAP||!Double.isFinite(spread)||spread<0||!Double.isFinite(delta)||Math.abs(delta)>1||!Double.isFinite(queue)||Math.abs(queue)>1)return;
+        if(at<=0||at>now||now-at>GAP)return;
+        spread=Double.isFinite(spread)&&spread>=0?spread:Double.NaN;
+        delta=Double.isFinite(delta)&&Math.abs(delta)<=1?delta:Double.NaN;
+        queue=Double.isFinite(queue)&&Math.abs(queue)<=1?queue:Double.NaN;
+        if(!Double.isFinite(spread)&&!Double.isFinite(delta)&&!Double.isFinite(queue))return;
         if(!rows.isEmpty()&&at-rows.peekLast().at<250)return;
         rows.addLast(new Point(at,spread,delta,queue));while(rows.size()>480)rows.removeFirst();
     }

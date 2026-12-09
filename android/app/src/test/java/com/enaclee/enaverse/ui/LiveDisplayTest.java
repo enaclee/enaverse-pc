@@ -24,7 +24,7 @@ public class LiveDisplayTest {
         long last=s.points().get(s.points().size()-1).at;
         s.add("gold",last,last+3000,1,.5,-.5);assertEquals(last,s.points().get(s.points().size()-1).at);
         s.add("gold",last+5000,last+5000,2,.1,.2);assertEquals(5000,s.points().get(s.points().size()-1).at-last);
-        s.add("btc",last+6000,last+6000,Double.NaN,.1,.2);assertTrue(s.points().isEmpty());
-        s.add("btc",last+7000,last+7000,2,2,.2);assertTrue(s.points().isEmpty());
+        s.add("btc",last+6000,last+6000,Double.NaN,Double.NaN,Double.NaN);assertTrue(s.points().isEmpty());
+        s.add("btc",last+7000,last+7000,2,2,.2);assertEquals(1,s.points().size());assertTrue(Double.isNaN(s.points().get(0).delta));assertEquals(2,s.points().get(0).spread,0);
     }
 }

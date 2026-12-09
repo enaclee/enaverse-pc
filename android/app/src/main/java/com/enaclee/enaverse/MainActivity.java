@@ -48,8 +48,11 @@ public final class MainActivity extends Activity {
     private long lastChartMetricsElapsed=-1;
     private final java.util.concurrent.ExecutorService liveSnapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final AtomicBoolean evidenceBusy=new AtomicBoolean();
-    private volatile com.enaclee.enaverse.data.ChartEvidence cachedEvidence;
-    private volatile Engine cachedEvidenceOwner;
+    private static final class EvidenceSnapshot {
+        final Engine owner;final com.enaclee.enaverse.data.ChartEvidence evidence;
+        EvidenceSnapshot(Engine owner,com.enaclee.enaverse.data.ChartEvidence evidence){this.owner=owner;this.evidence=evidence;}
+    }
+    private volatile EvidenceSnapshot evidenceSnapshot;
     private Engine.View lastView;private com.enaclee.enaverse.data.ChartEvidence lastChartEvidence;private boolean scalpMode=false;private boolean[] layers={false,false,false,false};private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
     private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
     private boolean dark=true,full=false,showDiag=false,showCross=false,showFoot=false,showResearch=false,orderFlow=true;
@@ -1065,11 +1068,11 @@ public final class MainActivity extends Activity {
         set(sessionContext,context+observed+(cfdMode?"\nСтатус открытия CFD не подтверждён":""));
     }
     private void requestChartEvidence(Engine e,String id){
-        long now=System.currentTimeMillis();com.enaclee.enaverse.data.ChartEvidence old=cachedEvidence;
-        if(cachedEvidenceOwner==e&&old!=null&&id.equals(old.market)&&now>=old.readAt&&now-old.readAt<15000)return;
+        long now=System.currentTimeMillis();EvidenceSnapshot cache=evidenceSnapshot;com.enaclee.enaverse.data.ChartEvidence old=cache==null?null:cache.evidence;
+        if(cache!=null&&cache.owner==e&&old!=null&&id.equals(old.market)&&now>=old.readAt&&now-old.readAt<15000)return;
         if(!evidenceBusy.compareAndSet(false,true))return;
         snapshots.execute(()->{try{com.enaclee.enaverse.data.ChartEvidence result=e.chartEvidence(id,System.currentTimeMillis(),true);
-            cachedEvidence=result;cachedEvidenceOwner=e;
+            evidenceSnapshot=new EvidenceSnapshot(e,result);
         }catch(RuntimeException ignored){/* Archive failure does not invalidate the independent live snapshot. */}
         finally{evidenceBusy.set(false);ui.post(this::requestRender);}});
     }
@@ -1103,8 +1106,8 @@ public final class MainActivity extends Activity {
                 e.requestRegime(id);
                 e.requestScalp(mode&&tf==60?id:null);
                 Engine.View v=e.view(id,now,tf);String overview=e.overview(now);Quote peer=v==null?null:e.quote(v.market.peer(),now);String diagnostics=details?e.diagnostics(now):"";
-                com.enaclee.enaverse.data.ChartEvidence cached=cachedEvidence;
-                final com.enaclee.enaverse.data.ChartEvidence evidence=archiveLayers&&cachedEvidenceOwner==e&&cached!=null&&id.equals(cached.market)&&cached.readAt<=now?cached:null;
+                EvidenceSnapshot cache=evidenceSnapshot;com.enaclee.enaverse.data.ChartEvidence cached=cache==null?null:cache.evidence;
+                final com.enaclee.enaverse.data.ChartEvidence evidence=archiveLayers&&cache!=null&&cache.owner==e&&cached!=null&&id.equals(cached.market)&&cached.readAt<=now?cached:null;
                 final String actual=id;
                 ui.post(()->{snapshotBusy.set(false);if(!visible||isDestroyed()||engine()!=e)return;if(cfdMode||layout!=layoutRevision||!selected.equals(wanted)||interval!=tf||scalpMode!=mode){render();return;}
                     if(v==null)return;if(!wanted.equals(actual)){selected=actual;getPreferences(MODE_PRIVATE).edit().putString("market",actual).apply();chart.resetViewport();sourceKey="";Toast.makeText(this,"Источник недоступен. Выбран основной рынок.",Toast.LENGTH_SHORT).show();}

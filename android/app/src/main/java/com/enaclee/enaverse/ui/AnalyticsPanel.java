@@ -67,16 +67,18 @@ public final class AnalyticsPanel extends View{
         PressureSeries.Point last=rows.isEmpty()?null:rows.get(rows.size()-1);
         boolean fresh=last!=null&&now>=last.at&&now-last.at<=PressureSeries.GAP;
         text(c,"Живой поток · последние 120с",left,12*d,10*d,ink);
-        text(c,fresh?"Спред "+num(last.spread)+" б.п. · возраст "+(now-last.at)+" мс":"Нет свежего согласованного потока",left,26*d,9*d,ink);
-        if(last==null)return;double max=.01;for(PressureSeries.Point row:rows)max=Math.max(max,row.spread);
+        text(c,fresh?"Спред "+num(last.spread)+" б.п. · возраст "+(now-last.at)+" мс":"Нет свежих наблюдений",left,26*d,9*d,ink);
+        if(last==null)return;double max=.01;for(PressureSeries.Point row:rows)if(Double.isFinite(row.spread))max=Math.max(max,row.spread);
+        p.setColor(DesignSystem.grid(f.dark));c.drawLine(left,(middle+bottom)/2,right,(middle+bottom)/2,p);
+        text(c,"Спред / Δ5с "+num(last.delta)+" / L1 "+num(last.queue),left,39*d,9*d,ink);
         c.save();c.clipRect(left,top,right,bottom);PressureSeries.Point prev=null;
         for(PressureSeries.Point row:rows){float x=left+(row.at-(now-PressureSeries.WINDOW))/(float)PressureSeries.WINDOW*(right-left);
             if(prev!=null&&row.at-prev.at<=PressureSeries.GAP){float px=left+(prev.at-(now-PressureSeries.WINDOW))/(float)PressureSeries.WINDOW*(right-left);
-                p.setColor(ink);c.drawLine(px,middle-5*d-(float)(prev.spread/max)*(middle-top-5*d),x,middle-5*d-(float)(row.spread/max)*(middle-top-5*d),p);
-                p.setColor(blue);c.drawLine(px,(middle+bottom)/2-(float)prev.delta*(bottom-middle)/2,x,(middle+bottom)/2-(float)row.delta*(bottom-middle)/2,p);
-                p.setColor(DesignSystem.amber(f.dark));c.drawLine(px,(middle+bottom)/2-(float)prev.queue*(bottom-middle)/2,x,(middle+bottom)/2-(float)row.queue*(bottom-middle)/2,p);
+                if(Double.isFinite(prev.spread)&&Double.isFinite(row.spread)){p.setColor(ink);c.drawLine(px,middle-5*d-(float)(prev.spread/max)*(middle-top-5*d),x,middle-5*d-(float)(row.spread/max)*(middle-top-5*d),p);}
+                if(Double.isFinite(prev.delta)&&Double.isFinite(row.delta)){p.setColor(blue);c.drawLine(px,(middle+bottom)/2-(float)prev.delta*(bottom-middle)/2,x,(middle+bottom)/2-(float)row.delta*(bottom-middle)/2,p);}
+                if(Double.isFinite(prev.queue)&&Double.isFinite(row.queue)){p.setColor(DesignSystem.amber(f.dark));c.drawLine(px,(middle+bottom)/2-(float)prev.queue*(bottom-middle)/2,x,(middle+bottom)/2-(float)row.queue*(bottom-middle)/2,p);}
             }prev=row;
-        }c.restore();text(c,"Верх: спред · низ: Δ сделок / дисбаланс L1",left,getHeight()-6*d,9*d,ink);
+        }c.restore();text(c,"Низ: Δ5с синий / L1 янтарный · −1…+1",left,getHeight()-6*d,9*d,ink);
     }
     private void pairChart(Canvas c,MarketChart.PanelFrame f,ChartViewport.Time t,float ratio,float left,float right,float top,float bottom,float d,int ink,int blue){
         PairDynamics.Result r=PairDynamics.capture(f.evidence==null?Collections.emptyList():f.evidence.basis,t.start,t.end);

@@ -46,6 +46,13 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
     private final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
     private long lastChartMetricsElapsed=-1;
+    private final java.util.concurrent.ExecutorService liveSnapshots=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final AtomicBoolean evidenceBusy=new AtomicBoolean();
+    private static final class EvidenceSnapshot {
+        final Engine owner;final com.enaclee.enaverse.data.ChartEvidence evidence;
+        EvidenceSnapshot(Engine owner,com.enaclee.enaverse.data.ChartEvidence evidence){this.owner=owner;this.evidence=evidence;}
+    }
+    private volatile EvidenceSnapshot evidenceSnapshot;
     private Engine.View lastView;private com.enaclee.enaverse.data.ChartEvidence lastChartEvidence;private boolean scalpMode=false;private boolean[] layers={false,false,false,false};private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
     private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
     private boolean dark=true,full=false,showDiag=false,showCross=false,showFoot=false,showResearch=false,orderFlow=true;
@@ -110,7 +117,7 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putBoolean("cfdMode",cfdMode);b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingDatasetName",pendingDatasetName);b.putString("pendingZipMarket",pendingZipMarket);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putDouble("priceCenter",savedPriceCenter);b.putDouble("priceExtent",savedPriceExtent);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
     @Override protected void onStop(){saveViewport();visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
-    @Override protected void onDestroy(){if(microDialog!=null)microDialog.dismiss();if(Build.VERSION.SDK_INT>=33)updateBackCallback(false);snapshots.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(microDialog!=null)microDialog.dismiss();if(Build.VERSION.SDK_INT>=33)updateBackCallback(false);snapshots.shutdownNow();liveSnapshots.shutdownNow();super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);windowMode();if(!full&&microDialog==null&&chart!=null){saveViewport();build();render();}}
     private boolean handleInternalBack(){if(full){toggleFull();return true;}if(workspace!=Workspace.MARKET){selectWorkspace(workspace==Workspace.RESEARCH||workspace==Workspace.HISTORY?Workspace.EXPORT:Workspace.MARKET);return true;}return false;}
     // Android 8–12 have no OnBackInvokedDispatcher; keep their framework Back behavior.
@@ -344,6 +351,7 @@ public final class MainActivity extends Activity {
         cfd.addView(text("В ENAVERSE прямой источник CFD пока недоступен. Котировки, свечи и AutoScalp этого контракта здесь не рассчитываются. XAUUSDT, XAUT и PAXG — отдельные инструменты.",DesignSystem.BODY,true));
         Button openCfd=btn("Открыть Bybit CFD");style(openCfd,true);openCfd.setOnClickListener(v->openCfd());cfd.addView(openCfd);
         Button copyCfd=btn("Скопировать XAUUSD.s");copyCfd.setOnClickListener(v->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("CFD",CFD_SYMBOL));Toast.makeText(this,"XAUUSD.s скопирован",Toast.LENGTH_SHORT).show();});cfd.addView(copyCfd);
+        cfd.addView(text("Termux сам по себе не предоставляет котировки CFD. Для анализа здесь нужен источник именно XAUUSD.s с твоего брокерского сервера. Мобильный MT5 не предоставляет документированный экспорт тиков в ENAVERSE. Облачный мост требует отдельной проверки совместимости и стоимости.",DesignSystem.BODY,true));
         cfd.addView(text("Ссылка открывает внешний Bybit. Выбор CFD и вход, если он потребуется, выполняются там.",DesignSystem.CAPTION,true));
         root=content;
         chartPanel=column();chartPanel.setTag("panel-CHART");content.addView(chartPanel);root=chartPanel;
@@ -974,7 +982,7 @@ public final class MainActivity extends Activity {
     private void startSession(String captureMarket){startSession(captureMarket,null);}
     private void startSession(String captureMarket,String archiveMarket){if(!visible||AnalysisService.maintenance()||service!=null&&service.active())return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{Intent i=new Intent(this,AnalysisService.class);if(captureMarket!=null)i.putExtra(AnalysisService.CAPTURE_MARKET,captureMarket);if(archiveMarket!=null)i.putExtra(AnalysisService.ARCHIVE_MARKET,archiveMarket);startForegroundService(i);set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
     private void stopSession(){startService(new Intent(this,AnalysisService.class).setAction(AnalysisService.STOP));}
-    private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},650);}
+    private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},250);}
     private static String f(double d){return Double.isFinite(d)?String.format(Locale.US,"%.6g",d):"—";}
     private static String pc(double d){return Double.isFinite(d)?String.format(Locale.US,"%.1f%%",100*d):"—";}
     private static String price(double d){return !Double.isFinite(d)?"—":String.format(Locale.US,d>=100?"%,.2f":d>=1?"%.4f":"%.6f",d);}
@@ -1059,6 +1067,15 @@ public final class MainActivity extends Activity {
         String context=s.active.contains(MarketSessions.Centre.LONDON)&&s.active.contains(MarketSessions.Centre.NEW_YORK)?"Перекрытие Европы и США · возможен рост активности":s.active.isEmpty()?"Между сессиями · ликвидность проверяй по данным":"Деловая активность · подробнее по нажатию";
         set(sessionContext,context+observed+(cfdMode?"\nСтатус открытия CFD не подтверждён":""));
     }
+    private void requestChartEvidence(Engine e,String id){
+        long now=System.currentTimeMillis();EvidenceSnapshot cache=evidenceSnapshot;com.enaclee.enaverse.data.ChartEvidence old=cache==null?null:cache.evidence;
+        if(cache!=null&&cache.owner==e&&old!=null&&id.equals(old.market)&&now>=old.readAt&&now-old.readAt<15000)return;
+        if(!evidenceBusy.compareAndSet(false,true))return;
+        snapshots.execute(()->{try{com.enaclee.enaverse.data.ChartEvidence result=e.chartEvidence(id,System.currentTimeMillis(),true);
+            evidenceSnapshot=new EvidenceSnapshot(e,result);
+        }catch(RuntimeException ignored){/* Archive failure does not invalidate the independent live snapshot. */}
+        finally{evidenceBusy.set(false);ui.post(this::requestRender);}});
+    }
     private void render(){
         updateSessions();
         if(captureStatus!=null&&service!=null)set(captureStatus,service.captureReport());
@@ -1074,12 +1091,14 @@ public final class MainActivity extends Activity {
         if(e==null){if(pulse!=null)pulse.update(null);for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.update(null);updateLivePanels(null,null);set(pulseSummary,"Нет активных данных");lastView=null;set(status,service==null?"Подключение к ядру…":service.active()?"Загрузка истории…":"Анализ остановлен");set(price,"—");set(quoteNote,"Анализ остановлен");set(marketFacts,"Нет активных данных");set(marketLinks,"Ожидание синхронных данных рынков");set(marketUnknown,"Запусти анализ, чтобы получить свежие наблюдения.");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}
         if(lastView!=null&&lastView.livePressure!=null&&System.currentTimeMillis()-lastView.livePressure.at>2000){
             set(full?fullInfo:scalpInfo,"Быстрый анализ: ожидание свежего снимка");
+            chart.postInvalidateOnAnimation();if(pulse!=null)pulse.postInvalidateOnAnimation();for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.postInvalidateOnAnimation();
             if(liveFootprint!=null)liveFootprint.postInvalidateOnAnimation();if(liveHeatmap!=null)liveHeatmap.postInvalidateOnAnimation();
             set(marketLinks,"Проверка свежести межрыночных данных…");if(!full)set(quoteNote,"Проверка свежести…");
         }
         if(!visible||isDestroyed()||!snapshotBusy.compareAndSet(false,true))return;
         final String wanted=selected;final long layout=layoutRevision;final int tf=interval;final boolean mode=scalpMode,details=showDiag&&!full&&workspace==Workspace.SETTINGS,archiveLayers=full||workspace.chart(),pairArchive=archiveLayers;
-        snapshots.execute(()->{
+        if(archiveLayers)requestChartEvidence(e,wanted);
+        liveSnapshots.execute(()->{
             try{
                 long now=System.currentTimeMillis();List<Market> markets=e.markets();String id=wanted;
                 boolean found=false;for(Market m:markets)if(m.id.equals(id)){found=true;break;}
@@ -1087,7 +1106,8 @@ public final class MainActivity extends Activity {
                 e.requestRegime(id);
                 e.requestScalp(mode&&tf==60?id:null);
                 Engine.View v=e.view(id,now,tf);String overview=e.overview(now);Quote peer=v==null?null:e.quote(v.market.peer(),now);String diagnostics=details?e.diagnostics(now):"";
-                final com.enaclee.enaverse.data.ChartEvidence evidence=v!=null&&archiveLayers?e.chartEvidence(id,now,pairArchive):null;
+                EvidenceSnapshot cache=evidenceSnapshot;com.enaclee.enaverse.data.ChartEvidence cached=cache==null?null:cache.evidence;
+                final com.enaclee.enaverse.data.ChartEvidence evidence=archiveLayers&&cache!=null&&cache.owner==e&&cached!=null&&id.equals(cached.market)&&cached.readAt<=now?cached:null;
                 final String actual=id;
                 ui.post(()->{snapshotBusy.set(false);if(!visible||isDestroyed()||engine()!=e)return;if(cfdMode||layout!=layoutRevision||!selected.equals(wanted)||interval!=tf||scalpMode!=mode){render();return;}
                     if(v==null)return;if(!wanted.equals(actual)){selected=actual;getPreferences(MODE_PRIVATE).edit().putString("market",actual).apply();chart.resetViewport();sourceKey="";Toast.makeText(this,"Источник недоступен. Выбран основной рынок.",Toast.LENGTH_SHORT).show();}
@@ -1126,7 +1146,7 @@ public final class MainActivity extends Activity {
             lastMarketSnapshot=v.market.id+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+MarketPresentation.livePressure(v,now)+"\n"+MarketPresentation.autoScalp(v,displayedAt)+"\n"+MarketPresentation.scenario(v,now)+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
             set(marketLinks,MarketPresentation.marketLinks(v,displayedAt));
             if(full){set(price,name+"   "+q);set(fullInfo,summary+(chart.selectedMinute()<0?"":"\n"+candleDetail(v,false)));return;}
-            boolean quoteFresh=v.quote!=null&&v.quote.fresh(displayedAt,android.os.SystemClock.elapsedRealtime());set(status,quoteFresh?"Рынок онлайн":"Нет свежей котировки");set(price,q);set(quoteNote,quoteFresh?"Свежая котировка":v.quote==null?"Последнее закрытие":"Котировка устарела");
+            boolean quoteFresh=v.quote!=null&&v.quote.fresh(displayedAt,android.os.SystemClock.elapsedRealtime());set(status,quoteFresh?"Рынок онлайн":"Нет свежей котировки");set(price,q);set(quoteNote,quoteFresh?"Котировка · "+Math.max(0,displayedAt-v.quote.publishedAt)+" мс назад":v.quote==null?"Последнее закрытие":"Котировка устарела");
             set(marketFacts,MarketPresentation.contextBrief(v));set(marketUnknown,"");
             populateSources(markets,selected);set(scalpInfo,summary);updateSessions();
             set(pulseSummary,"");

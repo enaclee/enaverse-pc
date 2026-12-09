@@ -17,7 +17,7 @@ public final class AnalyticsPanel extends View{
     public void update(MarketChart.PanelFrame f){frame=f;
         if(f==null||f.snapshot==null)pressure.clear();
         else if(mode==Mode.PRESSURE){LivePressure.Result r=f.snapshot.livePressure;long now=System.currentTimeMillis();
-            pressure.add(f.snapshot.market.id,r==null?0:r.at,now,r==null||r.quoteAgeMs<0||r.quoteAgeMs>2000?Double.NaN:r.spreadBps,r==null||r.trades5<5?Double.NaN:r.delta5,r==null||r.l1AgeMs<0||r.l1AgeMs>2000?Double.NaN:r.queue);}
+            pressure.add(f.snapshot.market.id,r==null?0:r.at,now,r==null||r.quoteAgeMs<0||r.quoteAgeMs>2000?Double.NaN:r.spreadBps,r==null||r.trades5<1?Double.NaN:r.delta5,r==null||r.l1AgeMs<0||r.l1AgeMs>2000?Double.NaN:r.queue);}
         if(mode!=Mode.NONE)postInvalidateOnAnimation();}
     public Mode mode(){return mode;}
     private void text(Canvas c,String s,float x,float y,float size,int color){p.setColor(color);p.setTextSize(size);c.drawText(s,x,y,p);}
@@ -52,7 +52,7 @@ public final class AnalyticsPanel extends View{
                 AutoScalp.Frame model=f.snapshot.autoScalp;
                 if(model!=null){
                     text(c,"Неперекрывающиеся исходы: "+model.recentN,left,43*d,9*d,ink);
-                    if(model.recentN>0)text(c,"MAE модель / ноль: "+num(model.recentRidgeMae)+" / "+num(model.recentZeroMae)+" б.п.",left,58*d,9*d,ink);
+                    if(model.recentN>0)text(c,"MAE Ridge / ноль: "+num(model.recentRidgeMae)+" / "+num(model.recentZeroMae)+" б.п.",left,58*d,9*d,ink);
                     text(c,"Попадания в диапазон: "+model.recentHits+" / "+model.recentIntervalN,left,73*d,9*d,ink);
                 }
                 text(c,"Эксперимент · прибыльность не подтверждена",left,90*d,9*d,ink);

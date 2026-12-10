@@ -52,7 +52,7 @@ public final class Mt5Activity extends Activity {
         add(body,"Зелёный — bid, красный — ask. Выборка текущей котировки примерно каждые 250–350 мс; это не полный поток тиков и не сделки. График хранит до 480 наблюдений в памяти текущей сессии, без загрузки истории. Пропуски не соединяются.",DesignSystem.CAPTION,true);
         add(body,"AutoScalp CFD пока выключен: модель и её проверка на этом источнике ещё не готовы. Стакан, объём сделок и влияние на криптомодели из этих котировок не создаются.",DesignSystem.BODY,true);
         Button help=button(body,"Как подключить");help.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("MT5 → ENAVERSE")
-                .setMessage("1. В Winlator запусти Windows MT5 и проверь обновление XAUUSD.s на нужном сервере.\n\n2. Здесь укажи сервер и режим счёта, запусти приём и сохрани отправитель.\n\n3. Открой сохранённый .mq5 в MetaEditor, сохрани в MQL5/Experts, скомпилируй F7 и добавь к графику XAUUSD.s. Код не исполняет сделки; разрешать DLL не нужно.\n\n4. В MT5: Сервис → Настройки → Советники, разрешённые адреса — добавь http://127.0.0.1.\n\n5. Вернись сюда: сравни bid/ask с MT5 и проверь возраст котировки. Winlator должен продолжать работу в фоне.\n\nОтправитель экспериментальный: компиляция и живой MT5 ещё не проверены. После остановки/перезапуска приёмника нужен новый файл: код подключения меняется. Файл содержит код этой локальной сессии — не публикуй его. Пароль брокера в ENAVERSE не вводится.")
+                .setMessage("1. В Winlator запусти Windows MT5 и проверь обновление XAUUSD.s на нужном сервере.\n\n2. Здесь укажи сервер и режим счёта, запусти приём и сохрани отправитель.\n\n3. Открой сохранённый .mq5 в MetaEditor, сохрани в MQL5/Experts, скомпилируй F7 и добавь к графику XAUUSD.s. Код не исполняет сделки; разрешать DLL не нужно.\n\n4. В MT5: Сервис → Настройки → Советники, разрешённые адреса — добавь http://127.0.0.1.\n\n5. Вернись сюда: сравни bid/ask с MT5 и проверь возраст котировки. Winlator должен продолжать работу в фоне.\n\nОтправитель экспериментальный: работа с живым MT5 в Winlator ещё не проверена. После остановки/перезапуска приёмника нужен новый файл: код подключения меняется. Файл содержит код этой локальной сессии — не публикуй его. Пароль брокера в ENAVERSE не вводится.")
                 .setPositiveButton("Понятно",null).show());
         button(body,"Вернуться к ENAVERSE").setOnClickListener(v->finish());
     }
@@ -82,7 +82,7 @@ public final class Mt5Activity extends Activity {
         server.setEnabled(!active);demo.setEnabled(!active);export.setEnabled(active&&s.port>0);
         if(active){if(!server.getText().toString().equals(b.server))server.setText(b.server);demo.setChecked(b.demo);}
         status.setText((s!=null&&s.fresh?"Свежая котировка · ":s!=null&&s.quote!=null?"Нет свежей котировки · ":"")
-                +(active?s.status:service==null?"Подключение к сервису…":service.failure())+(notice.isEmpty()?"":"\n"+notice));
+                +(active?s.status:service==null?"Подключение к сервису…":service.failure().isEmpty()&&s!=null?s.status:service.failure())+(notice.isEmpty()?"":"\n"+notice));
         if(s!=null&&s.quote!=null) {
             CfdQuote q=s.quote;String f="%."+s.digits+"f";
             quote.setText(String.format(Locale.US,"Bid "+f+"\nAsk "+f,q.bid,q.ask));

@@ -9,7 +9,7 @@ input bool DemoSource = @DEMO@;
 const string Instrument = "XAUUSD.s";
 int connection = INVALID_HANDLE;
 string incoming = "";
-ulong lastAttempt = 0, observedAt = 0;
+ulong lastAttempt = 0, observedAt = 0, lastRequest = 0;
 long observedTime = 0, initialAge = 0;
 double observedBid = 0, observedAsk = 0;
 
@@ -81,8 +81,11 @@ void OnTimer() {
       int digits=(int)SymbolInfoInteger(Instrument,SYMBOL_DIGITS);
       if(!SendLine("ENA1\t" + PairingToken + "\t" + ExpectedServer + "\t" + Instrument + "\t"
          + (DemoSource ? "DEMO" : "REAL") + "\tLIVE_TERMINAL\t" + IntegerToString(digits))) return;
+      lastRequest=GetTickCount64();
    }
    if(!SocketIsConnected(connection)) { Disconnect(); return; }
+   // Some socket stacks do not report a silent peer close immediately.
+   if(GetTickCount64()-lastRequest > 5000) { Disconnect(); return; }
    uint available=SocketIsReadable(connection);
    if(available == 0) return;
    if(available > 128) { Disconnect(); return; }
@@ -95,6 +98,7 @@ void OnTimer() {
    if(end >= 0) {
       string request=StringSubstr(incoming,0,end);
       incoming=StringSubstr(incoming,end+1);
+      lastRequest=GetTickCount64();
       Reply(request);
    }
 }

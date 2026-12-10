@@ -27,10 +27,12 @@ public class Mt5DeviceTest {
                 assertEquals("P\t1",Mt5Protocol.readLine(s.getInputStream(),clock));
                 Mt5Protocol.writeLine(s.getOutputStream(),"Q\t1\t1700000000000\t2000.10\t2000.30\t0");
                 await(()->receiver.snapshot().accepted==1);assertTrue(receiver.snapshot().fresh);
+                assertQuotePaint(receiver.snapshot(),true);
                 assertEquals(.2,receiver.snapshot().quote.ask-receiver.snapshot().quote.bid,.00001);
                 assertEquals("P\t2",Mt5Protocol.readLine(s.getInputStream(),clock));
                 Mt5Protocol.writeLine(s.getOutputStream(),"Q\t2\t1700000000000\t2000.10\t2000.30\t4000");
                 await(()->receiver.snapshot().duplicates==1);assertFalse(receiver.snapshot().fresh);
+                assertQuotePaint(receiver.snapshot(),false);
                 assertEquals(1,receiver.snapshot().points.size());
             }
             await(()->!receiver.snapshot().connected);
@@ -71,6 +73,21 @@ public class Mt5DeviceTest {
     private static boolean contains(View v,String text) {
         if(v instanceof TextView&&((TextView)v).getText().toString().contains(text))return true;
         if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++)if(contains(((ViewGroup)v).getChildAt(i),text))return true;return false;
+    }
+    private static void assertQuotePaint(Mt5Bridge.Snapshot snapshot,boolean fresh) {
+        android.app.Instrumentation inst=InstrumentationRegistry.getInstrumentation();
+        inst.runOnMainSync(()->{
+            com.enaclee.enaverse.ui.CfdChart chart=new com.enaclee.enaverse.ui.CfdChart(inst.getTargetContext(),true);
+            chart.measure(View.MeasureSpec.makeMeasureSpec(720,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(480,View.MeasureSpec.EXACTLY));
+            chart.layout(0,0,720,480);chart.update(snapshot);
+            Bitmap bitmap=Bitmap.createBitmap(720,480,Bitmap.Config.ARGB_8888);
+            try {
+                chart.draw(new Canvas(bitmap));int n=0;
+                int buy=com.enaclee.enaverse.ui.DesignSystem.buy(true),sell=com.enaclee.enaverse.ui.DesignSystem.sell(true);
+                for(int y=0;y<480;y++)for(int x=0;x<720;x++){int c=bitmap.getPixel(x,y);if(c==buy||c==sell)n++;}
+                if(fresh)assertTrue("Observed bid/ask must paint",n>0);else assertEquals("Stale quote must lose live colours",0,n);
+            }finally{bitmap.recycle();}
+        });
     }
     private static void await(java.util.function.BooleanSupplier condition) throws Exception {
         long end=SystemClock.elapsedRealtime()+3000;while(!condition.getAsBoolean()&&SystemClock.elapsedRealtime()<end)Thread.sleep(10);assertTrue(condition.getAsBoolean());

@@ -62,7 +62,8 @@ public final class Mt5Bridge implements AutoCloseable {
                 } catch (SocketTimeoutException e) {
                     if (client != null) status = "MT5 не ответил; ожидание переподключения";
                 } catch (IOException e) {
-                    if (running) status = "Соединение MT5 отклонено или прервано";
+                    // Protocol exceptions contain fixed diagnostics, never the received frame/token.
+                    if (running) status = "MT5: " + (e.getMessage()==null ? "соединение прервано" : e.getMessage());
                 } finally { connected = false; client = null; }
             }
         } catch (IOException e) { if (running) status = "Не удалось открыть локальное соединение"; }

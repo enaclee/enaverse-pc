@@ -44,7 +44,7 @@ def run():
             continue
         name=node.attrib.get(ns+"name","")
         if name.startswith("."):
-            assert name[1:] in classes,"Missing manifest class "+name
+            assert any(NAMESPACE+name==v["package"]+"."+k for k,v in classes.items()),"Missing manifest class "+name
         components.append({"kind":node.tag,"name":name,"exported":node.attrib.get(ns+"exported")})
     packages=collections.Counter(v["package"] for v in classes.values())
     inbound=collections.Counter(k for v in classes.values() for k in v["lexical_dependencies"])

@@ -134,6 +134,8 @@ jobs:
           fi
       - name: Check architecture and source inventory
         run: python3 android/tools/audit.py
+      - name: Verify MT5 isolation from existing calculations
+        run: python3 android/tools/check_mt5_boundary.py
       - name: Inventory sources and lexical dependencies
         run: python3 android/tools/source_inventory.py --output android/app/build/reports/source-inventory.json
       - name: AutoScalp ZIP evaluator fixture
@@ -259,8 +261,26 @@ jobs:
         shell: bash
         run: rm -f "$RUNNER_TEMP/enaverse-signing.p12"
 
+  mt5-compiler:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Compile quote-only sender with official MetaEditor
+        shell: pwsh
+        run: ./android/tools/compile_mt5_sender.ps1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: mt5-compiler-report
+          path: mt5-compiler-report/
+          if-no-files-found: warn
+          retention-days: 30
+
   publish-release:
-    needs: [build, device-tests, device-tests-api26]
+    needs: [build, device-tests, device-tests-api26, mt5-compiler]
     if: needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/android-v7' && github.event_name == 'workflow_dispatch' && inputs.publish_signed_release == true
     permissions:
       contents: write
@@ -418,7 +438,7 @@ jobs:
 
   accepted-test-apk:
     if: github.ref == 'refs/heads/android-field-audit-r05-validation'
-    needs: [build, device-tests, device-tests-api26]
+    needs: [build, device-tests, device-tests-api26, mt5-compiler]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -445,7 +465,7 @@ jobs:
           python3 - <<'PY'
           import hashlib,json,os,pathlib
           p=pathlib.Path("accepted/ENAVERSE-70009-TEST.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse","version_code":70009,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse","version_code":70009,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","required_jobs":["build","device-tests","device-tests-api26","mt5-compiler"],"embedded_mt5_runtime":False,"live_broker_verified":False,"cfd_forecast_available":False,"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
           (cd accepted && sha256sum ENAVERSE-70009-TEST.apk identity.json certificate.txt > SHA256SUMS)
@@ -458,7 +478,7 @@ jobs:
 
   accepted-fresh-preview:
     if: github.ref == 'refs/heads/android-field-audit-r07-pro-charts'
-    needs: [build, device-tests, device-tests-api26]
+    needs: [build, device-tests, device-tests-api26, mt5-compiler]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -485,7 +505,7 @@ jobs:
           python3 - <<'PY'
           import hashlib,json,os,pathlib
           p=pathlib.Path("accepted/ENAVERSE-70010-TEST.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse","version_code":70010,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_upgrade_version":70034,"upgrade_scope":"in-place install; marker and isolated SQLite fixture bytes preserved on API26/API35","required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse","version_code":70010,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_upgrade_version":70034,"upgrade_scope":"in-place install; marker and isolated SQLite fixture bytes preserved on API26/API35","required_jobs":["build","device-tests","device-tests-api26","mt5-compiler"],"embedded_mt5_runtime":False,"live_broker_verified":False,"cfd_forecast_available":False,"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
           (cd accepted && sha256sum ENAVERSE-70010-TEST.apk identity.json certificate.txt > SHA256SUMS)
@@ -498,7 +518,7 @@ jobs:
 
   accepted-focused-preview:
     if: (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal')
-    needs: [build, device-tests, device-tests-api26]
+    needs: [build, device-tests, device-tests-api26, mt5-compiler]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -530,7 +550,7 @@ jobs:
           import hashlib,json,os,pathlib
           version=int(os.environ["EXPECTED_VERSION"])
           p=pathlib.Path(f"accepted/ENAVERSE-{version}-LIVE.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.studio","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_upgrade_version":70034,"upgrade_scope":"in-place install; marker and isolated SQLite fixture bytes preserved on API26/API35","legacy_preview_version":70033,"coexistence_scope":"API26/API35 70034 upgrade; original and preview marker/SQLite bytes retained; no automatic history import","side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.studio","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_upgrade_version":70034,"upgrade_scope":"in-place install; marker and isolated SQLite fixture bytes preserved on API26/API35","legacy_preview_version":70033,"coexistence_scope":"API26/API35 70034 upgrade; original and preview marker/SQLite bytes retained; no automatic history import","side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26","mt5-compiler"],"embedded_mt5_runtime":False,"live_broker_verified":False,"cfd_forecast_available":False,"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
           (cd accepted && sha256sum "ENAVERSE-${EXPECTED_VERSION}-LIVE.apk" identity.json certificate.txt > SHA256SUMS)

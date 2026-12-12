@@ -28,7 +28,7 @@ def wait_for(label,package,seconds=40):
         except (ET.ParseError,sp.CalledProcessError):
             time.sleep(1);continue
         for n in ui:
-            if n['package']==package and label in (n['text'],n['content-desc']):
+            if n['package']==package and label.casefold() in (n['text'].casefold(),n['content-desc'].casefold()) and n['enabled']=='true':
                 print('Observed',label,package,flush=True)
                 return n
         if any('older version' in n['text'] and n['package']=='android' for n in ui):
@@ -56,7 +56,15 @@ try:
         time.sleep(1)
     wait_for('Установить MetaTrader 5?',host,120)
     wait_for('Скачать и открыть',host,15)
-    (out/'result.txt').write_text('Signed APK pair installed on API 35. UI opened the verified ARM64 host, extracted Wine rootfs and created the container. Stopped before Windows MT5 download. No broker connection.')
+    (out/'first.xml').write_bytes((out/'window.xml').read_bytes())
+    tap(wait_for('Отмена',host,15))
+    time.sleep(2)
+    tap(wait_for('Открыть MT5 для настройки',app,25))
+    time.sleep(2)
+    wait_for('Установить MetaTrader 5?',host,40)
+    wait_for('Скачать и открыть',host,15)
+    assert not shell('logcat','-d','-b','crash')
+    (out/'result.txt').write_text('Signed APK pair installed on API 35. UI opened the verified ARM64 host, extracted Wine rootfs and created the container. Cancellation returned to ENAVERSE and reopening the host reached installer consent again. Stopped before Windows MT5 download. No broker connection.')
     print((out/'result.txt').read_text())
 finally:
     screen('final')

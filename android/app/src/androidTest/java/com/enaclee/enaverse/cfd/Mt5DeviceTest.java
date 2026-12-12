@@ -59,7 +59,7 @@ public class Mt5DeviceTest {
             }
         }finally{receiver.close();assertTrue(receiver.awaitStopped(3000));}
     }
-    @Test public void setupScreenStatesRuntimeAndForecastAreUnavailable() throws Exception {
+    @Test public void setupScreenShowsRuntimeStateAndNoUnverifiedForecast() throws Exception {
         android.app.Instrumentation instrumentation=InstrumentationRegistry.getInstrumentation();
         Context context=instrumentation.getTargetContext();
         Activity activity=instrumentation.startActivitySync(new Intent(context,Mt5Activity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -67,7 +67,7 @@ public class Mt5DeviceTest {
             instrumentation.waitForIdleSync();
             instrumentation.runOnMainSync(()->{
                 View root=activity.getWindow().getDecorView();
-                assertTrue(contains(root,"Встроенная среда запуска MT5 ещё не поставляется"));
+                assertTrue(contains(root,"Модуль MT5"));
                 assertTrue(contains(root,"AutoScalp CFD пока выключен"));
                 assertTrue(contains(root,"Bid — · Ask —"));
                 Bitmap image=Bitmap.createBitmap(root.getWidth(),root.getHeight(),Bitmap.Config.ARGB_8888);
@@ -76,6 +76,24 @@ public class Mt5DeviceTest {
                 catch(IOException e){throw new AssertionError(e);}finally{image.recycle();}
             });
         }finally{instrumentation.runOnMainSync(activity::finish);}
+    }
+    @Test public void previewIncludesSignedArmHostAndPortableSender() throws Exception {
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        if(!c.getPackageName().equals("com.enaclee.enaverse.studio"))return;
+        assertTrue(Mt5Runtime.packaged(c));
+        assertEquals(32,Mt5Runtime.read(c,"setup.digest",32).length);
+        assertTrue(Mt5Runtime.read(c,"EnaverseQuotes.ex5",262144).length>100);
+        File file=Mt5Runtime.unpack(c);
+        try(java.util.zip.ZipFile host=new java.util.zip.ZipFile(file)){
+            assertNotNull(host.getEntry("assets/rootfs.tzst"));
+            assertNotNull(host.getEntry("assets/box64/box64-0.4.4.tzst"));
+            assertNotNull(host.getEntry("lib/arm64-v8a/libwinlator.so"));
+            assertNotNull(host.getEntry("assets/Winlator-LICENSE.txt"));
+            assertNull(host.getEntry("assets/mt5setup.exe"));
+            assertEquals("content",Mt5Runtime.installer(c,file).getData().getScheme());
+        } finally { assertTrue(file.delete()); }
+        assertNotEquals(Mt5Runtime.State.READY,Mt5Runtime.state(c));
+        try {Mt5Runtime.open(c,null);fail("No trusted host installed");} catch(IOException expected) { }
     }
     @Test public void senderAssetIsPresentWithoutTradingOrCredentials() throws Exception {
         try(InputStream in=InstrumentationRegistry.getInstrumentation().getTargetContext().getAssets().open("mt5/EnaverseQuotes.mq5");ByteArrayOutputStream out=new ByteArrayOutputStream()) {

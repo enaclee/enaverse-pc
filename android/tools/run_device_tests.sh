@@ -69,6 +69,11 @@ PYFIXTURE
     echo "70034 in-place upgrade marker and SQLite bytes verified."
   }
   check_studio_data
+  previous_live=previous-live/ENAVERSE-70035-LIVE.apk
+  echo "365f3850ba2cd385d3454283f8d825cfbaa22a6e0aba91069b664a1ed3cc9788  $previous_live" | sha256sum -c -
+  adb install -r -t "$previous_live" | tee "$reports/install-70035.log"
+  grep -Fxq Success "$reports/install-70035.log"
+  check_studio_data > "$reports/70035-upgrade-preservation.txt"
   preview_coexist=true
 fi
 upgrade=false

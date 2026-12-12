@@ -24,6 +24,7 @@ public final class EnaverseTerminalActivity extends Activity {
     private static final String URL_SETUP = "https://download.terminal.free/cdn/web/metaquotes.ltd/mt5/mt5setup.exe";
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private TextView status;
+    private boolean setup;
     private byte[] sender, installerHash, settings;
     private static final String START = "[Experts]\r\nEnabled=1\r\nAllowLiveTrading=0\r\nAllowDllImport=0\r\n"
             +"[StartUp]\r\nExpert=EnaverseQuotes\r\nSymbol=XAUUSD.s\r\nPeriod=M1\r\n";
@@ -43,14 +44,15 @@ public final class EnaverseTerminalActivity extends Activity {
         int port=data.getIntExtra("port",0);
         sender=data.getByteArrayExtra("sender");
         installerHash=data.getByteArrayExtra("digest");
+        setup=data.getBooleanExtra("setup",false);
         boolean demo=data.getBooleanExtra("demo",true);
         data.replaceExtras((Bundle)null);
-        if (key==null || !key.matches("[0-9a-f]{64}") || server==null
+        if ((!setup && (key==null || !key.matches("[0-9a-f]{64}") || server==null
                 || !server.matches("[A-Za-z0-9][A-Za-z0-9 ._-]{0,95}") || port<1 || port>65535
-                || sender==null || sender.length==0 || sender.length>262144 || installerHash==null || installerHash.length!=32) {
+                || sender==null || sender.length==0 || sender.length>262144)) || installerHash==null || installerHash.length!=32) {
             fail("Открой подключение заново из ENAVERSE"); return;
         }
-        settings=(port+"\r\n"+key+"\r\n"+server+"\r\n"+(demo?"DEMO":"REAL")+"\r\n").getBytes(StandardCharsets.UTF_8);
+        if (!setup) settings=(port+"\r\n"+key+"\r\n"+server+"\r\n"+(demo?"DEMO":"REAL")+"\r\n").getBytes(StandardCharsets.UTF_8);
         status.setText("ENAVERSE · MT5\n\nПодготовка Wine и Box64…");
         WORK.execute(()->{
             try {
@@ -101,6 +103,7 @@ public final class EnaverseTerminalActivity extends Activity {
             });
             return;
         }
+        if (setup) { launch(profile,terminal); return; }
         WORK.execute(()->{
             try {
                 write(new File(folder,"MQL5/Experts/EnaverseQuotes.ex5"),sender);
@@ -133,7 +136,7 @@ public final class EnaverseTerminalActivity extends Activity {
         runOnUiThread(()->{
             if (!alive()) return;
             startActivity(new Intent(this,XServerDisplayActivity.class)
-                    .putExtra("container_id",profile.id).putExtra("exec_path",exe.getAbsolutePath()));
+                    .putExtra("setup",setup).putExtra("container_id",profile.id).putExtra("exec_path",exe.getAbsolutePath()));
             finish();
         });
     }

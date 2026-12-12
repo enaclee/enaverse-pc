@@ -57,6 +57,8 @@ build.write_text(build.read_text().replace('mavenCentral()', "maven { url 'https
 change(dest/'app/build.gradle',"applicationId 'com.winlator'","applicationId 'com.ena.mt5x'")
 change(dest/'app/build.gradle','versionCode 34','versionCode 70036')
 change(dest/'app/build.gradle','versionName "11.3"','versionName "11.3-ena.1"')
+change(dest/'app/build.gradle','compileSdk 35',"""compileSdk 35
+    androidResources { noCompress += ['tzst'] }""")
 change(dest/'app/build.gradle','minifyEnabled true','minifyEnabled false')
 change(dest/'app/build.gradle','debug {','debug {\n            debuggable false')
 shutil.copy(overlay/'AndroidManifest.xml',main)
@@ -79,7 +81,7 @@ change(screen,'preferences.getBoolean("open_android_browser_from_wine", true)','
 change(screen,'preferences.getBoolean("use_android_clipboard_on_wine", false)','false')
 change(screen,'menu.findItem(R.id.menu_item_logs).setVisible(enableLogs);','''for (int id : new int[]{R.id.menu_item_logs, R.id.menu_item_input_controls,
                 R.id.menu_item_task_manager, R.id.menu_item_screen_effect}) menu.findItem(id).setVisible(false);''')
-change(screen,'if (execPath.endsWith(".lnk")) {',r'''if (execPath.endsWith("\\terminal64.exe")) execArgs = " /portable /config:C:\\Enaverse.ini";
+change(screen,'if (execPath.endsWith(".lnk")) {',r'''if (execPath.endsWith("\\terminal64.exe")) execArgs = intent.getBooleanExtra("setup",false) ? " /portable" : " /portable /config:C:\\Enaverse.ini";
                 if (execPath.endsWith(".lnk")) {''')
 change(screen,'guestProgramLauncherComponent.setTerminationCallback((status) -> exit());','''guestProgramLauncherComponent.setTerminationCallback(status -> runOnUiThread(() -> {
             if (status != 0 && !isFinishing()) android.widget.Toast.makeText(this,

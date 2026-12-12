@@ -1,6 +1,7 @@
 """Firebase Local Emulator Suite test, no production account or market data."""
 import json
 import time
+from pathlib import Path
 import urllib.request as req
 import urllib.parse as parse
 import urllib.error as err
@@ -9,6 +10,7 @@ PROJECT="demo-enaverse-cfd"
 DB="http://127.0.0.1:9000"
 AUTH="http://127.0.0.1:9099"
 PATH="cfd_test/v1/latest"
+NS=PROJECT+"-default-rtdb"
 
 def call(url, method="GET", data=None, headers=None):
     h=dict(headers or {})
@@ -18,7 +20,7 @@ def call(url, method="GET", data=None, headers=None):
         return json.load(r)
 
 def url(path,token=None):
-    q={"ns":PROJECT}
+    q={"ns":NS}
     if token: q["auth"]=token
     return DB+"/"+path+".json?"+parse.urlencode(q)
 
@@ -50,6 +52,13 @@ def event(stream):
             name=data=None
 
 def main():
+    # Install and read back the exact rules in the same explicitly named emulator namespace.
+    # An implicitly created namespace may start with open emulator rules.
+    rules=json.loads(Path(__file__).with_name("database.rules.json").read_text())
+    admin(".settings/rules",rules)
+    loaded=call(url(".settings/rules","owner"))
+    assert loaded==rules, "Emulator rules mismatch"
+    deny(PATH)
     allowed=signup("reader@example.test")
     denied=signup("other@example.test")
     admin("cfd_readers/"+allowed["localId"],True)

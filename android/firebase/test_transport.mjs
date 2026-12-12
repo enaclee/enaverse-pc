@@ -6,18 +6,27 @@ const path='cfd_test/v1/latest';
 const rules=readFileSync(new URL('./database.rules.json',import.meta.url),'utf8');
 const env=await initializeTestEnvironment({projectId,database:{host:'127.0.0.1',port:9000,rules}});
 const frame=i=>({schema:1,symbol:'XAUUSD.s',source:'synthetic',seq:i,eventMs:Date.now(),publishedMs:{'.sv':'timestamp'},bid:2500+i/100,ask:2500.2+i/100});
-const publish=async i=>env.withSecurityRulesDisabled(async context=>{await context.database().ref(path).set(frame(i));});
+const writer=env.authenticatedContext('writer').database();
+const publish=async i=>assertSucceeds(writer.ref(path).set(frame(i)));
 const timeout=setTimeout(()=>{console.error('Timeout in database transport test');process.exit(1);},45000);
 try{
   await env.clearDatabase();
   const reader=env.authenticatedContext('reader').database();
   const other=env.authenticatedContext('other').database();
   const anon=env.unauthenticatedContext().database();
-  await env.withSecurityRulesDisabled(async ctx=>{await ctx.database().ref('cfd_readers/reader').set(true);});
+  await env.withSecurityRulesDisabled(async ctx=>{await ctx.database().ref('cfd_readers/reader').set(true);await ctx.database().ref('cfd_test_writers/writer').set(true);});
   await publish(1);
   await assertFails(anon.ref(path).once('value'));
   await assertFails(other.ref(path).once('value'));
   await assertFails(reader.ref(path).set(frame(99)));
+  await assertFails(other.ref(path).set(frame(99)));
+  await assertFails(writer.ref(path).once('value'));
+  await assertFails(writer.ref(path).remove());
+  await assertFails(writer.ref(path).set({...frame(99),source:'bybit'}));
+  await assertFails(writer.ref(path).set({...frame(99),ask:1}));
+  await assertFails(writer.ref(path).set({...frame(99),unexpected:true}));
+  await assertFails(writer.ref(path).set(frame(1)));
+  await assertFails(writer.ref('cfd_readers/writer').set(true));
   await assertFails(reader.ref('cfd_readers').once('value'));
   await assertFails(other.ref('cfd_readers/other').set(true));
   const initial=(await assertSucceeds(reader.ref(path).once('value'))).val();
@@ -36,5 +45,5 @@ try{
     assert.deepEqual(seen.map(v=>v.seq),Array.from({length:11},(_,i)=>i+1));
     for(const v of seen){assert.equal(v.symbol,'XAUUSD.s');assert.equal(v.source,'synthetic');assert.equal(typeof v.publishedMs,'number');}
   }finally{ref.off('value',listener);}
-  console.log('PASS: 11 RTDB snapshots via Firebase SDK listener; anonymous/unauthorized reads and client writes rejected. Authentication contexts are simulated.');
+  console.log('PASS: 11 RTDB snapshots via Firebase SDK listener; authorized test writer only; invalid, stale-sequence and unauthorized writes rejected. Authentication contexts are simulated.');
 }finally{clearTimeout(timeout);await env.cleanup();}

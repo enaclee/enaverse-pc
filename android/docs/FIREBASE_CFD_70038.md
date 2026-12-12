@@ -13,3 +13,6 @@ Firebase is transport, not a quotation source. A production collector and a veri
 
 ## Tests
 JVM tests exercise identity, stale and duplicate rejection, order and disconnect. Android workspace test checks GOLD isolation. Emulator test separately checks Firebase SDK listener streaming and rules using simulated authentication contexts (not production email/password authentication). Real project, physical phone and broker feed are not tested by these tests.
+
+## 70039 — optional in-app synthetic writer
+No Termux. Create a separate Firebase Email/Password user, grant its UID true under cfd_test_writers using the console, and publish the updated rules. Keep reader UID and rules. GOLD > Тест Firebase > enter writer credentials locally. The writer uses HTTPS REST, keeps credentials/tokens in memory only, and writes up to 120 synthetic packets to the exact test path, with one acknowledged request at a time. Backgrounding or disconnect stops the test. Reader permissions are unchanged. Never grant the reader writer access. The emulator tests authenticated writer permission, read denial, validation and SDK listener. It does not establish a broker feed or measure real cloud latency. No real quotes or model training are enabled.

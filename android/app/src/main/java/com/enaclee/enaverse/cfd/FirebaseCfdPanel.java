@@ -20,7 +20,10 @@ public final class FirebaseCfdPanel extends LinearLayout {
     private static final String APP="enaverse-cfd";
     private final SharedPreferences prefs;
     private final boolean dark;
-    private final TextView state,prices,counts;
+    private final TextView state,prices,counts,publisherState;
+    private final Button testButton;
+    private FirebaseCfdPublisher publisher;
+    private AlertDialog publisherDialog;
     private final CfdChart chart;
     private FirebaseCfdFeed feed=new FirebaseCfdFeed();
     private FirebaseApp app;
@@ -42,12 +45,40 @@ public final class FirebaseCfdPanel extends LinearLayout {
         counts=label("",13);addView(counts);
         addView(label("15-секундная модель проверяется только на тестовом потоке. Реальный источник Bybit не подключён. Стакан и сделки не имитируются.",13));
         Button setup=new Button(c);setup.setText("Настроить Firebase");com.enaclee.enaverse.ui.DesignSystem.control(setup,dark,true);setup.setOnClickListener(v->configure());addView(setup);
+        publisherState=label("Проверка отправки: не запущена",13);addView(publisherState);
+        testButton=new Button(c);testButton.setText("Тест Firebase");com.enaclee.enaverse.ui.DesignSystem.control(testButton,dark,false);testButton.setOnClickListener(v->{if(publisher!=null){stopPublisher("Проверка остановлена");}else configurePublisher();});addView(testButton);
     }
     private TextView label(String t,int size){TextView v=new TextView(getContext());v.setText(t);com.enaclee.enaverse.ui.DesignSystem.typography(v,size,false,dark);return v;}
     private EditText field(LinearLayout box,String hint,String value,boolean password){
         EditText e=new EditText(getContext());e.setSingleLine(true);e.setHint(hint);e.setText(value);
         if(password)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         box.addView(e);return e;
+    }
+    private void configurePublisher(){
+        if(!active||!online||!ready||auth==null||auth.getCurrentUser()==null){publisherState.setText("Сначала подключи читателя Firebase");return;}
+        LinearLayout box=new LinearLayout(getContext());box.setOrientation(VERTICAL);
+        box.addView(label("120 синтетических котировок через облако. Не реальные цены. Требуется отдельный разрешённый отправитель.",14));
+        EditText email=field(box,"Email отправителя","writer@enaverse.app",false);
+        EditText password=field(box,"Пароль отправителя","",true);
+        AlertDialog d=new AlertDialog.Builder(getContext()).setTitle("Тест Firebase · 120 пакетов").setView(box).setNegativeButton("Отмена",null).setPositiveButton("Запустить",null).create();
+        publisherDialog=d;d.setOnDismissListener(x->{if(publisherDialog==d)publisherDialog=null;password.setText("");});
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String em=email.getText().toString().trim(),pw=password.getText().toString();
+            if(em.isEmpty()||pw.isEmpty()||em.equalsIgnoreCase(auth.getCurrentUser()==null?"":auth.getCurrentUser().getEmail())){email.setError("Нужна отдельная учётная запись отправителя");return;}
+            if(!active||!online||!ready){d.dismiss();publisherState.setText("Нет соединения с Firebase");return;}
+            d.dismiss();startPublisher(em,pw);
+        }));d.show();
+    }
+    private void startPublisher(String email,String password){
+        if(publisher!=null)return;
+        FirebaseCfdPublisher next=new FirebaseCfdPublisher(prefs.getString("url",""),prefs.getString("key",""),serverOffset);
+        publisher=next;testButton.setText("Остановить тест");publisherState.setText("Авторизация отправителя…");
+        next.start(email,password,(message,done)->post(()->{if(publisher!=next)return;publisherState.setText(message);if(done){publisher=null;testButton.setText("Тест Firebase");}}));
+    }
+    private void stopPublisher(String message){
+        if(publisherDialog!=null)publisherDialog.dismiss();
+        FirebaseCfdPublisher old=publisher;publisher=null;
+        if(old!=null){old.close();publisherState.setText(message);testButton.setText("Тест Firebase");}
     }
     private void configure(){
         LinearLayout box=new LinearLayout(getContext());box.setOrientation(VERTICAL);
@@ -98,11 +129,12 @@ public final class FirebaseCfdPanel extends LinearLayout {
         error="";ready=false;online=false;db.goOnline();
         offset=db.getReference(".info/serverTimeOffset");connected=db.getReference(".info/connected");ticks=db.getReference("cfd_test/v1/latest");
         offsetListener=new Listener(){public void onDataChange(DataSnapshot s){if(!current())return;Object v=s.getValue();ready=v instanceof Number;if(ready)serverOffset=((Number)v).longValue();feed.connection(online&&ready);refresh();}};
-        connectionListener=new Listener(){public void onDataChange(DataSnapshot s){if(!current())return;online=Boolean.TRUE.equals(s.getValue(Boolean.class));feed.connection(online&&ready);refresh();}};
+        connectionListener=new Listener(){public void onDataChange(DataSnapshot s){if(!current())return;online=Boolean.TRUE.equals(s.getValue(Boolean.class));if(!online)stopPublisher("Проверка остановлена · нет связи");feed.connection(online&&ready);refresh();}};
         tickListener=new Listener(){public void onDataChange(DataSnapshot s){if(!current())return;Object v=s.getValue();if(v instanceof Map&&online&&ready)feed.accept((Map<?,?>)v,System.currentTimeMillis()+serverOffset,SystemClock.elapsedRealtime());refresh();}};
         offset.addValueEventListener(offsetListener);connected.addValueEventListener(connectionListener);ticks.addValueEventListener(tickListener);
     }
     private void stop(){
+        stopPublisher("Проверка остановлена · экран закрыт или настройки изменены");
         generation++;
         if(ticks!=null)ticks.removeEventListener(tickListener);
         if(connected!=null)connected.removeEventListener(connectionListener);

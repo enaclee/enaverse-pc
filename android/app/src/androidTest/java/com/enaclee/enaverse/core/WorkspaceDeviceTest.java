@@ -107,6 +107,7 @@ public class WorkspaceDeviceTest{
                 assertTrue(root.findViewWithTag("panel-CFD").isShown());assertFalse(chart.isShown());
                 assertTrue(findText(root,"ТЕСТОВЫЙ ПОТОК").isShown());
                 assertTrue(findTextExact(root,"Настроить Firebase").isShown());
+                assertTrue(findTextExact(root,"Тест Firebase").isShown());
             });
             screenshot(inst,"gold-cfd");
             inst.runOnMainSync(()->{

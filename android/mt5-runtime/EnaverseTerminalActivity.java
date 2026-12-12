@@ -70,7 +70,7 @@ public final class EnaverseTerminalActivity extends Activity {
                 ContainerManager manager=new ContainerManager(this);
                 if (manager.getContainers().isEmpty()) {
                     JSONObject profile=new JSONObject().put("name","ENAVERSE MT5").put("drives","")
-                            .put("screenSize","1024x768").put("dxwrapper",DXWrappers.WINED3D)
+                            .put("graphicsDriver","none,gladio").put("screenSize","1024x768").put("dxwrapper",DXWrappers.WINED3D)
                             .put("wincomponents",Container.FALLBACK_WINCOMPONENTS);
                     runOnUiThread(()->{
                         if (alive()) manager.createContainerAsync(profile,this::prepare);

@@ -13,6 +13,13 @@ ulong lastAttempt = 0, observedAt = 0, lastRequest = 0;
 long observedTime = 0, initialAge = 0;
 double observedBid = 0, observedAsk = 0;
 
+// One diagnostic per state transition, with no server name, token, or account details.
+string previousStatus="";
+void Report(string message) {
+   if(previousStatus==message) return;
+   previousStatus=message;
+   Print("ENAVERSE: ",message);
+}
 void Disconnect() {
    if(connection != INVALID_HANDLE) SocketClose(connection);
    connection = INVALID_HANDLE; incoming = "";
@@ -94,15 +101,19 @@ void OnTimer() {
       if(!ReadSession()) { Disconnect(); return; }
       lastConfigCheck=GetTickCount64();
    }
-   if(!CorrectSource()) { Disconnect(); return; }
+   if(!CorrectSource()) {
+      Report(TerminalInfoInteger(TERMINAL_CONNECTED) ? "Check server and DEMO/REAL mode" : "Waiting for MT5 broker connection");
+      Disconnect(); return;
+   }
    if(connection == INVALID_HANDLE) {
       ulong now=GetTickCount64();
       if(now-lastAttempt < 2000) return;
       lastAttempt=now;
-      if(!SymbolSelect(Instrument,true)) return;
+      if(!SymbolSelect(Instrument,true)) { Report("XAUUSD.s unavailable on this server"); return; }
       connection=SocketCreate();
-      if(connection == INVALID_HANDLE) return;
+      if(connection == INVALID_HANDLE) { Report("Socket creation failed"); return; }
       if(!SocketTimeouts(connection,500,500) || !SocketConnect(connection,"127.0.0.1",PhonePort,500)) {
+         Report("Check local receiver and allowlist http://127.0.0.1 in MT5. Error "+IntegerToString(GetLastError()));
          Disconnect(); return;
       }
       int digits=(int)SymbolInfoInteger(Instrument,SYMBOL_DIGITS);
@@ -126,6 +137,7 @@ void OnTimer() {
       string request=StringSubstr(incoming,0,end);
       incoming=StringSubstr(incoming,end+1);
       lastRequest=GetTickCount64();
+      Report("Local receiver connected. Checking XAUUSD.s quotes");
       Reply(request);
    }
 }

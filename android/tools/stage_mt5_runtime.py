@@ -20,7 +20,7 @@ subprocess.run([sdk/'apksigner','sign','--ks',Path.home()/'.android/debug.keysto
 cert=subprocess.check_output([sdk/'apksigner','verify','--print-certs',target]).decode()
 assert 'a3fdf35281cc5b99a90f2188b178c5888754e263f3f1f9d96afaf9f0f94e5e2e' in cert
 badging=subprocess.check_output([sdk/'aapt','dump','badging',target]).decode()
-assert "package: name='com.ena.mt5x' versionCode='70036'" in badging
+assert "package: name='com.ena.mt5x' versionCode='70037'" in badging
 assert "targetSdkVersion:'28'" in badging and "native-code: 'arm64-v8a'" in badging
 assert 'EXTERNAL_STORAGE' not in badging and 'application-debuggable' not in badging
 print('Verified optional terminal host',hashlib.sha256(target.read_bytes()).hexdigest())

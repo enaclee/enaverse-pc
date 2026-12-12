@@ -11,7 +11,7 @@ import java.util.Arrays;
 final class Mt5Runtime {
     static final String HOST="com.ena.mt5x";
     static final String ENTRY="com.winlator.EnaverseTerminalActivity";
-    static final int VERSION=70036;
+    static final int VERSION=70037;
     enum State { UNAVAILABLE, UNSUPPORTED, INSTALL, CONFLICT, READY }
     private Mt5Runtime() {}
 

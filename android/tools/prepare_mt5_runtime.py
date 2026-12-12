@@ -47,7 +47,33 @@ def relocate(path):
 # One WineD3D profile with Wine's own DLLs. No gaming wrapper or optional Windows DLL packs.
 shutil.rmtree(assets/'dxwrapper')
 for f in (assets/'wincomponents').glob('*.tzst'): f.unlink()
-assert sum(relocate(f) for f in sorted(assets.rglob('*.tzst'))) >= 450
+# MT5 uses WineD3D and Gladio (OpenGL ES). Avoid starting a second Vulkan renderer.
+for f in (assets/'graphics_driver').glob('*.tzst'):
+    if not f.name.startswith('gladio-'): f.unlink()
+assert sum(relocate(f) for f in sorted(assets.rglob('*.tzst'))) == 453
+cpp=main/'cpp'
+for target in ('virglrenderer','vortekrenderer'):
+    change(cpp/'CMakeLists.txt','add_subdirectory('+target+')','')
+native_edits={
+    'winlator/include/time_utils.h': '#include <time.h>',
+    'winlator/include/string_utils.h': '#include <string.h>\\n#include <stdlib.h>',
+    'gladiorenderer/include/stb_dxt.h': '#include <string.h>',
+}
+for rel,headers in native_edits.items():
+    f=cpp/rel
+    f.write_text(headers+'\\n'+f.read_text())
+# ArrayMap accepts both borrowed read-only keys and owned strings. Only the
+# explicit freeKeys paths deallocate them, no caller mutates a stored key.
+change(cpp/'winlator/include/string_utils.h','strwrd_replace(char* search,','strwrd_replace(const char* search,')
+change(cpp/'winlator/include/string_utils.h','strwrd(char* haystack, char* needle,','strwrd(char* haystack, const char* needle,')
+change(cpp/'winlator/include/arrays.h','    char* key;','    const char* key;')
+change(cpp/'winlator/src/arrays.c','free(arrayMap->entries[i].key);','free((void*)arrayMap->entries[i].key);')
+change(cpp/'gladiorenderer/src/shader_converter.c','MEMFREE(shaderCode->definedMacros.entries[index].key);',
+       'free((void*)shaderCode->definedMacros.entries[index].key); shaderCode->definedMacros.entries[index].key = NULL;')
+for rel in [*native_edits,'CMakeLists.txt','winlator/include/arrays.h','winlator/src/arrays.c','gladiorenderer/src/shader_converter.c']:
+    f=cpp/rel
+    prefix='# ' if rel.endswith('.txt') else '// '
+    f.write_text(prefix+'Modified 2026-12-12 for ENAVERSE MT5. See ENAVERSE-NOTICE.txt\\n'+f.read_text())
 for f in [java/'core/AppUtils.java', *main.glob('cpp/*/include/*.h')]:
     if old in f.read_bytes(): f.write_bytes(f.read_bytes().replace(old,new))
 for f in main.rglob('*'):
@@ -55,8 +81,8 @@ for f in main.rglob('*'):
 build=dest/'build.gradle'
 build.write_text(build.read_text().replace('mavenCentral()', "maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }\n        mavenCentral()"))
 change(dest/'app/build.gradle',"applicationId 'com.winlator'","applicationId 'com.ena.mt5x'")
-change(dest/'app/build.gradle','versionCode 34','versionCode 70036')
-change(dest/'app/build.gradle','versionName "11.3"','versionName "11.3-ena.1"')
+change(dest/'app/build.gradle','versionCode 34','versionCode 70037')
+change(dest/'app/build.gradle','versionName "11.3"','versionName "11.3-ena.2"')
 change(dest/'app/build.gradle','compileSdk 35',"""compileSdk 35
     androidResources { noCompress += ['tzst'] }""")
 change(dest/'app/build.gradle','minifyEnabled true','minifyEnabled false')
@@ -76,7 +102,11 @@ s=s[:s.index('    private void exit()')] + '''    private void exit() {
 # PiP/Android task switching must not deliberately suspend the quotes process.
 s='\n'.join(line for line in s.split('\n') if not line.strip().startswith((
     'ForegroundService.', 'environment.onPause();', 'GeneralComponents.extractFile(GeneralComponents.Type.VKD3D,')))
+s=s[:s.index('        if (graphicsDriver[0].equals(GraphicsDrivers.VORTEK)) {')]+s[s.index('        guestProgramLauncherComponent.setEnvVars(envVars);'):]
 screen.write_text(s)
+# Force the same profile when upgrading a previously created container.
+change(screen,'this.graphicsDriver = GraphicsDrivers.parseIdentifiers(graphicsDriver);',
+       'this.graphicsDriver = new String[]{"none", GraphicsDrivers.GLADIO};')
 change(screen,'preferences.getBoolean("open_android_browser_from_wine", true)','false')
 change(screen,'preferences.getBoolean("use_android_clipboard_on_wine", false)','false')
 change(screen,'menu.findItem(R.id.menu_item_logs).setVisible(enableLogs);','''for (int id : new int[]{R.id.menu_item_logs, R.id.menu_item_input_controls,

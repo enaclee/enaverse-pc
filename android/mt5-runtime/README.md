@@ -8,7 +8,7 @@ The host-specific files in this directory are distributed under LGPL-2.1.
 [Source and build recipe](https://github.com/enaclee/enaverse-pc/pull/34).
 
 The build relocates the fixed-length Android sandbox paths, supplies a restricted launcher,
-a single WineD3D profile, no shared drives, no clipboard integration, no game wrappers or optional
+a single WineD3D/Gladio profile without Vortek or VirGL renderers, no shared drives, no clipboard integration, no game wrappers or optional
 Windows component packs and loopback-only WinHandler. The launcher accepts configuration
 only from the matching ENAVERSE preview. The Windows installer is downloaded separately
 on user request and checked against the digest from the compiler job. MT5 is not redistributed.

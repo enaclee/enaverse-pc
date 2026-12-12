@@ -12,6 +12,9 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as apk:
     assert b'/data/data/com.ena.mt5x/files/rootfs/lib/ld-linux-aarch64.so.1' in box.read_bytes()
     assert (d/'opt/wine/bin/wine').exists()
     assert 'assets/dxwrapper/dxvk-2.4.1.tzst' not in apk.namelist()
+    for name in ['libwinlator.so','libgladiorenderer.so']:
+        assert 'lib/arm64-v8a/'+name in apk.namelist()
+    assert not any('vortek' in name or 'virgl' in name for name in apk.namelist() if name.startswith(('lib/','assets/graphics_driver/')))
     src=d/'connect.c'
     src.write_text(r'''
 #include <arpa/inet.h>

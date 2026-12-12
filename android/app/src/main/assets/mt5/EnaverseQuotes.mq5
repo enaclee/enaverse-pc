@@ -2,10 +2,10 @@
 // Experimental: compile in MetaEditor and verify on the same phone before live use.
 #property strict
 #property version "1.00"
-input string PairingToken = "@TOKEN@";
-input uint PhonePort = @PORT@;
-input string ExpectedServer = "@SERVER@";
-input bool DemoSource = @DEMO@;
+string PairingToken = "@TOKEN@";
+uint PhonePort = @PORT@;
+string ExpectedServer = "@SERVER@";
+bool DemoSource = @DEMO@;
 const string Instrument = "XAUUSD.s";
 int connection = INVALID_HANDLE;
 string incoming = "";
@@ -31,11 +31,33 @@ bool CorrectSource() {
       && AccountInfoString(ACCOUNT_SERVER) == ExpectedServer
       && mode == (DemoSource ? ACCOUNT_TRADE_MODE_DEMO : ACCOUNT_TRADE_MODE_REAL);
 }
+// Portable package only. The exported, standalone variant uses the embedded session.
+bool fromFile=false;
+ulong lastConfigCheck=0;
+bool ReadSession() {
+   int f=FileOpen("EnaversePhone.txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ,0,CP_UTF8);
+   if(f==INVALID_HANDLE) return false;
+   long port=StringToInteger(FileReadString(f));
+   string token=FileReadString(f),server=FileReadString(f),mode=FileReadString(f);
+   FileClose(f);
+   if(port<1 || port>65535 || StringLen(token)!=64 || StringLen(server)<1 ||
+      StringLen(server)>96 || (mode!="DEMO" && mode!="REAL")) return false;
+   if(PairingToken!=token || PhonePort!=port || ExpectedServer!=server || DemoSource!=(mode=="DEMO")) {
+      Disconnect();
+      PhonePort=(uint)port;
+      PairingToken=token;
+      ExpectedServer=server;
+      DemoSource=(mode=="DEMO");
+   }
+   return true;
+}
 int OnInit() {
+   fromFile=(PhonePort==0);
+   if(fromFile && !ReadSession()) return INIT_PARAMETERS_INCORRECT;
    if(StringLen(PairingToken) != 64 || PhonePort == 0 || PhonePort > 65535
       || ExpectedServer == "" || MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION))
       return INIT_PARAMETERS_INCORRECT;
-   if(!SymbolSelect(Instrument, true)) return INIT_FAILED;
+   // A first login may not be complete. Retry symbol selection after connection.
    if(!EventSetMillisecondTimer(100)) return INIT_FAILED;
    return INIT_SUCCEEDED;
 }
@@ -68,11 +90,16 @@ void Reply(string request) {
       + DoubleToString(tick.bid,digits) + "\t" + DoubleToString(tick.ask,digits) + "\t" + IntegerToString(age));
 }
 void OnTimer() {
+   if(fromFile && GetTickCount64()-lastConfigCheck>=2000) {
+      if(!ReadSession()) { Disconnect(); return; }
+      lastConfigCheck=GetTickCount64();
+   }
    if(!CorrectSource()) { Disconnect(); return; }
    if(connection == INVALID_HANDLE) {
       ulong now=GetTickCount64();
       if(now-lastAttempt < 2000) return;
       lastAttempt=now;
+      if(!SymbolSelect(Instrument,true)) return;
       connection=SocketCreate();
       if(connection == INVALID_HANDLE) return;
       if(!SocketTimeouts(connection,500,500) || !SocketConnect(connection,"127.0.0.1",PhonePort,500)) {

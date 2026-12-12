@@ -20,6 +20,7 @@ public class Mt5DeviceTest {
         Mt5Protocol.Clock clock=SystemClock::elapsedRealtime;
         Mt5Bridge receiver=new Mt5Bridge("Fixture-Demo",true,clock);
         try {
+            Mt5Bridge.Snapshot current, expired;
             receiver.start();await(()->receiver.snapshot().port>0);
             try(Socket s=new Socket("127.0.0.1",receiver.snapshot().port)) {
                 s.setSoTimeout(2500);
@@ -27,15 +28,17 @@ public class Mt5DeviceTest {
                 assertEquals("P\t1",Mt5Protocol.readLine(s.getInputStream(),clock));
                 Mt5Protocol.writeLine(s.getOutputStream(),"Q\t1\t1700000000000\t2000.10\t2000.30\t0");
                 await(()->receiver.snapshot().accepted==1);assertTrue(receiver.snapshot().fresh);
-                assertQuotePaint(receiver.snapshot(),true);
+                current=receiver.snapshot();
                 assertEquals(.2,receiver.snapshot().quote.ask-receiver.snapshot().quote.bid,.00001);
                 assertEquals("P\t2",Mt5Protocol.readLine(s.getInputStream(),clock));
                 Mt5Protocol.writeLine(s.getOutputStream(),"Q\t2\t1700000000000\t2000.10\t2000.30\t4000");
                 await(()->receiver.snapshot().duplicates==1);assertFalse(receiver.snapshot().fresh);
-                assertQuotePaint(receiver.snapshot(),false);
+                expired=receiver.snapshot();
                 assertEquals(1,receiver.snapshot().points.size());
             }
             await(()->!receiver.snapshot().connected);
+            assertQuotePaint(current,true);
+            assertQuotePaint(expired,false);
             // Same instrument on a different broker is NOT an equivalent source.
             try(Socket s=new Socket("127.0.0.1",receiver.snapshot().port)) {
                 s.setSoTimeout(2500);
@@ -43,6 +46,17 @@ public class Mt5DeviceTest {
                 assertEquals(-1,s.getInputStream().read());
             }
             assertEquals(1,receiver.snapshot().accepted);
+            try(Socket s=new Socket("127.0.0.1",receiver.snapshot().port)) {
+                s.setSoTimeout(2500);
+                Mt5Protocol.writeLine(s.getOutputStream(),"ENA1\t"+receiver.pairingToken()+"\tFixture-Demo\tXAUUSD.s\tDEMO\tLIVE_TERMINAL\t2");
+                assertEquals("P\t1",Mt5Protocol.readLine(s.getInputStream(),clock));
+                assertFalse(receiver.snapshot().fresh);
+                Mt5Protocol.writeLine(s.getOutputStream(),"Q\t1\t1700000005000\t2001.10\t2001.30\t0");
+                await(()->receiver.snapshot().accepted==2);
+                assertTrue(receiver.snapshot().fresh);
+                receiver.close();
+                assertFalse(receiver.snapshot().fresh);
+            }
         }finally{receiver.close();assertTrue(receiver.awaitStopped(3000));}
     }
     @Test public void setupScreenStatesRuntimeAndForecastAreUnavailable() throws Exception {
@@ -84,7 +98,8 @@ public class Mt5DeviceTest {
             try {
                 chart.draw(new Canvas(bitmap));int n=0;
                 int buy=com.enaclee.enaverse.ui.DesignSystem.buy(true),sell=com.enaclee.enaverse.ui.DesignSystem.sell(true);
-                for(int y=0;y<480;y++)for(int x=0;x<720;x++){int c=bitmap.getPixel(x,y);if(c==buy||c==sell)n++;}
+                int[] pixels=new int[720*480];bitmap.getPixels(pixels,0,720,0,0,720,480);
+                for(int c:pixels)if(c==buy||c==sell)n++;
                 if(fresh)assertTrue("Observed bid/ask must paint",n>0);else assertEquals("Stale quote must lose live colours",0,n);
             }finally{bitmap.recycle();}
         });

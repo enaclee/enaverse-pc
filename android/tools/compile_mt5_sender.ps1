@@ -23,10 +23,13 @@ if ($editorSignature.Status -ne 'Valid' -or $editorSignature.SignerCertificate.S
 @{version=(Get-Item $editor).VersionInfo.FileVersion;sha256=(Get-FileHash $editor -Algorithm SHA256).Hash;publisher=$editorSignature.SignerCertificate.Subject;scope='Compilation only; not Android/Wine or live broker verification'} |
     ConvertTo-Json | Set-Content (Join-Path $report 'compiler.json')
 $template = Get-Content 'android/app/src/main/assets/mt5/EnaverseQuotes.mq5' -Raw
-foreach ($mode in @('true','false')) {
+foreach ($mode in @('true','false','portable')) {
     $name = "EnaverseQuotes-$mode"
     $source = Join-Path $report "$name.mq5"
     $rendered = $template.Replace('@TOKEN@',('a' * 64)).Replace('@PORT@','17835').Replace('@SERVER@','Fixture-Demo').Replace('@DEMO@',$mode)
+    if ($mode -eq 'portable') {
+        $rendered = $template.Replace('@TOKEN@','').Replace('@PORT@','0').Replace('@SERVER@','').Replace('@DEMO@','true')
+    }
     [IO.File]::WriteAllText($source,$rendered,[Text.UTF8Encoding]::new($true))
     $compile = Start-Process -FilePath $editor -ArgumentList @("/compile:`"$source`"",'/log') -PassThru
     if (-not $compile.WaitForExit(60000)) { Stop-Process -Id $compile.Id -Force; throw 'MetaEditor timed out' }
@@ -38,5 +41,5 @@ foreach ($mode in @('true','false')) {
     $binary = Join-Path $report "$name.ex5"
     if (-not (Test-Path $binary) -or (Get-Item $binary).Length -eq 0) { throw 'Compiled sender missing' }
 }
-@{compiled=$true;configurations=2;broker_connected=$false;phone_runtime_verified=$false;sender_executed=$false} |
+@{compiled=$true;configurations=3;broker_connected=$false;phone_runtime_verified=$false;sender_executed=$false} |
     ConvertTo-Json | Set-Content (Join-Path $report 'result.json')

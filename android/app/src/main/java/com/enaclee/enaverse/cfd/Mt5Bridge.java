@@ -49,18 +49,22 @@ public final class Mt5Bridge implements AutoCloseable {
                     int precision = Mt5Protocol.hello(Mt5Protocol.readLine(in, clock), token, server, demo);
                     synchronized (this) {
                         if (last != null && precision != digits) throw new IOException("Точность инструмента изменилась; начни новую сессию");
-                        digits = precision; connected = true; status = "MT5 подключён · ожидание котировки";
+                        if (!running) break;
+                        lastReply = -1; digits = precision; connected = true; status = "MT5 подключён · ожидание котировки";
                     }
                     long seq = 0;
                     while (running) {
                         long sent = clock.elapsed(); Mt5Protocol.writeLine(out, "P\t" + (++seq));
                         String line = Mt5Protocol.readLine(in, clock);
                         long received = clock.elapsed();
-                        accept(Mt5Protocol.quote(line, seq, sent, received), received - sent);
+                        synchronized (this) {
+                            if (!running) break;
+                            accept(Mt5Protocol.quote(line, seq, sent, received), received - sent);
+                        }
                         Thread.sleep(250);
                     }
                 } catch (SocketTimeoutException e) {
-                    if (client != null) status = "MT5 не ответил; ожидание переподключения";
+                    if (running && client != null) status = "MT5 не ответил; ожидание переподключения";
                 } catch (IOException e) {
                     // Protocol exceptions contain fixed diagnostics, never the received frame/token.
                     if (running) status = "MT5: " + (e.getMessage()==null ? "соединение прервано" : e.getMessage());
@@ -88,8 +92,8 @@ public final class Mt5Bridge implements AutoCloseable {
     }
     public synchronized Snapshot snapshot() {
         long now = clock.elapsed();
-        return new Snapshot(running, connected, port, digits, status, last,
-                last != null && connected && now >= lastReply && now - lastReply <= CfdQuote.FRESH_MS && last.fresh(now),
+        return new Snapshot(running, running && connected, running ? port : 0, digits, running ? status : "Остановлено", last,
+                running && lastReply >= 0 && last != null && connected && now >= lastReply && now - lastReply <= CfdQuote.FRESH_MS && last.fresh(now),
                 accepted, duplicates, rtt, now, new ArrayList<>(points));
     }
     public static final class Snapshot {
@@ -106,7 +110,7 @@ public final class Mt5Bridge implements AutoCloseable {
             this.now=now; this.points=Collections.unmodifiableList(points);
         }
     }
-    @Override public void close() {
+    @Override public synchronized void close() {
         running = false; connected = false; status = "Остановлено";
         try { Socket s = client; if (s != null) s.close(); } catch (IOException ignored) { }
         try { ServerSocket s = listener; if (s != null) s.close(); } catch (IOException ignored) { }

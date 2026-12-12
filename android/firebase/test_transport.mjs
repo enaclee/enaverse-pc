@@ -15,6 +15,13 @@ try{
   const other=env.authenticatedContext('other').database();
   const anon=env.unauthenticatedContext().database();
   await env.withSecurityRulesDisabled(async ctx=>{await ctx.database().ref('cfd_readers/reader').set(true);await ctx.database().ref('cfd_test_writers/writer').set(true);});
+  const livePath='cfd_live/v1/latest';
+  await env.withSecurityRulesDisabled(async ctx=>{await ctx.database().ref(livePath).set({...frame(1),source:'bybit-cfd'});});
+  assert.equal((await assertSucceeds(reader.ref(livePath).once('value'))).val().source,'bybit-cfd');
+  await assertFails(anon.ref(livePath).once('value'));
+  await assertFails(other.ref(livePath).once('value'));
+  await assertFails(writer.ref(livePath).set(frame(99)));
+  await assertFails(reader.ref(livePath).set({...frame(99),source:'bybit-cfd'}));
   await publish(1);
   await assertFails(anon.ref(path).once('value'));
   await assertFails(other.ref(path).once('value'));

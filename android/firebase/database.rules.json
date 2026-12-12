@@ -37,6 +37,14 @@
           }
         }
       }
+    },
+    "cfd_live": {
+      "v1": {
+        "latest": {
+          ".read": "auth != null && root.child('cfd_readers').child(auth.uid).val() === true",
+          ".write": false
+        }
+      }
     }
   }
 }

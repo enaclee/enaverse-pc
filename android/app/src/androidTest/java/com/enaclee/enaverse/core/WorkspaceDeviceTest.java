@@ -105,6 +105,9 @@ public class WorkspaceDeviceTest{
                 findTextExact(root,"GOLD").performClick();
                 View cfd=find(root,"XAUUSD.s CFD");assertNotNull(cfd);cfd.performClick();
                 assertTrue(root.findViewWithTag("panel-CFD").isShown());assertFalse(chart.isShown());
+                assertTrue(findText(root,"Реальные наблюдения отсутствуют").isShown());
+                assertFalse(findText(root,"ТЕСТОВЫЙ ПОТОК").isShown());
+                findTextExact(root,"Диагностика Firebase").performClick();
                 assertTrue(findText(root,"ТЕСТОВЫЙ ПОТОК").isShown());
                 assertTrue(findTextExact(root,"Настроить Firebase").isShown());
                 assertTrue(findTextExact(root,"Тест Firebase").isShown());

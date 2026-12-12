@@ -1082,7 +1082,7 @@ public final class MainActivity extends Activity {
         if(zipButton!=null)zipButton.setEnabled(service!=null&&!AnalysisService.maintenance());
         if(!full&&!workspace.chart()&&!(workspace==Workspace.SETTINGS&&showDiag))return;
         if(cfdMode&&workspace.chart()){
-            set(status,"CFD · Firebase · тест транспорта");if(firebaseCfd!=null){firebaseCfd.setActive(visible&&!full);firebaseCfd.refresh();}lastView=null;chart.update(null,dark);updateLivePanels(null,null);
+            set(status,"CFD · Firebase");if(firebaseCfd!=null){firebaseCfd.setActive(visible&&!full);firebaseCfd.refresh();}lastView=null;chart.update(null,dark);updateLivePanels(null,null);
             if(e!=null)e.requestScalp(null);return;
         }
         if(e==null){if(pulse!=null)pulse.update(null);for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.update(null);updateLivePanels(null,null);set(pulseSummary,"Нет активных данных");lastView=null;set(status,service==null?"Подключение к ядру…":service.active()?"Загрузка истории…":"Анализ остановлен");set(price,"—");set(quoteNote,"Анализ остановлен");set(marketFacts,"Нет активных данных");set(marketLinks,"Ожидание синхронных данных рынков");set(marketUnknown,"Запусти анализ, чтобы получить свежие наблюдения.");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}

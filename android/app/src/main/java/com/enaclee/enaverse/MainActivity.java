@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
     private boolean dark=true,full=false,showDiag=false,showCross=false,showFoot=false,showResearch=false,orderFlow=true;
     private boolean boll=false,ema=false,vwap=false,range=false;private int printFilter=1,heatPreset=300;private Dialog microDialog;private MicrostructureChart expandedMicro;private final Map<String,Button> studyButtons=new LinkedHashMap<>();
     private String selected="linear:BTCUSDT",sourceKey="";
-    private boolean cfdMode;private LinearLayout cfdPanel;private Button sessionButton;private TextView sessionContext,marketLinks;
+    private boolean cfdMode;private LinearLayout cfdPanel;private com.enaclee.enaverse.cfd.FirebaseCfdPanel firebaseCfd;private Button sessionButton;private TextView sessionContext,marketLinks;
     private static final String CFD_SYMBOL="XAUUSD.s";
     private static final String CFD_URL="https://www.bybit.com/en/trade/tradfi/";
     private Workspace workspace=Workspace.MARKET;
@@ -83,7 +83,7 @@ public final class MainActivity extends Activity {
         workspace=Workspace.restore(getPreferences(MODE_PRIVATE).getString("workspace",scalpMode?"SCALP":"MARKET"));
         if(b!=null){workspace=Workspace.restore(b.getString("workspace",workspace.name()));modelHorizon=Math.max(1,Math.min(5,b.getInt("modelHorizon",5)));historyMarket=b.getString("historyMarket","");pendingHistoryFile=b.getString("pendingHistoryFile");pendingCaptureName=b.getString("pendingCaptureName");pendingDatasetName=b.getString("pendingDatasetName");pendingZipMarket=b.getString("pendingZipMarket");selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedPriceCenter=b.getDouble("priceCenter",Double.NaN);savedPriceExtent=b.getDouble("priceExtent",Double.NaN);savedSelection=b.getLong("selection",-1);}
         final Context app=getApplicationContext();snapshots.execute(()->retireLegacyLogin(app));
-        cfdMode=b!=null?b.getBoolean("cfdMode",false):getPreferences(MODE_PRIVATE).getBoolean("cfdMode",false);if(cfdMode){selected="linear:XAUUSDT";full=false;}
+        cfdMode=b!=null?b.getBoolean("cfdMode",false):getPreferences(MODE_PRIVATE).getBoolean("cfdMode",false);if(cfdMode||selected.contains("XAUT")||selected.contains("XAUUSDT")||selected.contains("PAXG")){cfdMode=true;selected="linear:BTCUSDT";full=false;}
         if(!ChartSeries.valid(interval))interval=60;scalpMode=interval==60;build();setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     }
     /** One-time removal of retired chat data only; market and research databases are never touched. */
@@ -116,7 +116,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putBoolean("cfdMode",cfdMode);b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingDatasetName",pendingDatasetName);b.putString("pendingZipMarket",pendingZipMarket);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putDouble("priceCenter",savedPriceCenter);b.putDouble("priceExtent",savedPriceExtent);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
-    @Override protected void onStop(){saveViewport();visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
+    @Override protected void onStop(){if(firebaseCfd!=null)firebaseCfd.setActive(false);saveViewport();visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override protected void onDestroy(){if(microDialog!=null)microDialog.dismiss();if(Build.VERSION.SDK_INT>=33)updateBackCallback(false);snapshots.shutdownNow();liveSnapshots.shutdownNow();super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);windowMode();if(!full&&microDialog==null&&chart!=null){saveViewport();build();render();}}
     private boolean handleInternalBack(){if(full){toggleFull();return true;}if(workspace!=Workspace.MARKET){selectWorkspace(workspace==Workspace.RESEARCH||workspace==Workspace.HISTORY?Workspace.EXPORT:Workspace.MARKET);return true;}return false;}
@@ -291,6 +291,7 @@ public final class MainActivity extends Activity {
         addButton(row,layer);addButton(row,minus);addButton(row,plus);addButton(row,screen);horizontalScroll(parent,row);
     }
     private void build(){
+        if(firebaseCfd!=null){firebaseCfd.dispose();firebaseCfd=null;}
         layoutRevision++;studyButtons.clear();panels.clear();navigation.clear();chartPanel=null;workspaceScroll=null;marketFacts=marketUnknown=historyIntro=marketLinks=sessionContext=null;sessionButton=null;cfdPanel=null;pulse=null;analytics.clear();liveFootprint=liveHeatmap=null;pulseSummary=null;footprint=null;fullInfo=null;
         windowMode();sourceKey="";assets.clear();sources.clear();scalpCard=null;scalpInfo=null;
         root=column();root.setBackgroundColor(bg());root.setPadding(dp(pageInset()),dp(DesignSystem.S),dp(pageInset()),dp(DesignSystem.L));
@@ -340,19 +341,13 @@ public final class MainActivity extends Activity {
         root=content;marketHeader=column();content.addView(marketHeader);root=marketHeader;
         LinearLayout state=horizontal();root.addView(state);status=text("Подключение…",12,true);state.addView(status,new LinearLayout.LayoutParams(0,-2,1));
         run=btn("Запустить анализ");run.setOnClickListener(v->{if(service!=null&&service.active())stopSession();else startSession();});state.addView(run);
-        assetRow=horizontal();for(String a:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE","GOLD")){Button b=btn(a);assets.put(a,b);b.setOnClickListener(v->choose("linear:"+(a.equals("GOLD")?"XAUUSDT":a+"USDT")));addButton(assetRow,b);}horizontalScroll(root,assetRow);
+        assetRow=horizontal();for(String a:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE","GOLD")){Button b=btn(a);assets.put(a,b);b.setOnClickListener(v->{if(a.equals("GOLD"))chooseCfd();else choose("linear:"+a+"USDT");});addButton(assetRow,b);}horizontalScroll(root,assetRow);
         sourceRow=horizontal();horizontalScroll(root,sourceRow);
         sessionButton=btn("Сессии");sessionButton.setContentDescription("Торговые сессии и ликвидность");sessionButton.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);sessionButton.setOnClickListener(v->showSessions());section(root,sessionButton,-2);
         sessionContext=text("",DesignSystem.CAPTION,true);root.addView(sessionContext);root=content;
         cfdPanel=column();cfdPanel.setTag("panel-CFD");content.addView(cfdPanel);root=cfdPanel;
-        LinearLayout cfd=card(CFD_SYMBOL+" · TradFi CFD");
-        cfd.addView(text("График на телефоне",DesignSystem.TITLE,false));
-        cfd.addView(text("Открой Bybit → TradFi → CFD → Metal и выбери XAUUSD.s. Компьютер для просмотра не нужен.",DesignSystem.BODY,false));
-        cfd.addView(text("В ENAVERSE прямой источник CFD пока недоступен. Котировки, свечи и AutoScalp этого контракта здесь не рассчитываются. XAUUSDT, XAUT и PAXG — отдельные инструменты.",DesignSystem.BODY,true));
-        Button openCfd=btn("Открыть Bybit CFD");style(openCfd,true);openCfd.setOnClickListener(v->openCfd());cfd.addView(openCfd);
-        Button copyCfd=btn("Скопировать XAUUSD.s");copyCfd.setOnClickListener(v->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("CFD",CFD_SYMBOL));Toast.makeText(this,"XAUUSD.s скопирован",Toast.LENGTH_SHORT).show();});cfd.addView(copyCfd);
-        cfd.addView(text("Termux сам по себе не предоставляет котировки CFD. Для анализа здесь нужен источник именно XAUUSD.s с твоего брокерского сервера. Мобильный MT5 не предоставляет документированный экспорт тиков в ENAVERSE. Облачный мост требует отдельной проверки совместимости и стоимости.",DesignSystem.BODY,true));
-        cfd.addView(text("Ссылка открывает внешний Bybit. Выбор CFD и вход, если он потребуется, выполняются там.",DesignSystem.CAPTION,true));
+        firebaseCfd=new com.enaclee.enaverse.cfd.FirebaseCfdPanel(this,dark);
+        cfdPanel.addView(firebaseCfd,new LinearLayout.LayoutParams(-1,-2));
         root=content;
         chartPanel=column();chartPanel.setTag("panel-CHART");content.addView(chartPanel);root=chartPanel;
         LinearLayout quote=horizontal();price=text("—",DesignSystem.PRICE,false);price.setTypeface(null,Typeface.BOLD);quote.addView(price,new LinearLayout.LayoutParams(0,-2,1));quoteNote=text("Нет котировки",DesignSystem.CAPTION,true);quoteNote.setMaxWidth(dp(Math.max(100,widthDp()/3)));quoteNote.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);quote.addView(quoteNote);section(root,quote,-2);
@@ -407,10 +402,16 @@ public final class MainActivity extends Activity {
     }
     private LinearLayout panel(LinearLayout parent,Workspace w){LinearLayout l=column();l.setTag("panel-"+w.name());parent.addView(l);panels.put(w,l);return l;}
     private void populateSources(List<Market> markets,String id){
-        if(sourceRow==null||full)return;Market active=null;for(Market m:markets)if(m.id.equals(id)){active=m;break;}
+        if(sourceRow==null||full)return;
+        if(cfdMode){
+            if(!"cfd-only".equals(sourceKey)){sourceKey="cfd-only";sourceRow.removeAllViews();sources.clear();Button b=btn(CFD_SYMBOL+" · CFD");b.setContentDescription("XAUUSD.s CFD");b.setOnClickListener(v->chooseCfd());sources.put("cfd",b);addButton(sourceRow,b);}
+            for(Map.Entry<String,Button> e:assets.entrySet())style(e.getValue(),e.getKey().equals("GOLD"));
+            style(sources.get("cfd"),true);return;
+        }
+        Market active=null;for(Market m:markets)if(m.id.equals(id)){active=m;break;}
         if(active==null)return;String asset=active.asset;StringBuilder key=new StringBuilder(asset);for(Market m:markets)if(m.asset.equals(asset))key.append("|").append(m.id);
-        key.append("|cfd-entry");if(!key.toString().equals(sourceKey)){sourceKey=key.toString();sourceRow.removeAllViews();sources.clear();for(Market m:markets)if(m.asset.equals(asset)){Button b=btn(m.symbol+" · "+(m.category.equals("spot")?"спот":"фьючерс"));b.setOnClickListener(v->choose(m.id));sources.put(m.id,b);addButton(sourceRow,b);}if(asset.equals("GOLD")){Button cfd=btn(CFD_SYMBOL+" · CFD ↗");cfd.setContentDescription("XAUUSD.s CFD");cfd.setOnClickListener(v->chooseCfd());sources.put("cfd",cfd);addButton(sourceRow,cfd);}}
-        for(Map.Entry<String,Button> e:assets.entrySet())style(e.getValue(),e.getKey().equals(asset));for(Map.Entry<String,Button> e:sources.entrySet())style(e.getValue(),cfdMode?e.getKey().equals("cfd"):e.getKey().equals(id));
+        if(!key.toString().equals(sourceKey)){sourceKey=key.toString();sourceRow.removeAllViews();sources.clear();for(Market m:markets)if(m.asset.equals(asset)&&!asset.equals("GOLD")){Button b=btn(m.symbol+" · "+(m.category.equals("spot")?"спот":"фьючерс"));b.setOnClickListener(v->choose(m.id));sources.put(m.id,b);addButton(sourceRow,b);}}
+        for(Map.Entry<String,Button> e:assets.entrySet())style(e.getValue(),e.getKey().equals(asset));for(Map.Entry<String,Button> e:sources.entrySet())style(e.getValue(),e.getKey().equals(id));
     }
     private void applyWorkspace(){
         syncBack();
@@ -418,6 +419,7 @@ public final class MainActivity extends Activity {
         if(marketHeader!=null)marketHeader.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         if(chartPanel!=null)chartPanel.setVisibility(workspace.chart()&&!cfdMode?View.VISIBLE:View.GONE);
         if(cfdPanel!=null)cfdPanel.setVisibility(workspace.chart()&&cfdMode?View.VISIBLE:View.GONE);
+        if(firebaseCfd!=null)firebaseCfd.setActive(visible&&workspace.chart()&&cfdMode&&!full);
         for(Map.Entry<Workspace,LinearLayout> e:panels.entrySet())e.getValue().setVisibility(e.getKey()==workspace?View.VISIBLE:View.GONE);
         for(Map.Entry<Workspace,Button> e:navigation.entrySet())style(e.getValue(),e.getKey()==workspace||e.getKey()==Workspace.EXPORT&&(workspace==Workspace.HISTORY||workspace==Workspace.RESEARCH));
         if(historyIntro!=null)set(historyIntro,archiveSelection()+"\nОпубликованные точки и наблюдаемые причины отсутствия прогноза — раздельно.");
@@ -1040,7 +1042,7 @@ public final class MainActivity extends Activity {
     }
     private static String fallback(String id){return id.contains("XAUT")||id.contains("PAXG")||id.contains("XAUUSDT")?"linear:XAUUSDT":"linear:BTCUSDT";}
     private void chooseCfd(){
-        choose("linear:XAUUSDT");cfdMode=true;layoutRevision++;lastView=null;lastChartEvidence=null;
+        cfdMode=true;full=false;layoutRevision++;lastView=null;lastChartEvidence=null;
         getPreferences(MODE_PRIVATE).edit().putBoolean("cfdMode",true).apply();
         chart.update(null,dark);updateLivePanels(null,null);applyWorkspace();
         populateSources(engine()==null?Market.defaults():engine().markets(),selected);render();
@@ -1085,7 +1087,7 @@ public final class MainActivity extends Activity {
         if(zipButton!=null)zipButton.setEnabled(service!=null&&!AnalysisService.maintenance());
         if(!full&&!workspace.chart()&&!(workspace==Workspace.SETTINGS&&showDiag))return;
         if(cfdMode&&workspace.chart()){
-            set(status,"CFD · внешний источник");lastView=null;chart.update(null,dark);updateLivePanels(null,null);
+            set(status,"CFD · Firebase · тест транспорта");if(firebaseCfd!=null){firebaseCfd.setActive(visible&&!full);firebaseCfd.refresh();}lastView=null;chart.update(null,dark);updateLivePanels(null,null);
             if(e!=null)e.requestScalp(null);return;
         }
         if(e==null){if(pulse!=null)pulse.update(null);for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.update(null);updateLivePanels(null,null);set(pulseSummary,"Нет активных данных");lastView=null;set(status,service==null?"Подключение к ядру…":service.active()?"Загрузка истории…":"Анализ остановлен");set(price,"—");set(quoteNote,"Анализ остановлен");set(marketFacts,"Нет активных данных");set(marketLinks,"Ожидание синхронных данных рынков");set(marketUnknown,"Запусти анализ, чтобы получить свежие наблюдения.");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}

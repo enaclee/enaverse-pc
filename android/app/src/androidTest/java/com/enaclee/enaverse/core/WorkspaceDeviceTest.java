@@ -105,8 +105,8 @@ public class WorkspaceDeviceTest{
                 findTextExact(root,"GOLD").performClick();
                 View cfd=find(root,"XAUUSD.s CFD");assertNotNull(cfd);cfd.performClick();
                 assertTrue(root.findViewWithTag("panel-CFD").isShown());assertFalse(chart.isShown());
-                assertTrue(findText(root,"прямой источник CFD пока недоступен").isShown());
-                assertTrue(findTextExact(root,"Открыть Bybit CFD").isShown());
+                assertTrue(findText(root,"ТЕСТОВЫЙ ПОТОК").isShown());
+                assertTrue(findTextExact(root,"Настроить Firebase").isShown());
             });
             screenshot(inst,"gold-cfd");
             inst.runOnMainSync(()->{

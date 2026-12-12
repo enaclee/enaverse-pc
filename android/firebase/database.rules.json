@@ -1,0 +1,13 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "cfd_test": {
+      "v1": {
+        "latest": {
+          ".read": "auth != null && root.child('cfd_readers').child(auth.uid).val() === true"
+        }
+      }
+    }
+  }
+}

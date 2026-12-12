@@ -1,0 +1,15 @@
+# ENAVERSE 70038 — Firebase CFD transport preview
+
+This branch is based on 70035, before the MT5/Winlator integration. It copies only the isolated quote model and 15-second experimental study from 70037. GOLD has one visible instrument, XAUUSD.s. Old internal gold markets are retained for compatibility with existing data and research; their subscriptions are not removed in this transport preview. No changes to core or database schemas.
+
+## Setup after APK build
+1. Create a Firebase project (Spark), register Android application com.enaclee.enaverse (or com.enaclee.enaverse.studio for Studio preview), enable Email/Password authentication, create Realtime Database in locked mode.
+2. Publish rules from android/firebase/database.rules.json. Create a dedicated reader user; add its UID as true under cfd_readers via Firebase console. No unauthenticated access or client writes. Never put admin/service account keys into APK, Git or chat.
+3. In GOLD > Настроить Firebase, enter project ID, Firebase App ID, Web API key, HTTPS database URL, reader email/password. SDK retains authentication session; password is not stored by application code.
+4. Use the Firebase console or a trusted local publisher to put a **synthetic** packet at cfd_test/v1/latest. Example (replace time with current UTC milliseconds, increase seq for every new quote): {"schema":1,"symbol":"XAUUSD.s","source":"synthetic","seq":1,"eventMs":1797000000000,"publishedMs":1797000000000,"bid":2500.0,"ask":2500.2}. Validity window 2 seconds. For repeat testing use emulator script.
+5. The chart and experimental study consume synthetic quotes only. No live Bybit source is established, no order flow / exchange volume is invented, no trades, no synthetic observations go into ENACORE storage or model training.
+
+Firebase is transport, not a quotation source. A production collector and a verified licensed Bybit feed are separate prerequisites. Firebase listener latest-state semantics can coalesce ticks; test throughput, loss, clock error, and disconnects before considering live use. No guaranteed free continuous collector.
+
+## Tests
+JVM tests exercise identity, stale and duplicate rejection, order and disconnect. Android workspace test checks GOLD isolation. Emulator test separately checks Firebase streaming and rules. Real project, physical phone and broker feed are not tested by these tests.

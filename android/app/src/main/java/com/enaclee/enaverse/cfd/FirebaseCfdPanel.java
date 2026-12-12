@@ -1,0 +1,120 @@
+package com.enaclee.enaverse.cfd;
+
+import android.app.*;
+import android.content.*;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.view.View;
+import android.widget.*;
+import com.enaclee.enaverse.ui.CfdChart;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.FirebaseOptions;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.database.*;
+import java.net.URI;
+import java.util.Locale;
+import java.util.Map;
+
+/** An isolated, read-only Firebase test transport. No publisher credentials or live-market claims. */
+public final class FirebaseCfdPanel extends LinearLayout {
+    private static final String APP="enaverse-cfd";
+    private final SharedPreferences prefs;
+    private final TextView state,prices,counts;
+    private final CfdChart chart;
+    private FirebaseCfdFeed feed=new FirebaseCfdFeed();
+    private FirebaseApp app;
+    private FirebaseAuth auth;
+    private FirebaseDatabase db;
+    private DatabaseReference ticks,connected,offset;
+    private ValueEventListener tickListener,connectionListener,offsetListener;
+    private boolean active,ready,online;
+    private long serverOffset,generation;
+    private String error="";
+    public FirebaseCfdPanel(Context c,boolean dark){
+        super(c);setOrientation(VERTICAL);
+        prefs=c.getSharedPreferences("cfd_firebase_config",Context.MODE_PRIVATE);
+        addView(label("XAUUSD.s · Firebase",20));
+        addView(label("ТЕСТОВЫЙ ПОТОК · синтетические данные, не рынок",14));
+        state=label("Нет настройки Firebase",14);addView(state);
+        prices=label("Bid — · Ask — · Спред —",16);addView(prices);
+        chart=new CfdChart(c,dark);addView(chart,new LayoutParams(-1,(int)(260*getResources().getDisplayMetrics().density)));
+        counts=label("",13);addView(counts);
+        addView(label("15-секундная модель проверяется только на тестовом потоке. Реальный источник Bybit не подключён. Стакан и сделки не имитируются.",13));
+        Button setup=new Button(c);setup.setText("Настроить Firebase");setup.setOnClickListener(v->configure());addView(setup);
+    }
+    private TextView label(String t,int size){TextView v=new TextView(getContext());v.setText(t);v.setTextSize(size);return v;}
+    private EditText field(LinearLayout box,String hint,String value,boolean password){
+        EditText e=new EditText(getContext());e.setSingleLine(true);e.setHint(hint);e.setText(value);
+        if(password)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(e);return e;
+    }
+    private void configure(){
+        LinearLayout box=new LinearLayout(getContext());box.setOrientation(VERTICAL);
+        EditText project=field(box,"Project ID",prefs.getString("project",""),false);
+        EditText appId=field(box,"Firebase App ID",prefs.getString("appId",""),false);
+        EditText key=field(box,"Web API key (Firebase)",prefs.getString("key",""),false);
+        EditText url=field(box,"Realtime Database HTTPS URL",prefs.getString("url",""),false);
+        EditText email=field(box,"Email отдельного читателя","",false);
+        EditText password=field(box,"Пароль читателя","",true);
+        ScrollView scroll=new ScrollView(getContext());scroll.addView(box);
+        AlertDialog d=new AlertDialog.Builder(getContext()).setTitle("Firebase · только чтение").setView(scroll).setNegativeButton("Отмена",null).setPositiveButton("Подключить",null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String p=project.getText().toString().trim(),a=appId.getText().toString().trim(),k=key.getText().toString().trim(),u=url.getText().toString().trim();
+            String em=email.getText().toString().trim(),pw=password.getText().toString();
+            if(p.isEmpty()||a.isEmpty()||k.isEmpty()||!validUrl(u)||em.isEmpty()||pw.isEmpty()){email.setError("Проверь все поля и HTTPS URL");return;}
+            stop();releaseApp(true);feed=new FirebaseCfdFeed();
+            prefs.edit().putString("project",p).putString("appId",a).putString("key",k).putString("url",u).apply();
+            error="";d.dismiss();
+            try{
+                init();long g=generation;
+                auth.signInWithEmailAndPassword(em,pw).addOnCompleteListener(t->{if(g!=generation)return;if(!t.isSuccessful()){error="Авторизация Firebase не удалась";refresh();return;}if(active)subscribe();});
+            }catch(RuntimeException ex){error="Не удалось настроить Firebase";refresh();}
+        }));d.show();
+    }
+    static boolean validUrl(String s){
+        try{URI u=URI.create(s);String h=u.getHost();return "https".equals(u.getScheme())&&h!=null&&(h.endsWith(".firebaseio.com")||h.endsWith(".firebasedatabase.app"))&&u.getUserInfo()==null&&u.getPort()==-1&&u.getQuery()==null&&u.getFragment()==null&&(u.getPath().isEmpty()||"/".equals(u.getPath()));}catch(RuntimeException ex){return false;}
+    }
+    private void init(){
+        if(app!=null)return;
+        try{app=FirebaseApp.getInstance(APP);}catch(IllegalStateException absent){
+            app=FirebaseApp.initializeApp(getContext().getApplicationContext(),new FirebaseOptions.Builder().setProjectId(prefs.getString("project","")).setApplicationId(prefs.getString("appId","")).setApiKey(prefs.getString("key","")).setDatabaseUrl(prefs.getString("url","")).build(),APP);
+        }
+        auth=FirebaseAuth.getInstance(app);db=FirebaseDatabase.getInstance(app);
+    }
+    public void setActive(boolean on){
+        if(active==on)return;active=on;
+        if(!on){stop();return;}
+        if(!validUrl(prefs.getString("url",""))){refresh();return;}
+        try{init();if(auth.getCurrentUser()!=null)subscribe();else{error="Войди через Настроить Firebase";refresh();}}catch(RuntimeException ex){error="Настройки Firebase недействительны";refresh();}
+    }
+    private abstract class Listener implements ValueEventListener{
+        final long g=generation;
+        boolean current(){return active&&generation==g;}
+        public void onCancelled(DatabaseError e){if(current()){error="Firebase отклонил чтение";feed.connection(false);refresh();}}
+    }
+    private void subscribe(){
+        if(ticks!=null||!active)return;
+        error="";ready=false;online=false;db.goOnline();
+        offset=db.getReference(".info/serverTimeOffset");connected=db.getReference(".info/connected");ticks=db.getReference("cfd_test/v1/latest");
+        offsetListener=new Listener(){public void onDataChange(DataSnapshot s){if(!current())return;Object v=s.getValue();ready=v instanceof Number;if(ready)serverOffset=((Number)v).longValue();feed.connection(online&&ready);refresh();}};
+        connectionListener=new Listener(){public void onDataChange(DataSnapshot s){if(!current())return;online=Boolean.TRUE.equals(s.getValue(Boolean.class));feed.connection(online&&ready);refresh();}};
+        tickListener=new Listener(){public void onDataChange(DataSnapshot s){if(!current())return;Object v=s.getValue();if(v instanceof Map&&online&&ready)feed.accept((Map<?,?>)v,System.currentTimeMillis()+serverOffset,SystemClock.elapsedRealtime());refresh();}};
+        offset.addValueEventListener(offsetListener);connected.addValueEventListener(connectionListener);ticks.addValueEventListener(tickListener);
+    }
+    private void stop(){
+        generation++;
+        if(ticks!=null)ticks.removeEventListener(tickListener);
+        if(connected!=null)connected.removeEventListener(connectionListener);
+        if(offset!=null)offset.removeEventListener(offsetListener);
+        ticks=connected=offset=null;tickListener=connectionListener=offsetListener=null;
+        if(db!=null)db.goOffline();online=ready=false;feed.connection(false);refresh();
+    }
+    private void releaseApp(boolean signOut){if(app!=null){if(signOut&&auth!=null)auth.signOut();app.delete();}app=null;auth=null;db=null;}
+    public void dispose(){active=false;stop();releaseApp(false);}
+    public void refresh(){
+        FirebaseCfdFeed.Snapshot s=feed.snapshot(SystemClock.elapsedRealtime());chart.update(s);
+        state.setText(error.isEmpty()?s.status+(s.fresh?" · свежий":" · нет свежих данных"):error);
+        prices.setText(s.fresh?String.format(Locale.US,"Bid %.2f · Ask %.2f · Спред %.2f",s.quote.bid,s.quote.ask,s.quote.ask-s.quote.bid):"Bid — · Ask — · Спред —");
+        counts.setText("Принято "+s.accepted+" · отклонено "+s.rejected+" · повторы "+s.duplicates+"\n"+s.study.reason);
+    }
+}

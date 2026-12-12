@@ -98,7 +98,7 @@ public final class Engine implements AutoCloseable {
     private final Map<String,String> scores=new HashMap<>();
     private final Map<String,Long> published=new HashMap<>();
     private long scalpGeneration=0;private String qualityReport="Качество M1: ожидание",cacheReport="",experienceReport="Опыт: ожидание данных",hypothesisReport="Гипотеза: ожидание данных",graphReport="Граф: ожидание данных";private String scalpId="";private ScalpStudy.Result scalpResult;private FlowResearch.Result microResult;private long scalpAttempt=0,scalpEnd=-1,scalpPublished=-1;private String scalpScore="0 оценённых прогнозов CScalp";private long computeMs=0,computeCount=0,lastComputedAt=0;
-    private long revision=0,computed=-1;private volatile boolean closed=false;private String computeError="",discovery="Ожидание списка срочных контрактов";
+    private long revision=0,computed=-1;private volatile boolean closed=false;private String computeError="",discovery="6 криптоактивов · CFD отдельно";
     private Runnable listener=()->{};
     public Engine(Context c){this(c,"enacore7.db","research-evidence.db");}
     Engine(Context c,String marketDb,String evidenceDb){
@@ -113,7 +113,7 @@ public final class Engine implements AutoCloseable {
         hypothesisScheduler="enacore7.db".equals(marketDb)?new HypothesisScheduler(c,marketDb,com.enaclee.enaverse.data.HypothesisJournal.NAME):null;
         lifecycle="enacore7.db".equals(marketDb)?new com.enaclee.enaverse.data.ModelLifecycle(c.getApplicationContext()):null;
         lifecyclePlan=lifecycle==null?null:lifecycle.plan();
-        for(Market m:Market.defaults())add(m);
+        for(Market m:Market.activeDefaults())add(m);
         agents.start(this::captureLivePressure,()->{try{calculate();}catch(Exception e){synchronized(this){if(!closed)computeError=e.getClass().getSimpleName()+": "+e.getMessage();}changed();}},
             ()->researchTasks.run(deviceBudget::sample,this::computeProspective,this::computeRegime,this::computeLifecycleShadow,this::computeScalp,()->{computeHypothesisRetest();captureAutomaticFeatures();}),
             ()->{try{computeFlow();}catch(RuntimeException ex){synchronized(this){if(!closed)computeError="Flow: "+ex.getMessage();}changed();}captureObservationArchive();flushScenarioEvents();compactPressureArchive();checkpointQuality();},deviceBudget::sample);

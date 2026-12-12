@@ -27,6 +27,8 @@ public final class Market {
         out.add(new Market("GOLD","linear","PAXGUSDT",false));
         return out;
     }
+    /** Active instruments; legacy GOLD definitions remain for archive compatibility and research fixtures. */
+    public static List<Market> activeDefaults(){List<Market> out=defaults();out.removeIf(m->m.asset.equals("GOLD"));return out;}
     public String peer(){return target?(asset.equals("GOLD")?"spot:XAUTUSDT":"spot:"+symbol):"";}
     public static final class Bar {
         public final long t; public final double o,h,l,c,v;

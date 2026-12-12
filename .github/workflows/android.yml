@@ -21,6 +21,23 @@ concurrency:
   group: enaverse-android-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  firebase-transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test real Firebase emulator rules and streaming
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          npx --yes --package firebase-tools@15.39.0 firebase emulators:exec --project demo-enaverse-cfd --only auth,database --config android/firebase/firebase.json 'python3 android/firebase/test_transport.py'
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -498,7 +515,7 @@ jobs:
 
   accepted-focused-preview:
     if: (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal')
-    needs: [build, device-tests, device-tests-api26]
+    needs: [build, device-tests, device-tests-api26, firebase-transport]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -530,7 +547,7 @@ jobs:
           import hashlib,json,os,pathlib
           version=int(os.environ["EXPECTED_VERSION"])
           p=pathlib.Path(f"accepted/ENAVERSE-{version}-LIVE.apk")
-          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.studio","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_upgrade_version":70034,"upgrade_scope":"in-place install; marker and isolated SQLite fixture bytes preserved on API26/API35","legacy_preview_version":70033,"coexistence_scope":"API26/API35 70034 upgrade; original and preview marker/SQLite bytes retained; no automatic history import","side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26"],"physical_device_verified":False,"predictive_skill_verified":False}
+          evidence={"source_sha":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"package":"com.enaclee.enaverse.studio","version_code":version,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"type":"debug-test-only","previous_upgrade_verified":True,"previous_upgrade_version":70034,"upgrade_scope":"in-place install; marker and isolated SQLite fixture bytes preserved on API26/API35","legacy_preview_version":70033,"coexistence_scope":"API26/API35 70034 upgrade; original and preview marker/SQLite bytes retained; no automatic history import","side_by_side_test_required":True,"required_jobs":["build","device-tests","device-tests-api26","firebase-transport"],"firebase_emulator_verified":True,"live_broker_verified":False,"physical_device_verified":False,"predictive_skill_verified":False}
           pathlib.Path("accepted/identity.json").write_text(json.dumps(evidence,indent=2)+"\n")
           PY
           (cd accepted && sha256sum "ENAVERSE-${EXPECTED_VERSION}-LIVE.apk" identity.json certificate.txt > SHA256SUMS)

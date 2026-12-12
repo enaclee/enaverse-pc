@@ -1,6 +1,6 @@
 # ENAVERSE 70038 — Firebase CFD transport preview
 
-This branch is based on 70035, before the MT5/Winlator integration. It copies only the isolated quote model and 15-second experimental study from 70037. GOLD has one visible instrument, XAUUSD.s. Old internal gold markets are retained for compatibility with existing data and research; their subscriptions are not removed in this transport preview. No changes to core or database schemas.
+This branch is based on 70035, before the MT5/Winlator integration. It copies only the isolated quote model and 15-second experimental study from 70037. GOLD has one visible instrument, XAUUSD.s. Old GOLD definitions remain only for archive compatibility and research fixtures; the runtime engine no longer loads them and BybitFeed no longer discovers dated gold futures. Existing data are not deleted. No changes to the crypto calculation formulas or database schemas.
 
 ## Setup after APK build
 1. Create a Firebase project (Spark), register Android application com.enaclee.enaverse (or com.enaclee.enaverse.studio for Studio preview), enable Email/Password authentication, create Realtime Database in locked mode.

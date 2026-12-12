@@ -23,5 +23,12 @@ public class FirebaseCfdFeedTest {
         FirebaseCfdFeed f=new FirebaseCfdFeed();f.connection(true);assertTrue(f.accept(frame(1,10000),10000,1000));
         f.connection(false);assertFalse(f.snapshot(1001).fresh);assertTrue(f.snapshot(1001).points.isEmpty());
         assertFalse(f.accept(frame(2,10001),10001,1001));
+        f.connection(true);assertFalse(f.snapshot(1002).fresh);
+        assertFalse(f.accept(frame(1,10000),10002,1002));assertFalse(f.snapshot(1002).fresh);
+        assertTrue(f.accept(frame(2,10003),10003,1003));assertTrue(f.snapshot(1003).fresh);
+    }
+    @Test public void activeMarketsExcludeLegacyGold(){
+        assertEquals(12,com.enaclee.enaverse.core.Market.activeDefaults().size());
+        assertTrue(com.enaclee.enaverse.core.Market.activeDefaults().stream().noneMatch(m->m.asset.equals("GOLD")));
     }
 }

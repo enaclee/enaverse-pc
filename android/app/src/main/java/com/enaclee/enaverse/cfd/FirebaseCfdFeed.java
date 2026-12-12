@@ -8,11 +8,11 @@ public final class FirebaseCfdFeed {
     private final CfdStudy study = new CfdStudy();
     private CfdQuote last;
     private long seq=-1, accepted, rejected, duplicates;
-    private boolean connected;
+    private boolean connected,current;
     private String status="Нет подключения";
 
     public void connection(boolean value) {
-        if(connected!=value){study.interrupt();points.clear();}
+        if(connected!=value){study.interrupt();points.clear();current=false;}
         connected=value;status=value?"Ожидание тестового пакета":"Нет подключения";
     }
     private static long integer(Map<?,?> m,String k){
@@ -38,13 +38,13 @@ public final class FirebaseCfdFeed {
             if(last!=null&&s==seq){if(!q.sameTick(last))throw new IllegalArgumentException("sequence collision");duplicates++;return false;}
             if(last!=null&&q.sameTick(last)){seq=s;duplicates++;return false;}
             if(!q.fresh(elapsed))throw new IllegalArgumentException("stale");
-            seq=s;last=q;accepted++;study.observe(q);points.addLast(q);while(points.size()>480)points.removeFirst();
+            seq=s;last=q;accepted++;current=true;study.observe(q);points.addLast(q);while(points.size()>480)points.removeFirst();
             status="Тестовый пакет принят";return true;
-        }catch(IllegalArgumentException ex){rejected++;study.interrupt();status="Пакет отклонён: "+ex.getMessage();return false;}
+        }catch(IllegalArgumentException ex){rejected++;current=false;study.interrupt();status="Пакет отклонён: "+ex.getMessage();return false;}
     }
     public Snapshot snapshot(long now){
-        boolean fresh=connected&&last!=null&&last.fresh(now);
-        if(!fresh)study.interrupt();
+        boolean fresh=connected&&current&&last!=null&&last.fresh(now);
+        if(!fresh){current=false;study.interrupt();}
         return new Snapshot(now,fresh,connected,last,study.view(fresh,now),new ArrayList<>(points),accepted,rejected,duplicates,status);
     }
     public static final class Snapshot{

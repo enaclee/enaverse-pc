@@ -19,6 +19,7 @@ import java.util.Map;
 public final class FirebaseCfdPanel extends LinearLayout {
     private static final String APP="enaverse-cfd";
     private final SharedPreferences prefs;
+    private final boolean dark;
     private final TextView state,prices,counts;
     private final CfdChart chart;
     private FirebaseCfdFeed feed=new FirebaseCfdFeed();
@@ -31,7 +32,7 @@ public final class FirebaseCfdPanel extends LinearLayout {
     private long serverOffset,generation;
     private String error="";
     public FirebaseCfdPanel(Context c,boolean dark){
-        super(c);setOrientation(VERTICAL);
+        super(c);this.dark=dark;setOrientation(VERTICAL);
         prefs=c.getSharedPreferences("cfd_firebase_config",Context.MODE_PRIVATE);
         addView(label("XAUUSD.s · Firebase",20));
         addView(label("ТЕСТОВЫЙ ПОТОК · синтетические данные, не рынок",14));
@@ -40,9 +41,9 @@ public final class FirebaseCfdPanel extends LinearLayout {
         chart=new CfdChart(c,dark);addView(chart,new LayoutParams(-1,(int)(260*getResources().getDisplayMetrics().density)));
         counts=label("",13);addView(counts);
         addView(label("15-секундная модель проверяется только на тестовом потоке. Реальный источник Bybit не подключён. Стакан и сделки не имитируются.",13));
-        Button setup=new Button(c);setup.setText("Настроить Firebase");setup.setOnClickListener(v->configure());addView(setup);
+        Button setup=new Button(c);setup.setText("Настроить Firebase");com.enaclee.enaverse.ui.DesignSystem.control(setup,dark,true);setup.setOnClickListener(v->configure());addView(setup);
     }
-    private TextView label(String t,int size){TextView v=new TextView(getContext());v.setText(t);v.setTextSize(size);return v;}
+    private TextView label(String t,int size){TextView v=new TextView(getContext());v.setText(t);com.enaclee.enaverse.ui.DesignSystem.typography(v,size,false,dark);return v;}
     private EditText field(LinearLayout box,String hint,String value,boolean password){
         EditText e=new EditText(getContext());e.setSingleLine(true);e.setHint(hint);e.setText(value);
         if(password)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -84,7 +85,7 @@ public final class FirebaseCfdPanel extends LinearLayout {
     public void setActive(boolean on){
         if(active==on)return;active=on;
         if(!on){stop();return;}
-        if(!validUrl(prefs.getString("url",""))){refresh();return;}
+        if(!validUrl(prefs.getString("url",""))){error="Нет настройки Firebase";refresh();return;}
         try{init();if(auth.getCurrentUser()!=null)subscribe();else{error="Войди через Настроить Firebase";refresh();}}catch(RuntimeException ex){error="Настройки Firebase недействительны";refresh();}
     }
     private abstract class Listener implements ValueEventListener{

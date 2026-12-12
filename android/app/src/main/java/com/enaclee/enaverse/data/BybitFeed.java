@@ -180,19 +180,6 @@ public final class BybitFeed implements AutoCloseable {
             JSONObject j=new JSONObject(r.body().string());if(j.getInt("retCode")==10006)throw new HttpError(429);if(j.getInt("retCode")!=0)throw new IllegalStateException("retCode "+j.getInt("retCode")+" "+j.optString("retMsg"));return j;
         }
     }
-    private void discover()throws Exception{
-        long now=System.currentTimeMillis();for(Market m:core.expireDated(now))channels.get(m.category).remove(m);int n=0,skipped=0;
-        for(String base:Arrays.asList("XAUT","PAXG")){
-            String cursor="";Set<String> seen=new HashSet<>();
-            do{Map<String,String> p=new HashMap<>();p.put("category","linear");p.put("baseCoin",base);p.put("limit","500");if(!cursor.isEmpty())p.put("cursor",cursor);
-                JSONObject r=get("/v5/market/instruments-info",p).getJSONObject("result");JSONArray list=r.getJSONArray("list");
-                for(int i=0;i<list.length();i++){JSONObject x=list.getJSONObject(i);if(!base.equals(x.optString("baseCoin"))||!"USDT".equals(x.optString("quoteCoin"))||!"LinearFutures".equals(x.optString("contractType"))||!"Trading".equals(x.optString("status")))continue;String s=x.getString("symbol");long delivery=x.optLong("deliveryTime",0);if(delivery<=now)continue;n++;Market m=new Market("GOLD","linear",s,false,delivery);if(core.markets().stream().anyMatch(old->old.id.equals(m.id)))continue;if(core.markets().size()>=32){skipped++;continue;}if(core.add(m))channels.get("linear").add(m);}
-                cursor=r.optString("nextPageCursor","");if(!seen.add(cursor))break;
-            }while(!closed&&!cursor.isEmpty()&&seen.size()<10);
-        }
-        core.discovery("Срочные gold: найдено "+n+", сверх лимита "+skipped);
-        // New contracts subscribe individually; no reset of the other linear feeds.
-    }
     /** Exact symbol lookup: empty list does not imply delisting, failure retains last spec. */
     private void refreshInstruments()throws InterruptedException,HttpError{
         for(Market m:core.markets()){
@@ -210,8 +197,7 @@ public final class BybitFeed implements AutoCloseable {
     private int gapCursor;
     private void backfill(){
         if(closed)return;
-        try{discover();}catch(HttpError e){core.discovery("Срочные gold: "+e.getMessage()+"; WS остаётся активным");if(e.code==403||e.code==429){for(Market m:core.markets())core.rest(m.id,e.getMessage()+" · пауза REST 15 мин");return;}}
-        catch(Exception e){core.discovery("Срочные gold: "+e.getClass().getSimpleName()+": "+e.getMessage());}
+        core.discovery("6 криптоактивов · CFD отдельно");
         try{refreshInstruments();}catch(HttpError e){for(Market m:core.markets())core.rest(m.id,e.getMessage()+" · пауза REST 15 мин");return;}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         for(Market m:core.markets()){
             if(closed||Thread.currentThread().isInterrupted())return;

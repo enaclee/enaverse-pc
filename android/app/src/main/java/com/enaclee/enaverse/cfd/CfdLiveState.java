@@ -8,7 +8,7 @@ import org.json.*;
 public final class CfdLiveState {
     public static final String PATH="cfd_live/v1/latest", SOURCE="bybit-cfd";
     private static final int LIMIT=480;
-    private static final long FUTURE=500, MAX_TRANSPORT=2000;
+    private static final long FUTURE=500, MAX_TRANSPORT=2000, FRESH_MS=2000;
     private final ArrayDeque<Tick> points=new ArrayDeque<>();
     private boolean connected, confirmed;
     private long observedElapsed=-1, observedAge=Long.MAX_VALUE, rejected;
@@ -45,7 +45,7 @@ public final class CfdLiveState {
             observedElapsed=elapsed;observedAge=Math.max(0,utc-Math.min(t.event,t.published));confirmed=true;return true;
         }catch(IllegalArgumentException ex){rejected++;confirmed=false;return false;}
     }
-    public boolean fresh(long utc,long elapsed){return connected&&confirmed&&last!=null&&elapsed>=observedElapsed&&utc>=last.event-FUTURE&&utc-last.event<=CfdQuote.FRESH_MS&&observedAge+elapsed-observedElapsed<=CfdQuote.FRESH_MS;}
+    public boolean fresh(long utc,long elapsed){return connected&&confirmed&&last!=null&&elapsed>=observedElapsed&&utc>=last.event-FUTURE&&utc-last.event<=FRESH_MS&&observedAge+elapsed-observedElapsed<=FRESH_MS;}
     public Tick last(){return last;}
     public long rejected(){return rejected;}
     public List<Tick> points(){return Collections.unmodifiableList(new ArrayList<>(points));}

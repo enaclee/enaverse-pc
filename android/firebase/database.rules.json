@@ -2,42 +2,6 @@
   "rules": {
     ".read": false,
     ".write": false,
-    "cfd_test": {
-      "v1": {
-        "latest": {
-          ".read": "auth != null && root.child('cfd_readers').child(auth.uid).val() === true",
-          ".write": "auth != null && root.child('cfd_test_writers').child(auth.uid).val() === true && root.child('cfd_readers').child(auth.uid).val() !== true && newData.exists()",
-          ".validate": "newData.hasChildren(['schema','symbol','source','seq','eventMs','publishedMs','bid','ask']) && (!data.exists() || newData.child('seq').val() > data.child('seq').val()) && newData.child('eventMs').val() >= now - 2000 && newData.child('eventMs').val() <= now + 500 && newData.child('publishedMs').val() >= now - 2000 && newData.child('publishedMs').val() <= now + 500 && newData.child('ask').val() >= newData.child('bid').val()",
-          "schema": {
-            ".validate": "newData.val() === 1"
-          },
-          "symbol": {
-            ".validate": "newData.val() === 'XAUUSD.s'"
-          },
-          "source": {
-            ".validate": "newData.val() === 'synthetic'"
-          },
-          "seq": {
-            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 9007199254740991"
-          },
-          "eventMs": {
-            ".validate": "newData.isNumber()"
-          },
-          "publishedMs": {
-            ".validate": "newData.isNumber()"
-          },
-          "bid": {
-            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 1000000000"
-          },
-          "ask": {
-            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 1000000000"
-          },
-          "$other": {
-            ".validate": "false"
-          }
-        }
-      }
-    },
     "cfd_live": {
       "v1": {
         "latest": {

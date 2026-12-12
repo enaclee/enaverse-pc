@@ -51,3 +51,14 @@ int main(int argc, char **argv){
         finally:
             if p.poll() is None: p.kill()
             p.wait()
+    # Probe the Wine loader separately. Nested emulation lacks Android's X server/JIT.
+    # A missing version cannot count as Wine/MT5 success or suppress the TCP gate above.
+    try:
+        version=subprocess.run(['qemu-aarch64',lib/'ld-linux-aarch64.so.1','--library-path',lib,box,
+                                d/'opt/wine/bin/wine','--version'],cwd=work,timeout=40,
+                                env={**os.environ,'BOX64_DYNAREC':'0','BOX64_LOG':'0','HOME':work,
+                                     'BOX64_LD_LIBRARY_PATH':str(d/'lib/x86_64-linux-gnu')},
+                                stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace')
+        print('Wine version probe exit:',version.returncode,version.stdout[-800:])
+    except subprocess.TimeoutExpired:
+        print('Wine version probe timed out under QEMU. Android launch unverified.')

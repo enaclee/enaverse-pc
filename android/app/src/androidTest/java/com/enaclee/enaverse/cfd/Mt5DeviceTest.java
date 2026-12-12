@@ -59,6 +59,23 @@ public class Mt5DeviceTest {
             }
         }finally{receiver.close();assertTrue(receiver.awaitStopped(3000));}
     }
+    @Test public void eligibleScenarioPaintsAndDisappearsOnStaleData() {
+        CfdStudy study=new CfdStudy();
+        java.util.List<CfdQuote> points=new java.util.ArrayList<>();
+        double price=2000;
+        for(int t=0;t<=315;t++){
+            if(t>0){int i=(t-1)/15;price+=(i==20?10:i%2==0?2:1)/15.;}
+            CfdQuote q=new CfdQuote(1700000000000L+t*1000L,price-.1,price+.1,t*1000L,0);
+            study.observe(q);points.add(q);
+        }
+        for(boolean fresh:new boolean[]{true,false}){
+            long now=fresh?315000:318000;
+            Mt5Bridge.Snapshot s=new Mt5Bridge.Snapshot(true,true,12345,2,"",points.get(315),
+                    fresh,study.view(fresh,now),316,0,20,now,points);
+            assertEquals(fresh,s.study.visible);
+            assertQuotePaint(s,fresh);
+        }
+    }
     @Test public void setupScreenShowsRuntimeStateAndNoUnverifiedForecast() throws Exception {
         android.app.Instrumentation instrumentation=InstrumentationRegistry.getInstrumentation();
         Context context=instrumentation.getTargetContext();
@@ -68,7 +85,7 @@ public class Mt5DeviceTest {
             instrumentation.runOnMainSync(()->{
                 View root=activity.getWindow().getDecorView();
                 assertTrue(contains(root,"Модуль MT5"));
-                assertTrue(contains(root,"AutoScalp CFD пока выключен"));
+                assertTrue(contains(root,"AutoScalp CFD · ждём свежую котировку"));
                 assertTrue(contains(root,"Bid — · Ask —"));
                 Bitmap image=Bitmap.createBitmap(root.getWidth(),root.getHeight(),Bitmap.Config.ARGB_8888);
                 root.draw(new Canvas(image));File dir=new File(context.getFilesDir(),"workspace-screens");assertTrue(dir.isDirectory()||dir.mkdirs());
@@ -117,7 +134,9 @@ public class Mt5DeviceTest {
                 chart.draw(new Canvas(bitmap));int n=0;
                 int buy=com.enaclee.enaverse.ui.DesignSystem.buy(true),sell=com.enaclee.enaverse.ui.DesignSystem.sell(true);
                 int[] pixels=new int[720*480];bitmap.getPixels(pixels,0,720,0,0,720,480);
-                for(int c:pixels)if(c==buy||c==sell)n++;
+                int projections=0,accent=com.enaclee.enaverse.ui.DesignSystem.accent(true);
+                for(int c:pixels){if(c==buy||c==sell)n++;if(c==accent)projections++;}
+                assertEquals("Only an eligible scenario may use the forecast colour",snapshot.study.visible,projections>0);
                 if(fresh)assertTrue("Observed bid/ask must paint",n>0);else assertEquals("Stale quote must lose live colours",0,n);
             }finally{bitmap.recycle();}
         });

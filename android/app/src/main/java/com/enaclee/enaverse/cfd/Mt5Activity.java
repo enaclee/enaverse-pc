@@ -20,9 +20,12 @@ public final class Mt5Activity extends Activity {
     private boolean bound, visible, dark;
     private EditText server;
     private CheckBox demo;
-    private TextView status,quote,details;
+    private TextView status,quote,details,studyInfo;
     private Button start,export,runtime;
     private TextView runtimeNote;
+    private LinearLayout configuration;
+    private Button showSettings;
+    private boolean foldedForFeed;
     private Mt5Runtime.State runtimeState;
     private boolean preparing;
     private File staged;
@@ -45,26 +48,33 @@ public final class Mt5Activity extends Activity {
             scroll.requestApplyInsets();
         }
         add(body,"XAUUSD.s · MT5",DesignSystem.BRAND,false);
-        add(body,"Экспериментальное подключение на этом телефоне",DesignSystem.BODY,true);
-        runtimeNote=add(body,"Модуль MT5 · проверка устройства",DesignSystem.BODY,true);
-        runtime=button(body,"Подготовить MT5");runtime.setOnClickListener(v->runTerminal());
-        button(body,"Как запустить MT5").setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Проверка на демо-счёте")
+        showSettings=button(body,"Настройки подключения");
+        showSettings.setVisibility(android.view.View.GONE);
+        configuration=new LinearLayout(this);
+        configuration.setOrientation(LinearLayout.VERTICAL);
+        body.addView(configuration);
+        showSettings.setOnClickListener(v->fold(configuration.getVisibility()==android.view.View.VISIBLE));
+        add(configuration,"Экспериментальное подключение на этом телефоне",DesignSystem.BODY,true);
+        runtimeNote=add(configuration,"Модуль MT5 · проверка устройства",DesignSystem.BODY,true);
+        runtime=button(configuration,"Подготовить MT5");runtime.setOnClickListener(v->runTerminal());
+        button(configuration,"Как запустить MT5").setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Проверка на демо-счёте")
                 .setMessage("1. Установи модуль из ENAVERSE и открой MT5. Подтверди загрузку установщика MetaQuotes. Оставь стандартную папку. После установки закрой терминал.\n\n2. Открой MT5 из ENAVERSE. Найди демо-сервер с XAUUSD.s, проверь цены. В Сервис → Настройки → Советники добавь http://127.0.0.1 в разрешённые адреса. Автоторговлю и DLL оставь выключенными. Закрой MT5.\n\n3. Здесь введи точное имя сервера, проверь режим и запусти приём. Открой MT5 с приёмником. Если график не открылся, добавь EnaverseQuotes из Навигатора на XAUUSD.s вручную.\n\n4. Вернись через список приложений или режим «Картинка в картинке». Сравни обе цены и возраст с MT5. При остановке приёма открой модуль с новой сессией.")
                 .setPositiveButton("Понятно",null).show());
         ActivityManager.MemoryInfo memory=new ActivityManager.MemoryInfo();getSystemService(ActivityManager.class).getMemoryInfo(memory);
-        add(body,Build.MANUFACTURER+" "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\nABI: "+String.join(", ",Build.SUPPORTED_ABIS)+String.format(Locale.US," · ОЗУ %.1f ГиБ",memory.totalMem/1073741824d),DesignSystem.CAPTION,true);
-        add(body,"Точное имя сервера из MT5",DesignSystem.BODY,false);
+        add(configuration,Build.MANUFACTURER+" "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\nABI: "+String.join(", ",Build.SUPPORTED_ABIS)+String.format(Locale.US," · ОЗУ %.1f ГиБ",memory.totalMem/1073741824d),DesignSystem.CAPTION,true);
+        add(configuration,"Точное имя сервера из MT5",DesignSystem.BODY,false);
         server=new EditText(this);server.setSingleLine(true);server.setTextColor(DesignSystem.ink(dark));server.setHintTextColor(DesignSystem.muted(dark));server.setHint("Сервер брокера");
         server.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(96)});
-        server.setText(getPreferences(MODE_PRIVATE).getString("server",""));body.addView(server);
-        demo=new CheckBox(this);demo.setText("Демо-счёт (отдельный источник)");demo.setTextColor(DesignSystem.ink(dark));demo.setChecked(getPreferences(MODE_PRIVATE).getBoolean("demo",true));body.addView(demo);
+        server.setText(getPreferences(MODE_PRIVATE).getString("server",""));configuration.addView(server);
+        demo=new CheckBox(this);demo.setText("Демо-счёт (отдельный источник)");demo.setTextColor(DesignSystem.ink(dark));demo.setChecked(getPreferences(MODE_PRIVATE).getBoolean("demo",true));configuration.addView(demo);
         start=button(body,"Запустить приём котировок");start.setOnClickListener(v->toggle());
         status=add(body,"Подключение не запущено",DesignSystem.TITLE,false);
         quote=add(body,"Bid — · Ask —",DesignSystem.PRICE,false);
         details=add(body,"",DesignSystem.CAPTION,true);
         chart=new CfdChart(this,dark);body.addView(chart,new LinearLayout.LayoutParams(-1,DesignSystem.dp(this,280)));
+        studyInfo=add(body,"AutoScalp CFD · ждём свежую котировку",DesignSystem.BODY,false);
         add(body,"Зелёный — bid, красный — ask. Выборка текущей котировки примерно каждые 250–350 мс; это не полный поток тиков и не сделки. График хранит до 480 наблюдений в памяти текущей сессии, без загрузки истории. Пропуски не соединяются.",DesignSystem.CAPTION,true);
-        add(body,"AutoScalp CFD пока выключен: модель и её проверка на этом источнике ещё не готовы. Стакан, объём сделок и влияние на криптомодели из этих котировок не создаются.",DesignSystem.BODY,true);
+        add(body,"AutoScalp CFD · эксперимент на 15 с. Пунктир ведёт к одной оценке середины bid/ask. Вертикальная черта показывает 80-й процентиль прошлых абсолютных ошибок. Это не траектория или вероятность. Пока нет 20 исходов и преимущества над обеими базами, оценка скрыта. Разрыв сбрасывает проверочное окно.",DesignSystem.CAPTION,true);
         add(body,"Запасной способ · внешний Winlator",DesignSystem.TITLE,false);
         export=button(body,"Сохранить исходник для внешнего MT5");export.setOnClickListener(v->prepareSender());
         Button help=button(body,"Инструкция для Winlator");help.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("MT5 → ENAVERSE")
@@ -79,9 +89,14 @@ public final class Mt5Activity extends Activity {
     private Button button(LinearLayout body,String value) {
         Button b=new Button(this);b.setText(value);b.setAllCaps(false);DesignSystem.control(b,dark,false);body.addView(b);return b;
     }
+    private void fold(boolean hide) {
+        configuration.setVisibility(hide?android.view.View.GONE:android.view.View.VISIBLE);
+        showSettings.setText(hide?"Настройки подключения":"Свернуть настройки");
+    }
     private void checkRuntime() {
         runtimeState=Mt5Runtime.state(this);
         boolean ready=runtimeState==Mt5Runtime.State.READY;
+        runtime.setVisibility(ready||runtimeState==Mt5Runtime.State.INSTALL?android.view.View.VISIBLE:android.view.View.GONE);
         runtime.setEnabled(!preparing&&(ready||runtimeState==Mt5Runtime.State.INSTALL));
         runtime.setText(preparing?"Подготовка модуля…":ready?"Открыть MT5":"Установить модуль MT5");
         switch(runtimeState) {
@@ -147,6 +162,11 @@ public final class Mt5Activity extends Activity {
         if(status==null)return;
         Mt5Bridge b=service==null?null:service.bridge();Mt5Bridge.Snapshot s=b==null?null:b.snapshot();
         boolean active=s!=null&&s.running;start.setEnabled(service!=null);start.setText(active?"Остановить подключение":"Запустить приём котировок");
+        if(!active&&foldedForFeed) {
+            foldedForFeed=false;fold(false);showSettings.setVisibility(android.view.View.GONE);
+        } else if(active&&s.fresh&&!foldedForFeed) {
+            foldedForFeed=true;fold(true);showSettings.setVisibility(android.view.View.VISIBLE);
+        }
         if(runtimeState==Mt5Runtime.State.READY) {
             runtime.setText(active?"Открыть MT5 с приёмником":"Открыть MT5 для настройки");
             runtime.setEnabled(service!=null&&(!active||s.port>0));
@@ -161,6 +181,17 @@ public final class Mt5Activity extends Activity {
             quote.setTextColor(s.fresh?DesignSystem.ink(dark):DesignSystem.muted(dark));
             details.setText(String.format(Locale.US,"%s · %s · XAUUSD.s\nСпред "+f+" · возраст %.2fс\nОтвет моста %d мс · изменений %d · повторов %d\nВремя брокера (не UTC): %d",b.server,b.demo?"ДЕМО":"РЕАЛЬНЫЙ",q.ask-q.bid,q.age(s.now)/1000d,s.rtt,s.accepted,s.duplicates,q.brokerMillis));
         }else {quote.setText("Bid — · Ask —");details.setText(active?"Локальный приёмник ожидает отправитель; это ещё не подключение к брокеру":"Нет активного источника CFD");}
+        if(s==null)studyInfo.setText("AutoScalp CFD · ждём свежую котировку");
+        else {
+            CfdStudy.View v=s.study;
+            String fmt="%."+s.digits+"f";
+            String summary="AutoScalp CFD · 15 с\n"+v.reason;
+            if(v.visible)summary+=String.format(Locale.US,"\nОценка "+fmt+" ± "+fmt,v.estimate,v.radius);
+            if(s.fresh)summary+=String.format(Locale.US,"\nИзменение средней цены за окно "+fmt+" · обновлений %d",v.delta,v.changes);
+            if(v.count>0)summary+=String.format(Locale.US,"\nСредняя ошибка · %d исходов\nМодель "+fmt+" · без движения "+fmt+"\nПродолжение "+fmt,v.count,v.error,v.flat,v.continuation);
+            summary+="\nЗа сессию проверено "+v.resolved+" · пропущено "+v.missed;
+            studyInfo.setText(summary);
+        }
         chart.update(s);
     }
     private void prepareSender() {

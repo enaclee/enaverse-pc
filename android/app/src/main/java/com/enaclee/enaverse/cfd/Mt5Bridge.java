@@ -20,6 +20,7 @@ public final class Mt5Bridge implements AutoCloseable {
     private volatile int port, digits = 2;
     private Thread worker;
     private CfdQuote last;
+    private final CfdStudy study=new CfdStudy();
     private long accepted, duplicates, lastReply = -1, rtt = -1;
 
     public Mt5Bridge(String server, boolean demo, Mt5Protocol.Clock clock) {
@@ -29,7 +30,7 @@ public final class Mt5Bridge implements AutoCloseable {
         StringBuilder b = new StringBuilder(); for (byte v : bytes) b.append(String.format(Locale.US, "%02x", v & 255));
         token = b.toString();
     }
-    /** Token is only used for the user-requested sender export; never write it to evidence or logs. */
+    /** Only the verified phone module or a user-requested sender export may receive this session token. */
     public String pairingToken() { return token; }
     public synchronized void start() {
         if (worker != null) throw new IllegalStateException("Use a new session to restart");
@@ -68,7 +69,12 @@ public final class Mt5Bridge implements AutoCloseable {
                 } catch (IOException e) {
                     // Protocol exceptions contain fixed diagnostics, never the received frame/token.
                     if (running) status = "MT5: " + (e.getMessage()==null ? "соединение прервано" : e.getMessage());
-                } finally { connected = false; client = null; }
+                } finally {
+                    synchronized(this) {
+                        if(connected)study.interrupt();
+                        connected=false;client=null;
+                    }
+                }
             }
         } catch (IOException e) { if (running) status = "Не удалось открыть локальное соединение"; }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
@@ -82,8 +88,10 @@ public final class Mt5Bridge implements AutoCloseable {
             long conservativeAge = Math.max(last.age(quote.receivedElapsed), quote.initialAgeMs);
             last = new CfdQuote(quote.brokerMillis, quote.bid, quote.ask, quote.receivedElapsed,
                     Math.min(31_536_000_000L, conservativeAge)); duplicates++;
+            if(!last.fresh(quote.receivedElapsed))study.interrupt();
         } else {
             last = quote; accepted++;
+            study.observe(quote);
             if (quote.fresh(quote.receivedElapsed)) {
                 points.addLast(quote); while (points.size() > CAPACITY) points.removeFirst();
             }
@@ -92,8 +100,10 @@ public final class Mt5Bridge implements AutoCloseable {
     }
     public synchronized Snapshot snapshot() {
         long now = clock.elapsed();
+        boolean fresh=running && lastReply >= 0 && last != null && connected &&
+                now >= lastReply && now - lastReply <= CfdQuote.FRESH_MS && last.fresh(now);
         return new Snapshot(running, running && connected, running ? port : 0, digits, running ? status : "Остановлено", last,
-                running && lastReply >= 0 && last != null && connected && now >= lastReply && now - lastReply <= CfdQuote.FRESH_MS && last.fresh(now),
+                fresh, study.view(fresh,now),
                 accepted, duplicates, rtt, now, new ArrayList<>(points));
     }
     public static final class Snapshot {
@@ -101,17 +111,18 @@ public final class Mt5Bridge implements AutoCloseable {
         public final int port, digits;
         public final String status;
         public final CfdQuote quote;
+        public final CfdStudy.View study;
         public final long accepted, duplicates, rtt, now;
         public final List<CfdQuote> points;
         Snapshot(boolean running, boolean connected, int port, int digits, String status, CfdQuote quote,
-                 boolean fresh, long accepted, long duplicates, long rtt, long now, List<CfdQuote> points) {
+                 boolean fresh, CfdStudy.View study, long accepted, long duplicates, long rtt, long now, List<CfdQuote> points) {
             this.running=running; this.connected=connected; this.port=port; this.digits=digits; this.status=status;
-            this.quote=quote; this.fresh=fresh; this.accepted=accepted; this.duplicates=duplicates; this.rtt=rtt;
+            this.quote=quote; this.fresh=fresh; this.study=study; this.accepted=accepted; this.duplicates=duplicates; this.rtt=rtt;
             this.now=now; this.points=Collections.unmodifiableList(points);
         }
     }
     @Override public synchronized void close() {
-        running = false; connected = false; status = "Остановлено";
+        running = false; connected = false; status = "Остановлено"; study.interrupt();
         try { Socket s = client; if (s != null) s.close(); } catch (IOException ignored) { }
         try { ServerSocket s = listener; if (s != null) s.close(); } catch (IOException ignored) { }
         Thread t = worker; if (t != null) t.interrupt();

@@ -21,5 +21,12 @@ manifest=(root/'android/app/src/main/AndroidManifest.xml').read_text()
 assert 'android:usesCleartextTraffic="false"' in manifest
 assert "targetSdk 35" in (root/'android/app/build.gradle').read_text()
 assert '"127.0.0.1"' in (src/'Mt5Bridge.java').read_text()
-print('MT5 boundary: core/data/native comparison with  '+base+' ; quote-only sender; API35 retained.')
-print('Not a proof of MetaEditor compilation, live broker connectivity, or an embedded Wine runtime.')
+runtime=root/'android/mt5-runtime'
+entry=(runtime/'EnaverseTerminalActivity.java').read_text()
+assert 'AllowLiveTrading=0' in entry and 'AllowDllImport=0' in entry
+assert 'getCallingPackage()' in entry and 'checkSignatures' in entry
+assert 'MessageDigest.isEqual(installerHash,hash.digest())' in entry
+assert 'EXTERNAL_STORAGE' not in (runtime/'AndroidManifest.xml').read_text()
+assert 'System.currentTimeMillis()' not in (src/'CfdStudy.java').read_text()
+print(f'MT5 isolation from {base} checked. Quote-only sender, API 35 host application.')
+print('Static checks do not verify terminal startup, broker connectivity or predictive skill.')

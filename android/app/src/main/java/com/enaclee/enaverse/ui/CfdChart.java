@@ -6,7 +6,7 @@ import android.view.View;
 import com.enaclee.enaverse.cfd.*;
 import java.util.Locale;
 
-/** Observed bid/ask samples, not candle history, traded volume, or a forecast. */
+/** Observed bid/ask samples and a distinct, locked 15s midpoint scenario if eligible. */
 public final class CfdChart extends View {
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Mt5Bridge.Snapshot data;
@@ -23,10 +23,16 @@ public final class CfdChart extends View {
         if(s==null||s.points.isEmpty()||right<=left||bottom<=top) {
             canvas.drawText("Ожидание котировок MT5",left,60*scale,pen);return;
         }
+        CfdStudy.View study=s.study;
         long start=s.now-120_000;
+        float present=left+(right-left)*.78f;
         double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
         for(CfdQuote q:s.points) if(q.receivedElapsed>=start) { low=Math.min(low,q.bid);high=Math.max(high,q.ask); }
         if(!Double.isFinite(low)) { canvas.drawText("Нет свежих наблюдений",left,60*scale,pen);return; }
+        if(study.visible){
+            low=Math.min(low,study.estimate-study.radius);
+            high=Math.max(high,study.estimate+study.radius);
+        }
         double padding=Math.max(Math.pow(10,-s.digits)*2,(high-low)*.15);low-=padding;high+=padding;
         pen.setStrokeWidth(scale);
         for(int i=0;i<4;i++) {
@@ -38,13 +44,29 @@ public final class CfdChart extends View {
             pen.setStrokeWidth(1.5f*scale); CfdQuote previous=null;float px=0,py=0;
             for(CfdQuote q:s.points) {
                 if(q.receivedElapsed<start)continue;
-                float x=left+(right-left)*(q.receivedElapsed-start)/120_000f;
+                float x=left+(present-left)*(q.receivedElapsed-start)/120_000f;
                 float y=(float)(bottom-((side==0?q.bid:q.ask)-low)/(high-low)*(bottom-top));
-                if(previous!=null&&q.receivedElapsed-previous.receivedElapsed<=2500)canvas.drawLine(px,py,x,y,pen);
+                if(previous!=null&&q.receivedElapsed-previous.receivedElapsed<=CfdQuote.FRESH_MS)canvas.drawLine(px,py,x,y,pen);
                 else canvas.drawCircle(x,y,2*scale,pen);
                 previous=q;px=x;py=y;
             }
         }
-        pen.setColor(DesignSystem.muted(dark));canvas.drawText("−120с                 Время получения",left,getHeight()-10*scale,pen);
+        pen.setStrokeWidth(scale);pen.setColor(DesignSystem.muted(dark));
+        canvas.drawLine(present,top,present,bottom,pen);
+        canvas.drawText("−120 с",left,getHeight()-10*scale,pen);
+        canvas.drawText("Сейчас",present-38*scale,getHeight()-10*scale,pen);
+        canvas.drawText("+15 с",right-22*scale,getHeight()-10*scale,pen);
+        if(study.visible){
+            float x0=left+(present-left)*(study.at-start)/120_000f;
+            float x1=present+(right-present)*(study.due-s.now)/15_000f;
+            float y0=(float)(bottom-(study.start-low)/(high-low)*(bottom-top));
+            float y1=(float)(bottom-(study.estimate-low)/(high-low)*(bottom-top));
+            float radius=(float)(study.radius/(high-low)*(bottom-top));
+            pen.setColor(DesignSystem.accent(dark));pen.setStrokeWidth(1.7f*scale);
+            pen.setPathEffect(new DashPathEffect(new float[]{4*scale,3*scale},0));
+            canvas.drawLine(x0,y0,x1,y1,pen);pen.setPathEffect(null);
+            canvas.drawLine(x1,y1-radius,x1,y1+radius,pen);
+            canvas.drawCircle(x1,y1,3*scale,pen);
+        }
     }
 }

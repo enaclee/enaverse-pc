@@ -37,7 +37,8 @@ jobs:
         run: |
           set -euo pipefail
           node --version
-          npx --yes --package firebase-tools@15.39.0 firebase emulators:exec --project demo-enaverse-cfd --only auth,database --config android/firebase/firebase.json 'python3 android/firebase/test_transport.py'
+          npm install --prefix android/firebase --no-audit --no-fund --save-exact firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
+          npx --yes --package firebase-tools@15.39.0 firebase emulators:exec --project demo-enaverse-cfd --only auth,database --config android/firebase/firebase.json 'node android/firebase/test_transport.mjs'
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

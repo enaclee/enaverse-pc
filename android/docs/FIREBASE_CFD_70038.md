@@ -12,4 +12,4 @@ This branch is based on 70035, before the MT5/Winlator integration. It copies on
 Firebase is transport, not a quotation source. A production collector and a verified licensed Bybit feed are separate prerequisites. Firebase listener latest-state semantics can coalesce ticks; test throughput, loss, clock error, and disconnects before considering live use. No guaranteed free continuous collector.
 
 ## Tests
-JVM tests exercise identity, stale and duplicate rejection, order and disconnect. Android workspace test checks GOLD isolation. Emulator test separately checks Firebase streaming and rules. Real project, physical phone and broker feed are not tested by these tests.
+JVM tests exercise identity, stale and duplicate rejection, order and disconnect. Android workspace test checks GOLD isolation. Emulator test separately checks Firebase SDK listener streaming and rules using simulated authentication contexts (not production email/password authentication). Real project, physical phone and broker feed are not tested by these tests.

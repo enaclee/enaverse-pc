@@ -107,6 +107,7 @@ public class WorkspaceDeviceTest{
                 assertTrue(root.findViewWithTag("panel-CFD").isShown());assertFalse(chart.isShown());
                 assertTrue(findText(root,"прямой источник CFD пока недоступен").isShown());
                 assertTrue(findTextExact(root,"Открыть Bybit CFD").isShown());
+                assertTrue(findTextExact(root,"Локальное подключение MT5").isShown());
             });
             screenshot(inst,"gold-cfd");
             inst.runOnMainSync(()->{

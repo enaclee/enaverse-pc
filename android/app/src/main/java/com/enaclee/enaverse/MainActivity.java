@@ -348,10 +348,11 @@ public final class MainActivity extends Activity {
         LinearLayout cfd=card(CFD_SYMBOL+" · TradFi CFD");
         cfd.addView(text("График на телефоне",DesignSystem.TITLE,false));
         cfd.addView(text("Открой Bybit → TradFi → CFD → Metal и выбери XAUUSD.s. Компьютер для просмотра не нужен.",DesignSystem.BODY,false));
-        cfd.addView(text("В ENAVERSE прямой источник CFD пока недоступен. Котировки, свечи и AutoScalp этого контракта здесь не рассчитываются. XAUUSDT, XAUT и PAXG — отдельные инструменты.",DesignSystem.BODY,true));
+        cfd.addView(text("Без подключения к MT5 прямой источник CFD пока недоступен. В ENAVERSE можно установить отдельный модуль для Windows MT5 и открыть график bid/ask. AutoScalp CFD сравнивает экспериментальную оценку на 15 с с двумя базовыми вариантами. XAUUSDT, XAUT и PAXG — отдельные инструменты.",DesignSystem.BODY,true));
+        Button localMt5=btn("Локальное подключение MT5");style(localMt5,true);localMt5.setOnClickListener(v->startActivity(new Intent(this,com.enaclee.enaverse.cfd.Mt5Activity.class)));cfd.addView(localMt5);
         Button openCfd=btn("Открыть Bybit CFD");style(openCfd,true);openCfd.setOnClickListener(v->openCfd());cfd.addView(openCfd);
         Button copyCfd=btn("Скопировать XAUUSD.s");copyCfd.setOnClickListener(v->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("CFD",CFD_SYMBOL));Toast.makeText(this,"XAUUSD.s скопирован",Toast.LENGTH_SHORT).show();});cfd.addView(copyCfd);
-        cfd.addView(text("Termux сам по себе не предоставляет котировки CFD. Для анализа здесь нужен источник именно XAUUSD.s с твоего брокерского сервера. Мобильный MT5 не предоставляет документированный экспорт тиков в ENAVERSE. Облачный мост требует отдельной проверки совместимости и стоимости.",DesignSystem.BODY,true));
+        cfd.addView(text("Бесплатный локальный мост не требует облачного сервиса. В нём сверяются сервер, символ, демо/реальный режим и свежесть котировки. Совместимость с телефоном и сервером брокера нужно проверить на демо-счёте. Termux сам по себе котировки CFD не предоставляет.",DesignSystem.BODY,true));
         cfd.addView(text("Ссылка открывает внешний Bybit. Выбор CFD и вход, если он потребуется, выполняются там.",DesignSystem.CAPTION,true));
         root=content;
         chartPanel=column();chartPanel.setTag("panel-CHART");content.addView(chartPanel);root=chartPanel;

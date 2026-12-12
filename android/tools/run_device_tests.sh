@@ -69,6 +69,11 @@ PYFIXTURE
     echo "70034 in-place upgrade marker and SQLite bytes verified."
   }
   check_studio_data
+  previous_live=previous-live/ENAVERSE-70035-LIVE.apk
+  echo "365f3850ba2cd385d3454283f8d825cfbaa22a6e0aba91069b664a1ed3cc9788  $previous_live" | sha256sum -c -
+  adb install -r -t "$previous_live" | tee "$reports/install-70035.log"
+  grep -Fxq Success "$reports/install-70035.log"
+  check_studio_data > "$reports/70035-upgrade-preservation.txt"
   preview_coexist=true
 fi
 upgrade=false
@@ -98,7 +103,7 @@ expected_sha="${GITHUB_SHA:?Expected checked-out commit is required}"
 adb shell am instrument -w -r -e expected_sha "$expected_sha" -e upgrade_fixture "$upgrade" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$reports/instrumentation.log"
 python3 android/tools/check_instrumentation.py "$reports/instrumentation.log" --json "$reports/summary.json"
 mkdir -p "$reports/workspace-screens"
-for screen in market-offline market-chart-offline cscalp-offline export settings design-dark design-light design-fullscreen gold-cfd; do
+for screen in market-offline market-chart-offline cscalp-offline export settings design-dark design-light design-fullscreen gold-cfd mt5-setup; do
   adb exec-out run-as "$pkg" cat "files/workspace-screens/$screen.png" > "$reports/workspace-screens/$screen.png"
   test -s "$reports/workspace-screens/$screen.png"
 done

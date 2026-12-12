@@ -33,7 +33,7 @@ def run():
         classes[name]["lexical_dependencies"]=edges
         for match in re.finditer(r"\bimport\s+(?:static\s+)?("+re.escape(NAMESPACE)+r"\.[\w.*]+)\s*;",body):
             imp=match[1]
-            if imp.endswith(".*") or imp==NAMESPACE+".BuildConfig":
+            if imp.endswith(".*") or imp in (NAMESPACE+".BuildConfig",NAMESPACE+".R"):
                 continue
             assert any(imp==v["package"]+"."+k or imp.startswith(v["package"]+"."+k+".") for k,v in classes.items()),"Missing local import "+imp
     manifest=ET.parse(ROOT/"android/app/src/main/AndroidManifest.xml").getroot()
@@ -44,7 +44,7 @@ def run():
             continue
         name=node.attrib.get(ns+"name","")
         if name.startswith("."):
-            assert name[1:] in classes,"Missing manifest class "+name
+            assert any(NAMESPACE+name==v["package"]+"."+k for k,v in classes.items()),"Missing manifest class "+name
         components.append({"kind":node.tag,"name":name,"exported":node.attrib.get(ns+"exported")})
     packages=collections.Counter(v["package"] for v in classes.values())
     inbound=collections.Counter(k for v in classes.values() for k in v["lexical_dependencies"])

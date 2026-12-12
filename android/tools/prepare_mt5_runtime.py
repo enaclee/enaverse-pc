@@ -56,12 +56,12 @@ for target in ('virglrenderer','vortekrenderer'):
     change(cpp/'CMakeLists.txt','add_subdirectory('+target+')','')
 native_edits={
     'winlator/include/time_utils.h': '#include <time.h>',
-    'winlator/include/string_utils.h': '#include <string.h>\\n#include <stdlib.h>',
+    'winlator/include/string_utils.h': '#include <string.h>\n#include <stdlib.h>',
     'gladiorenderer/include/stb_dxt.h': '#include <string.h>',
 }
 for rel,headers in native_edits.items():
     f=cpp/rel
-    f.write_text(headers+'\\n'+f.read_text())
+    f.write_text(headers+'\n'+f.read_text())
 # ArrayMap accepts both borrowed read-only keys and owned strings. Only the
 # explicit freeKeys paths deallocate them, no caller mutates a stored key.
 change(cpp/'winlator/include/string_utils.h','strwrd_replace(char* search,','strwrd_replace(const char* search,')
@@ -73,7 +73,11 @@ change(cpp/'gladiorenderer/src/shader_converter.c','MEMFREE(shaderCode->definedM
 for rel in [*native_edits,'CMakeLists.txt','winlator/include/arrays.h','winlator/src/arrays.c','gladiorenderer/src/shader_converter.c']:
     f=cpp/rel
     prefix='# ' if rel.endswith('.txt') else '// '
-    f.write_text(prefix+'Modified 2026-12-12 for ENAVERSE MT5. See ENAVERSE-NOTICE.txt\\n'+f.read_text())
+    f.write_text(prefix+'Modified 2026-12-12 for ENAVERSE MT5. See ENAVERSE-NOTICE.txt\n'+f.read_text())
+    assert f.read_text().splitlines()[0].endswith('ENAVERSE-NOTICE.txt')
+change(cpp/'CMakeLists.txt','cmake_minimum_required(VERSION 3.22.1)', 'cmake_minimum_required(VERSION 3.22.1)\nproject(EnaverseMT5)')
+assert (cpp/'CMakeLists.txt').read_text().splitlines()[1].startswith('cmake_minimum_required(')
+assert '#include <time.h>' in (cpp/'winlator/include/time_utils.h').read_text().splitlines()
 for f in [java/'core/AppUtils.java', *main.glob('cpp/*/include/*.h')]:
     if old in f.read_bytes(): f.write_bytes(f.read_bytes().replace(old,new))
 for f in main.rglob('*'):

@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.os.*;
 import android.widget.*;
+import com.enaclee.enaverse.R;
 import com.enaclee.enaverse.ui.CfdChart;
 import com.enaclee.enaverse.ui.DesignSystem;
 import java.io.*;
@@ -72,7 +73,7 @@ public final class Mt5Activity extends Activity {
         quote=add(body,"Bid — · Ask —",DesignSystem.PRICE,false);
         details=add(body,"",DesignSystem.CAPTION,true);
         chart=new CfdChart(this,dark);body.addView(chart,new LinearLayout.LayoutParams(-1,DesignSystem.dp(this,280)));
-        studyInfo=add(body,"AutoScalp CFD · ждём свежую котировку",DesignSystem.BODY,false);
+        studyInfo=add(body,getString(R.string.mt5_collect),DesignSystem.BODY,false);
         add(body,"Зелёный — bid, красный — ask. Выборка текущей котировки примерно каждые 250–350 мс; это не полный поток тиков и не сделки. График хранит до 480 наблюдений в памяти текущей сессии, без загрузки истории. Пропуски не соединяются.",DesignSystem.CAPTION,true);
         add(body,"AutoScalp CFD · эксперимент на 15 с. Пунктир ведёт к одной оценке середины bid/ask. Вертикальная черта показывает 80-й процентиль прошлых абсолютных ошибок. Это не траектория или вероятность. Пока нет 20 исходов и преимущества над обеими базами, оценка скрыта. Разрыв сбрасывает проверочное окно.",DesignSystem.CAPTION,true);
         add(body,"Запасной способ · внешний Winlator",DesignSystem.TITLE,false);
@@ -100,11 +101,11 @@ public final class Mt5Activity extends Activity {
         runtime.setEnabled(!preparing&&(ready||runtimeState==Mt5Runtime.State.INSTALL));
         runtime.setText(preparing?"Подготовка модуля…":ready?"Открыть MT5":"Установить модуль MT5");
         switch(runtimeState) {
-            case READY: runtimeNote.setText("Модуль установлен · Wine и Box64. Открой терминал для настройки или сначала запусти приём и передай в MT5 параметры этой сессии.");break;
-            case INSTALL: runtimeNote.setText("Модуль MT5 · ARM64. Android запросит установку отдельного приложения. Работа на этом телефоне и подключение к брокеру ещё не проверены.");break;
-            case UNSUPPORTED: runtimeNote.setText("Модуль MT5 требует ARM64. Здесь доступен локальный приёмник.");break;
-            case CONFLICT: runtimeNote.setText("Модуль MT5 другой версии или с другой подписью. Передача данных заблокирована.");break;
-            default: runtimeNote.setText("Модуль MT5 отсутствует в этой сборке. Доступен внешний Winlator.");
+            case READY: runtimeNote.setText(R.string.mt5_ready);break;
+            case INSTALL: runtimeNote.setText(R.string.mt5_install);break;
+            case UNSUPPORTED: runtimeNote.setText(R.string.mt5_unsupported);break;
+            case CONFLICT: runtimeNote.setText(R.string.mt5_conflict);break;
+            default: runtimeNote.setText(R.string.mt5_unavailable);
         }
     }
     private void runTerminal() {
@@ -173,15 +174,17 @@ public final class Mt5Activity extends Activity {
         }
         server.setEnabled(!active);demo.setEnabled(!active);export.setEnabled(active&&s.port>0);
         if(active){if(!server.getText().toString().equals(b.server))server.setText(b.server);demo.setChecked(b.demo);}
-        status.setText((s!=null&&s.fresh?"Свежая котировка · ":s!=null&&s.quote!=null?"Нет свежей котировки · ":"")
-                +(active?s.status:service==null?"Подключение к сервису…":service.failure().isEmpty()&&s!=null?s.status:service.failure())+(notice.isEmpty()?"":"\n"+notice));
+        String message=active?s.status:service==null?"Подключение к сервису…":
+                service.failure().isEmpty()&&s!=null?s.status:service.failure();
+        if(s!=null&&s.quote!=null)message=getString(s.fresh?R.string.mt5_fresh:R.string.mt5_stale,message);
+        status.setText(notice.isEmpty()?message:getString(R.string.mt5_with_notice,message,notice));
         if(s!=null&&s.quote!=null) {
             CfdQuote q=s.quote;String f="%."+s.digits+"f";
             quote.setText(String.format(Locale.US,"Bid "+f+"\nAsk "+f,q.bid,q.ask));
             quote.setTextColor(s.fresh?DesignSystem.ink(dark):DesignSystem.muted(dark));
             details.setText(String.format(Locale.US,"%s · %s · XAUUSD.s\nСпред "+f+" · возраст %.2fс\nОтвет моста %d мс · изменений %d · повторов %d\nВремя брокера (не UTC): %d",b.server,b.demo?"ДЕМО":"РЕАЛЬНЫЙ",q.ask-q.bid,q.age(s.now)/1000d,s.rtt,s.accepted,s.duplicates,q.brokerMillis));
-        }else {quote.setText("Bid — · Ask —");details.setText(active?"Локальный приёмник ожидает отправитель; это ещё не подключение к брокеру":"Нет активного источника CFD");}
-        if(s==null)studyInfo.setText("AutoScalp CFD · ждём свежую котировку");
+        }else {quote.setText(R.string.mt5_empty);details.setText(active?"Локальный приёмник ожидает отправитель; это ещё не подключение к брокеру":"Нет активного источника CFD");}
+        if(s==null)studyInfo.setText(R.string.mt5_collect);
         else {
             CfdStudy.View v=s.study;
             String fmt="%."+s.digits+"f";

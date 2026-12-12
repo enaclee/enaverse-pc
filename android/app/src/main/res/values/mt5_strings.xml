@@ -1,0 +1,12 @@
+<resources>
+    <string name="mt5_ready">Модуль установлен · Wine и Box64. Открой терминал для настройки или сначала запусти приём и передай в MT5 параметры этой сессии.</string>
+    <string name="mt5_install">Модуль MT5 · ARM64. Android запросит установку отдельного приложения. Работа на этом телефоне и подключение к брокеру ещё не проверены.</string>
+    <string name="mt5_unsupported">Модуль MT5 требует ARM64. Здесь доступен локальный приёмник.</string>
+    <string name="mt5_conflict">Модуль MT5 другой версии или с другой подписью. Передача данных заблокирована.</string>
+    <string name="mt5_unavailable">Модуль MT5 отсутствует в этой сборке. Доступен внешний Winlator.</string>
+    <string name="mt5_empty">Bid — · Ask —</string>
+    <string name="mt5_collect">AutoScalp CFD · ждём свежую котировку</string>
+    <string name="mt5_fresh">Свежая котировка · %1$s</string>
+    <string name="mt5_stale">Нет свежей котировки · %1$s</string>
+    <string name="mt5_with_notice">%1$s\n%2$s</string>
+</resources>

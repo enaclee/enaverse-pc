@@ -33,7 +33,7 @@ def run():
         classes[name]["lexical_dependencies"]=edges
         for match in re.finditer(r"\bimport\s+(?:static\s+)?("+re.escape(NAMESPACE)+r"\.[\w.*]+)\s*;",body):
             imp=match[1]
-            if imp.endswith(".*") or imp==NAMESPACE+".BuildConfig":
+            if imp.endswith(".*") or imp in (NAMESPACE+".BuildConfig",NAMESPACE+".R"):
                 continue
             assert any(imp==v["package"]+"."+k or imp.startswith(v["package"]+"."+k+".") for k,v in classes.items()),"Missing local import "+imp
     manifest=ET.parse(ROOT/"android/app/src/main/AndroidManifest.xml").getroot()

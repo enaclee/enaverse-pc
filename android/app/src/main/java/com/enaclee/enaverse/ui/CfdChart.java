@@ -11,7 +11,15 @@ public final class CfdChart extends View {
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Mt5Bridge.Snapshot data;
     private final boolean dark;
-    public CfdChart(Context context, boolean dark) { super(context); this.dark=dark; setContentDescription("CFD: наблюдаемые bid и ask за 120 секунд"); }
+    private final DashPathEffect forecastLine;
+    public CfdChart(Context context) { this(context,true); }
+    public CfdChart(Context context, boolean dark) {
+        super(context);
+        this.dark=dark;
+        float scale=getResources().getDisplayMetrics().density;
+        forecastLine=new DashPathEffect(new float[]{4*scale,3*scale},0);
+        setContentDescription("CFD · bid и ask за 120 секунд и условная оценка на 15 секунд");
+    }
     public void update(Mt5Bridge.Snapshot value) { data=value; invalidate(); }
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas); canvas.drawColor(DesignSystem.surface(dark));
@@ -63,7 +71,7 @@ public final class CfdChart extends View {
             float y1=(float)(bottom-(study.estimate-low)/(high-low)*(bottom-top));
             float radius=(float)(study.radius/(high-low)*(bottom-top));
             pen.setColor(DesignSystem.accent(dark));pen.setStrokeWidth(1.7f*scale);
-            pen.setPathEffect(new DashPathEffect(new float[]{4*scale,3*scale},0));
+            pen.setPathEffect(forecastLine);
             canvas.drawLine(x0,y0,x1,y1,pen);pen.setPathEffect(null);
             canvas.drawLine(x1,y1-radius,x1,y1+radius,pen);
             canvas.drawCircle(x1,y1,3*scale,pen);

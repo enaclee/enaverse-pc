@@ -1,0 +1,50 @@
+name: ENAVERSE 70037 Android MT5 installation test
+on:
+  push:
+    branches: [android-70037-host-test]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ENAVERSE-70037-LIVE-PREVIEW
+          run-id: 48988082307
+          github-token: ${{ github.token }}
+          path: preview
+      - name: Verify the two specific signed packages
+        run: |
+          cd preview
+          sha256sum -c SHA256SUMS
+          echo "b2238102fd0548e538639047f480123fb506009568ffa6908e039d17cc439987  ENAVERSE-70037-LIVE.apk" | sha256sum -c -
+          unzip -p ENAVERSE-70037-LIVE.apk assets/mt5/terminal.apk > terminal.apk
+          echo "2ca5d253cb5adb06c2eab7136592a1c59ba8e6f9de0295002c91d4d0f0469b27  terminal.apk" | sha256sum -c -
+          for apk in *.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: a3fdf35281cc5b99a90f2188b178c5888754e263f3f1f9d96afaf9f0f94e5e2e'
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          disk-size: 6G
+          script: python3 android/tools/test_installed_mt5.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: mt5-installation-check
+          path: evidence/
+          retention-days: 30

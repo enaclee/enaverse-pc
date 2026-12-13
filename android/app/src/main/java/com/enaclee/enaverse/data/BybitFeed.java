@@ -197,7 +197,7 @@ public final class BybitFeed implements AutoCloseable {
     private int gapCursor;
     private void backfill(){
         if(closed)return;
-        core.discovery("6 криптоактивов · CFD отдельно");
+        core.discovery("6 криптоактивов · 12 потоков");
         try{refreshInstruments();}catch(HttpError e){for(Market m:core.markets())core.rest(m.id,e.getMessage()+" · пауза REST 15 мин");return;}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         for(Market m:core.markets()){
             if(closed||Thread.currentThread().isInterrupted())return;

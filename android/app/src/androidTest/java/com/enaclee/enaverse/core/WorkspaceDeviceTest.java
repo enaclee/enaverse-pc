@@ -95,28 +95,27 @@ public class WorkspaceDeviceTest{
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
         assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));
     }
-    @Test public void goldCfdNeverShowsProxyChartAndSessionsWorkOffline()throws Exception{
+    @Test public void sixCryptoAssetsOnlyAndRetiredSelectionMigrates()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
+        android.content.SharedPreferences prefs=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);
+        prefs.edit().putString("market","linear:XAUUSDT").putBoolean("cfdMode",true).putString("workspace","MARKET").commit();
+        c.getSharedPreferences("cfd_firebase_config",Context.MODE_PRIVATE).edit().putString("url","retired-test").commit();
         MainActivity activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try{
             View root=activity.findViewById(android.R.id.content),chart=root.findViewWithTag("market-chart");
             inst.runOnMainSync(()->{
                 assertNotNull(find(root,"Торговые сессии и ликвидность"));
-                findTextExact(root,"GOLD").performClick();
-                View cfd=find(root,"XAUUSD.s CFD");assertNotNull(cfd);cfd.performClick();
-                assertTrue(root.findViewWithTag("panel-CFD").isShown());assertFalse(chart.isShown());
-                assertTrue(findText(root,"Реальные наблюдения отсутствуют").isShown());
-                assertNull(findText(root,"ТЕСТОВЫЙ ПОТОК"));
-                assertNull(findTextExact(root,"Диагностика Firebase"));
-                assertTrue(findTextExact(root,"Настроить Firebase").isShown());
-                assertNull(findTextExact(root,"Тест Firebase"));
+                assertTrue(chart.isShown());assertEquals("linear:BTCUSDT",prefs.getString("market",""));assertFalse(prefs.contains("cfdMode"));
+                assertFalse(c.getSharedPreferences("cfd_firebase_config",Context.MODE_PRIVATE).contains("url"));
+                assertNull(findTextExact(root,"GOLD"));assertNull(root.findViewWithTag("panel-CFD"));assertNull(findText(root,"Firebase"));
+                for(String asset:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE")){
+                    View btn=findTextExact(root,asset);assertNotNull(asset,btn);btn.performClick();
+                    assertTrue(chart.isShown());assertEquals("linear:"+asset+"USDT",prefs.getString("market",""));
+                    assertNotNull(findTextExact(root,asset+"USDT · спот"));assertNotNull(findTextExact(root,asset+"USDT · фьючерс"));
+                }
+                findTextExact(root,"BTC").performClick();assertNotNull(findText(root,"Связи рынков"));
             });
-            screenshot(inst,"gold-cfd");
-            inst.runOnMainSync(()->{
-                findTextExact(root,"ETH").performClick();assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-CFD").isShown());
-                assertNotNull(findText(root,"Связи рынков"));
-                findTextExact(root,"BTC").performClick();
-            });
+            screenshot(inst,"crypto-only");
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
     }
     private static void assertTouchTargets(View view,int min){

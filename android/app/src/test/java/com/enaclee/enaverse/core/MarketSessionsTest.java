@@ -24,6 +24,6 @@ public class MarketSessionsTest {
         MarketSessions.State close=MarketSessions.at(t("2026-12-08T17:00:00Z"));
         assertFalse(close.active.contains(MarketSessions.Centre.LONDON));assertTrue(close.next.isAfter(close.at));
         assertTrue(close.nextLabel(ZoneId.of("Europe/Minsk")).contains("Europe/Minsk"));
-        assertTrue(close.context(false).contains("24/7"));assertTrue(close.context(true).contains("не подтверждает"));
+        assertTrue(close.context().contains("24/7"));assertTrue(close.context().contains("не означают"));
     }
 }

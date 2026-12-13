@@ -23,12 +23,12 @@ public final class MarketSessions {
         State(Instant at,List<Centre> active,Instant next,Centre centre,boolean opens){this.at=at;this.active=Collections.unmodifiableList(active);this.next=next;nextCentre=centre;nextOpens=opens;}
         public String title(){if(active.isEmpty())return "Между основными сессиями";List<String> names=new ArrayList<>();for(Centre c:active)names.add(c.label);return String.join(" + ",names);}
         public String nextLabel(ZoneId deviceZone){return nextCentre.label+" · "+(nextOpens?"открытие":"закрытие")+" "+DateTimeFormatter.ofPattern("EEE HH:mm",new Locale("ru")).format(next.atZone(deviceZone))+" · "+deviceZone.getId();}
-        public String context(boolean cfd){
+        public String context(){
             String s=active.contains(Centre.LONDON)&&active.contains(Centre.NEW_YORK)
-                ?"Перекрытие Европы и США обычно усиливает активность на FX и золоте. Спред и глубину нужно проверять по текущим данным."
-                :active.isEmpty()?"Основные деловые сессии не активны. На FX и золоте активность может быть ниже; возможны широкие спреды."
+                ?"Перекрытие Европы и США может влиять на активность крипторынков. Спред и глубину нужно проверять по текущим данным."
+                :active.isEmpty()?"Основные деловые сессии не активны. Фактическую активность и спред проверяй по данным рынка."
                 :"Сессия задаёт контекст активности. Ликвидность конкретной пары зависит от её спреда, глубины и потока сделок.";
-            return s+(cfd?"\nЧасы CFD, перерывы и праздники уточняй в спецификации Bybit. Этот календарь не подтверждает, что CFD сейчас открыт.":"\nКрипторынки работают 24/7. Эти часы не означают их открытие или закрытие.");
+            return s+"\nКрипторынки работают 24/7. Эти часы не означают их открытие или закрытие.";
         }
     }
     public static State at(long utc){

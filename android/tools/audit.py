@@ -13,7 +13,7 @@ assert not any(p.stem.startswith("Assistant") for p in files), "Retired in-app a
 assert not any(re.search(r"\b(?:WebView|WebViewClient|WebChromeClient)\b",p.read_text()) for p in files), "HTML/WebView product UI returned"
 assert not list((root/"app/src/main").rglob("*.html")), "HTML product assets returned"
 expected={"AnalysisService","MainActivity","MarketChart","Market","Book","VolumeProfile","Structure","CrossMarket","LevelStudy","Forecast","Engine","Liquidations","PriceActivity","MarketContext","OrderFlow","StageMonitor","ChartSeries","ScalpStudy","ScalpStructure","FlowResearch","ResearchBackup","AppUpdater","Store","BybitFeed","NativeKnn","FeatureCache","ResearchEvidence","AgentCoordinator","ResearchExperience","LeadLagStudy","ResearchGraph","DataQuality","DeviceBudget","ResearchLedger","BuildIdentity","DerivativeState","TopBook","FeedTelemetry","SubscriptionTracker","FeedRepairPolicy","InstrumentRegistry","PredictionGate","EvidenceBackup","ReplayWindow","EventRecorder","EventCaptureReader","EventReplay","ResearchDataset","DatasetArchive","HistoryPlan","HistoryPage","FeatureFrame","FeatureStore","MicroFeatures","CrossFeatures","RegimeDetector","RegimeCandidates","RegimeJournal","RegimeStudy","IndependentValidation","ProspectivePlan","ProspectiveJournal","ProspectiveEvaluation","JournalValidation","ModelInputIdentity","ModelAttemptJournal","TrainingMembership","PredictionProvenance","ActualModelCohort","WalkForward","WalkForwardArchive","MultiMarketStudy","MultiMarketArchive","HistoricalSampleGate","ValidationStatistics","FrozenHoldout","HoldoutRegistry","ActualCohortPlan","ModelAdapter","RidgeReturnModel","ModelLibraryStudy","ScalpV2Study","RegimeForecastStudy","RegressionFamilyStudy","FlowAblationStudy","VolatilityRangeStudy","ResearchStudyRegistry","ResearchExperimentArchive","ModelArtifactCodec","ForecastDecisionGate","IntervalCalibration","ProbabilityCalibration","CalibrationStudy","FamilyIntervalAudit","CandidateGenerator","HypothesisEngine","HypothesisJournal","HypothesisWorker","HypothesisScheduler","LifecycleStudy","DriftMonitor","ModelLifecycle","LifecycleQualification","ChampionChallenger","ResearchMemoryAgent","IngressQueue","IngressPartitions","LatencyWindow","ResearchTaskGraph","Workspace","MarketPresentation","ObservationNotes","ScenarioGuard","MarketPulse","ResearchZip","HistoryGap","MarketQualityFile","MarketObservationArchive","HistoryProgress","FlowCoverageLedger","LiveMarketState","ScenarioEventJournal","LiveCrossContext","ChartViewport","FootprintModel","ChartEvidence","HeatmapModel","FlowSeries","SampledIndicators","WindowProfile","MomentumSeries","AnalyticsPanel","EvaluationAudit","CohortAudit","EvaluationIndex","ChartTape","PairDynamics","ResearchActivityPolicy","AutomaticFeatureArchive","LivePressure","MicrostructureChart","LivePressureArchive","ChartStudies","DesignSystem","AutoScalp","MarketSessions","MarketSampling","MarketLinkStudy","MinuteRidge","MinuteQuality","AutoScalpMemory","ScalpTimeline","AutoScalpAudit","LongTermEvidence"}
-expected.update({"AutoScalpDisplay","PressureSeries","FirebaseCfdPanel","CfdLiveState","CfdLiveChart"})
+expected.update({"AutoScalpDisplay","PressureSeries"})
 assert expected=={p.stem for p in files}, "inventory mismatch"
 for p in sorted(files):
     s=p.read_text()
@@ -56,6 +56,9 @@ for p in files:
     assert not re.search(r"research-pc|com\.enaclee\.research\.",s), "Retired PC module reference: "+str(p)
 print("Android-only source boundary passed; this is static coverage, not physical-device proof.")
 
-# No in-app test price producer or synthetic CFD subscription.
+# Retired CFD product and transports must not return. Migration key names are allowed.
+assert not re.search(r"com\.google\.firebase",gradle), "Retired Firebase dependency"
 for p in files:
-    assert 'cfd_test/v1/latest' not in p.read_text(),p
+    assert not re.search(r"com\.google\.firebase|cfd_live/v1/latest|cfd_test/v1/latest|FirebaseCfdPanel|chooseCfd|CFD_SYMBOL",p.read_text()),p
+assert not (root/"firebase").exists(), "Retired Firebase test infrastructure"
+

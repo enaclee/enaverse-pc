@@ -98,7 +98,7 @@ public final class Engine implements AutoCloseable {
     private final Map<String,String> scores=new HashMap<>();
     private final Map<String,Long> published=new HashMap<>();
     private long scalpGeneration=0;private String qualityReport="Качество M1: ожидание",cacheReport="",experienceReport="Опыт: ожидание данных",hypothesisReport="Гипотеза: ожидание данных",graphReport="Граф: ожидание данных";private String scalpId="";private ScalpStudy.Result scalpResult;private FlowResearch.Result microResult;private long scalpAttempt=0,scalpEnd=-1,scalpPublished=-1;private String scalpScore="0 оценённых прогнозов CScalp";private long computeMs=0,computeCount=0,lastComputedAt=0;
-    private long revision=0,computed=-1;private volatile boolean closed=false;private String computeError="",discovery="6 криптоактивов · CFD отдельно";
+    private long revision=0,computed=-1;private volatile boolean closed=false;private String computeError="",discovery="6 криптоактивов · 12 потоков";
     private Runnable listener=()->{};
     public Engine(Context c){this(c,"enacore7.db","research-evidence.db");}
     Engine(Context c,String marketDb,String evidenceDb){

@@ -154,6 +154,9 @@ public class StoreDeviceTest{
             com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(InstrumentationRegistry.getInstrumentation().getTargetContext());
             chart.restoreViewport(T,100,T-MIN);assertEquals(100,chart.visibleBars());assertFalse(chart.isLive());
             chart.zoom(2);assertEquals(50,chart.visibleBars());assertEquals(T,chart.anchor());
+            chart.restoreManualPrice(100,4);chart.releaseSnapshot();
+            assertEquals(50,chart.visibleBars());assertEquals(T,chart.anchor());assertEquals(T-MIN,chart.selectedMinute());
+            assertEquals(100d,chart.priceCenter(),0);assertEquals(4d,chart.priceExtent(),0);
             chart.interval(5);assertEquals(5,chart.interval());assertTrue(chart.isLive());assertEquals(-1,chart.selectedMinute());
             chart.restoreViewport(T,20,T);chart.live();assertTrue(chart.isLive());assertEquals(-1,chart.selectedMinute());
         });

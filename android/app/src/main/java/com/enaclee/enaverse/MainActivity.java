@@ -62,7 +62,7 @@ public final class MainActivity extends Activity {
     private Workspace workspace=Workspace.MARKET;
     private final EnumMap<Workspace,LinearLayout> panels=new EnumMap<>(Workspace.class);
     private final EnumMap<Workspace,Button> navigation=new EnumMap<>(Workspace.class);
-    private LinearLayout chartPanel,marketHeader;private Button zipButton;private TextView exportNote;private ScrollView workspaceScroll;private TextView workspaceTitle,marketFacts,marketUnknown,historyIntro;
+    private LinearLayout chartPanel,marketHeader;private Button zipButton;private TextView exportNote,exportSpace;private ScrollView workspaceScroll;private TextView workspaceTitle,marketFacts,marketUnknown,historyIntro;
     private int modelHorizon=5;private long layoutRevision;private boolean historyBusy;private String pendingHistoryFile;private static final int EXPORT_HISTORY=718;
     private int interval=60;private long savedAnchor=Long.MAX_VALUE,savedSelection=-1;private int savedBars=55;private double savedPriceScale=1,savedPriceCenter=Double.NaN,savedPriceExtent=Double.NaN;
     private LinearLayout root,assetRow,sourceRow,intervalRow;private TextView status,price,quoteNote,forecast,structure,profile,flow,deriv,frames,footprint,cross,diag,research,fullInfo;private Button run,theme,diagToggle,crossToggle,footToggle,researchToggle;private MarketChart chart;
@@ -139,7 +139,9 @@ public final class MainActivity extends Activity {
     private void detach(){
         evidenceEpoch++;evidenceSnapshot=null;lastView=null;lastChartEvidence=null;
         if(listening!=null){listening.listen(null);listening=null;}
-        if(chart!=null)chart.update(null,dark);
+        if(chart!=null)chart.releaseSnapshot();
+        if(pulse!=null)pulse.update(null);
+        for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.update(null);
         updateLivePanels(null,null);
     }
     private Engine engine(){return service==null?null:service.engine();}
@@ -300,7 +302,7 @@ public final class MainActivity extends Activity {
     }
     private void build(){
         
-        layoutRevision++;studyButtons.clear();panels.clear();navigation.clear();chartPanel=null;workspaceScroll=null;marketFacts=marketUnknown=historyIntro=marketLinks=sessionContext=null;sessionButton=null;pulse=null;analytics.clear();liveFootprint=liveHeatmap=null;pulseSummary=null;footprint=null;fullInfo=null;
+        layoutRevision++;exportSpace=null;studyButtons.clear();panels.clear();navigation.clear();chartPanel=null;workspaceScroll=null;marketFacts=marketUnknown=historyIntro=marketLinks=sessionContext=null;sessionButton=null;pulse=null;analytics.clear();liveFootprint=liveHeatmap=null;pulseSummary=null;footprint=null;fullInfo=null;
         windowMode();sourceKey="";assets.clear();sources.clear();scalpCard=null;scalpInfo=null;
         root=column();root.setBackgroundColor(bg());root.setPadding(dp(pageInset()),dp(DesignSystem.S),dp(pageInset()),dp(DesignSystem.L));
         if(full){
@@ -380,12 +382,7 @@ public final class MainActivity extends Activity {
         root=panel(content,Workspace.EXPORT);
         LinearLayout export=card("Экспорт для проверки");
         exportNote=text("В архив войдут история, ошибки прогнозов и диагностика всех рынков. Анализ остановится. Отправьте ZIP вручную после проверки.",13,true);export.addView(exportNote);
-        TextView space=text("Оценка размера архива…",12,true);export.addView(space);
-        Context application=getApplicationContext();
-        snapshots.execute(()->{
-            String value=com.enaclee.enaverse.data.ResearchZip.estimate(application);
-            ui.post(()->{if(!isDestroyed())space.setText(value);});
-        });
+        exportSpace=text("Оценка размера архива…",12,true);export.addView(exportSpace);
         zipButton=btn("Сохранить ZIP");style(zipButton,true);zipButton.setContentDescription("Сохранить ZIP");zipButton.setOnClickListener(v->chooseZip());export.addView(zipButton);
         root=panel(content,Workspace.SETTINGS);
         theme=btn(dark?"Светлая тема":"Тёмная тема");theme.setOnClickListener(v->{saveViewport();dark=!dark;getPreferences(MODE_PRIVATE).edit().putBoolean("dark",dark).apply();build();render();});section(root,theme,-2);
@@ -444,9 +441,22 @@ public final class MainActivity extends Activity {
         if(!key.toString().equals(sourceKey)){sourceKey=key.toString();sourceRow.removeAllViews();sources.clear();for(Market m:markets)if(m.asset.equals(asset)){Button b=btn(m.symbol+" · "+(m.category.equals("spot")?"спот":"фьючерс"));b.setOnClickListener(v->choose(m.id));sources.put(m.id,b);addButton(sourceRow,b);}}
         for(Map.Entry<String,Button> e:assets.entrySet())style(e.getValue(),e.getKey().equals(asset));for(Map.Entry<String,Button> e:sources.entrySet())style(e.getValue(),e.getKey().equals(id));
     }
+    private void refreshExportSpace(){
+        TextView target=exportSpace;
+        if(target==null||workspace!=Workspace.EXPORT||snapshots.isShutdown())return;
+        Context application=getApplicationContext();
+        target.setText("Оценка размера архива…");
+        snapshots.execute(()->{
+            String result;
+            try{result=com.enaclee.enaverse.data.ResearchZip.estimate(application);}
+            catch(RuntimeException unavailable){result="Не удалось оценить размер архива";}
+            String value=result;
+            ui.post(()->{if(!isDestroyed()&&target==exportSpace)target.setText(value);});
+        });
+    }
     private void applyWorkspace(){
         syncBack();
-        if(full)return;workspaceTitle.setText(workspace==Workspace.HISTORY||workspace==Workspace.RESEARCH?"Экспорт":workspace.label);
+        if(full)return;refreshExportSpace();workspaceTitle.setText(workspace==Workspace.HISTORY||workspace==Workspace.RESEARCH?"Экспорт":workspace.label);
         if(marketHeader!=null)marketHeader.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         if(chartPanel!=null)chartPanel.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         for(Map.Entry<Workspace,LinearLayout> e:panels.entrySet())e.getValue().setVisibility(e.getKey()==workspace?View.VISIBLE:View.GONE);
@@ -1006,7 +1016,7 @@ public final class MainActivity extends Activity {
         final String snapshot=!session.isEmpty()&&session.equals(lastSnapshotSession)&&lastMarketSnapshot.startsWith(market+"\n")?
             "Последний показ на экране. Итог сеанса в session-review.json.\nСеанс "+session+"\nВозраст при запросе ZIP, мс "+(System.currentTimeMillis()-lastSnapshotAt)+"\n"+lastMarketSnapshot:
             "В этом сеансе нет подтверждённого снимка экрана выбранного рынка.";
-        final String[] report={null};boolean ok=AnalysisService.stopAndMaintain(service,()->report[0]=uri==null?com.enaclee.enaverse.data.ResearchZip.exportDownloads(app,market,snapshot,session):com.enaclee.enaverse.data.ResearchZip.export(app,uri,market,snapshot,session),error->{if(!isDestroyed()){set(exportNote,error==null?"ZIP сохранён и проверен. Анализ остановлен.":"Не удалось сохранить ZIP: "+error);if(zipButton!=null)zipButton.setEnabled(true);dialog().setTitle(error==null?"ZIP сохранён":"Ошибка экспорта").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();render();}});
+        final String[] report={null};boolean ok=AnalysisService.stopAndMaintain(service,()->report[0]=uri==null?com.enaclee.enaverse.data.ResearchZip.exportDownloads(app,market,snapshot,session):com.enaclee.enaverse.data.ResearchZip.export(app,uri,market,snapshot,session),error->{if(!isDestroyed()){set(exportNote,error==null?"ZIP сохранён и проверен. Анализ остановлен.":"Не удалось сохранить ZIP: "+error);if(zipButton!=null)zipButton.setEnabled(true);refreshExportSpace();dialog().setTitle(error==null?"ZIP сохранён":"Ошибка экспорта").setMessage(error==null?report[0]:error).setPositiveButton("Закрыть",null).show();render();}});
         if(!ok)Toast.makeText(this,"Ядро занято, повтори после завершения операции.",Toast.LENGTH_LONG).show();
         else{set(exportNote,"Останавливаем анализ и сохраняем ZIP…");if(zipButton!=null)zipButton.setEnabled(false);}
     }

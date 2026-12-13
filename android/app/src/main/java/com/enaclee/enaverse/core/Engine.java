@@ -204,15 +204,16 @@ public final class Engine implements AutoCloseable {
             // At most the 32 subscribed markets; no selection-driven eviction/replay churn.
             phase="SNAPSHOT";
             // Read disk before obtaining the decision snapshot. No stale first sample after warm-start.
-            final long now,elapsed;final Quote q,l1;final LiveMarketState.Snapshot observed;final LivePressure.Result result;final boolean instrumentReady;final LiveCrossContext.Snapshot cross;final LivePressure.Liquidity liquidity;final MarketLinkStudy.Result link;
+            final long now,elapsed;final Quote q,l1;final LiveMarketState.Snapshot observed;final LivePressure.Result result;final boolean instrumentReady,blocked,uncertain;final LiveCrossContext.Snapshot cross;final LivePressure.Liquidity liquidity;final MarketLinkStudy.Result link;
             long lockStart=System.nanoTime();
             synchronized(this){
                 liveSnapshotWait.add(System.nanoTime()-lockStart);long buildStart=System.nanoTime();
                 now=System.currentTimeMillis();elapsed=SystemClock.elapsedRealtime();
                 Feed f=feeds.get(id);
                 if(closed||Thread.currentThread().isInterrupted()||f==null||generation!=f.autoGeneration){autoAudit.skip();return;}
-                q=freshQuote(f,now);l1=ingressBlocked(f)?null:f.top;
-                observed=f.live.snapshot(q,now,elapsed,ingressBlocked(f)||f.flow.tradesUncertain(now));
+                blocked=ingressBlocked(f);uncertain=f.flow.tradesUncertain(now);
+                q=freshQuote(f,now);l1=blocked?null:f.top;
+                observed=f.live.snapshot(q,now,elapsed,blocked||uncertain);
                 result=LivePressure.assess(observed,q,l1,f.book.flow(now,elapsed),now,elapsed);
                 instrumentReady=f.instrument.view().confirmed(now,elapsed);cross=crossObserved(f,now,elapsed);link=btcLinks.get(id);
                 liquidity=instrumentReady&&!ingressBlocked(f)?LivePressure.liquidity(f.book.levels(now,elapsed),now,elapsed):null;
@@ -224,7 +225,9 @@ public final class Engine implements AutoCloseable {
             phase="DECISION";AutoScalp.Frame frame=learner.step(now,sample,labelMid,false,liquidity);
             phase="ARCHIVE";
             boolean retained=com.enaclee.enaverse.data.LivePressureArchive.append(qualityContext,scenarioSession,id,result,q,l1,observed,frame,generation,cross,labelMid,link!=null&&link.fresh(now)?link:null);
-            autoAudit.saved(id,generation,frame,System.nanoTime()-captureStart,!retained);phase="POST_ARCHIVE";
+            autoAudit.saved(id,generation,frame,System.nanoTime()-captureStart,!retained,
+                sample==null?AutoScalpAudit.inputGap(instrumentReady,blocked,uncertain,result):null);
+            phase="POST_ARCHIVE";
             state.generation=generation;
             synchronized(this){Feed f=feeds.get(id);if(!closed&&f!=null&&generation==f.autoGeneration&&System.currentTimeMillis()-now<=AutoScalp.MAX_GAP)f.autoFrame=frame;}
             livePressureStatus="SAVED "+id+" "+now+" · "+learner.memoryStatus();changed();

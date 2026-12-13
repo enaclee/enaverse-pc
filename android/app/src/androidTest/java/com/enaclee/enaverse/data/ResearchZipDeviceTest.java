@@ -229,7 +229,14 @@ public class ResearchZipDeviceTest{
             long now=System.currentTimeMillis();FeatureFrame.Builder b=new FeatureFrame.Builder("linear:BTCUSDT","fixture",now,"fixture-input");
             b.add("test.value","unit","fixture","fixture","fixture",FeatureFrame.Role.DESCRIPTIVE,FeatureFrame.Quality.AVAILABLE,42,1,1,now,now);
             AutomaticFeatureArchive.save(c,b.finish());
-            String report=ResearchZip.exportDownloads(c,"linear:BTCUSDT","fixture snapshot");
+            String id=UUID.randomUUID().toString();
+            AutoScalpAudit evidence=new AutoScalpAudit(id,now);
+            evidence.attempt("linear:BTCUSDT",now);
+            evidence.saved("linear:BTCUSDT",1,new AutoScalp().step(now,null,false),1,false,AutoScalpAudit.InputGap.INGRESS_GAP);
+            MarketQualityFile.write(c,new JSONObject().put("status","STOPPED_SNAPSHOT").put("agent_lanes_quiesced",true)
+                .put("captured_ms",now).put("autoscalp_audit",evidence.json(now)));
+            String report=ResearchZip.exportDownloads(c,"linear:BTCUSDT","fixture snapshot",id);
+            assertTrue(report.contains("1 из 12"));assertFalse(report.contains("Проверьте время"));
             assertTrue(report.contains("Файл повторно прочитан и проверен"));
             String first=report.split("\\n",2)[0];String name=first.substring("Загрузки / ".length());
             android.net.Uri collection=android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;

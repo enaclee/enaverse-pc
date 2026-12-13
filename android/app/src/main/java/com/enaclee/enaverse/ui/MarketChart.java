@@ -107,6 +107,15 @@ public final class MarketChart extends View{
     public int visibleBars(){return (int)Math.round(visibleBars);}
     public void restoreViewport(long at,int bars,long selection){anchor=at;visibleBars=ChartViewport.bars(bars);selectedMinute=selection;postInvalidateOnAnimation();}
     public static String label(int sec){return sec<60?sec+"с":sec<3600?sec/60+"м":sec/3600+"ч";}
+    /** Detach ephemeral data without losing the user's time window or manual scale on resume. */
+    public void releaseSnapshot(){
+        pendingUpdate=false;pendingSnapshot=null;pendingEvidence=null;
+        snapshot=null;chartEvidence=null;studySnapshot=null;
+        studies=Collections.emptyList();weighted=Collections.emptyList();
+        gestureActive=false;inspectDrag=false;lastPrice=null;timeViewport=null;
+        publishPanels(null,null,-1,getWidth(),dark,null);
+        postInvalidateOnAnimation();
+    }
     public void update(Engine.View s,boolean d){update(s,d,null);}
     public void update(Engine.View s,boolean d,com.enaclee.enaverse.data.ChartEvidence evidence){
         if(evidence!=null&&(s==null||!s.market.id.equals(evidence.market)))evidence=null;

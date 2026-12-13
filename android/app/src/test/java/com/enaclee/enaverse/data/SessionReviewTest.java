@@ -23,9 +23,11 @@ public class SessionReviewTest {
             AutoScalp.Frame f=m.step(t,new AutoScalp.Sample(t,99.99,100.01,.8,.8,LiveMarketState.Direction.UP),false);
             a.attempt("spot:BTCUSDT",t);a.saved("spot:BTCUSDT",1,f,1,false);
         }
-        a.saved("spot:BTCUSDT",1,m.step(3100000,null,false),1,false);
+        a.saved("spot:BTCUSDT",1,m.step(3100000,null,false),1,false,AutoScalpAudit.inputGap(true,false,true,null));
         JSONObject row=a.json(3100000).getJSONArray("markets").getJSONObject(0);
         JSONObject independent=row.getJSONObject("nonoverlap_60s");
+        assertEquals(1,row.getJSONObject("no_input_reasons").getInt("UNCERTAIN_TRADES"));
+        assertEquals(10,row.getJSONObject("by_model").getJSONObject("category-shrink-v1").getInt("eligible"));
         assertEquals(50,independent.getInt("matured"));assertEquals(1,independent.getInt("missing"));
         assertEquals(10,independent.getInt("eligible"));assertEquals(0,independent.getDouble("mae_bps"),0);
         assertTrue(row.getJSONObject("rolling_60s").getInt("matured")>50);

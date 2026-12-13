@@ -97,21 +97,28 @@ public class WorkspaceDeviceTest{
     }
     @Test public void sixCryptoAssetsOnlyAndRetiredSelectionMigrates()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
-        android.content.SharedPreferences prefs=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);
-        prefs.edit().putString("market","linear:XAUUSDT").putBoolean("cfdMode",true).putString("workspace","MARKET").commit();
-        c.getSharedPreferences("cfd_firebase_config",Context.MODE_PRIVATE).edit().putString("url","retired-test").commit();
-        MainActivity activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        // Activity.getPreferences() uses getLocalClassName(), which is the fully qualified
+        // class name when the preview applicationId has a .studio suffix.
+        String cls=MainActivity.class.getName(),prefix=c.getPackageName()+".";
+        String preferenceName=cls.startsWith(prefix)?cls.substring(prefix.length()):cls;
+        android.content.SharedPreferences prefs=c.getSharedPreferences(preferenceName,Context.MODE_PRIVATE);
+        assertTrue(prefs.edit().putString("market","linear:XAUUSDT").putBoolean("cfdMode",true).putString("workspace","MARKET").commit());
+        assertTrue(c.getSharedPreferences("cfd_firebase_config",Context.MODE_PRIVATE).edit().putString("url","retired-test").commit());
+        MainActivity activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
         try{
             View root=activity.findViewById(android.R.id.content),chart=root.findViewWithTag("market-chart");
             inst.runOnMainSync(()->{
                 assertNotNull(find(root,"Торговые сессии и ликвидность"));
-                assertTrue(chart.isShown());assertEquals("linear:BTCUSDT",prefs.getString("market",""));assertFalse(prefs.contains("cfdMode"));
+                assertEquals(preferenceName,activity.getLocalClassName());
+                assertTrue(chart.isShown());assertEquals("linear:BTCUSDT",activity.getPreferences(Context.MODE_PRIVATE).getString("market",""));assertFalse(activity.getPreferences(Context.MODE_PRIVATE).contains("cfdMode"));
                 assertFalse(c.getSharedPreferences("cfd_firebase_config",Context.MODE_PRIVATE).contains("url"));
                 assertNull(findTextExact(root,"GOLD"));assertNull(root.findViewWithTag("panel-CFD"));assertNull(findText(root,"Firebase"));
                 for(String asset:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE")){
                     View btn=findTextExact(root,asset);assertNotNull(asset,btn);btn.performClick();
                     assertTrue(chart.isShown());assertEquals("linear:"+asset+"USDT",prefs.getString("market",""));
-                    assertNotNull(findTextExact(root,asset+"USDT · спот"));assertNotNull(findTextExact(root,asset+"USDT · фьючерс"));
+                    View spot=findTextExact(root,asset+"USDT · спот"),linear=findTextExact(root,asset+"USDT · фьючерс");assertNotNull(spot);assertNotNull(linear);
+                    spot.performClick();assertEquals("spot:"+asset+"USDT",activity.getPreferences(Context.MODE_PRIVATE).getString("market",""));assertTrue(chart.isShown());
+                    linear.performClick();assertEquals("linear:"+asset+"USDT",activity.getPreferences(Context.MODE_PRIVATE).getString("market",""));
                 }
                 findTextExact(root,"BTC").performClick();assertNotNull(findText(root,"Связи рынков"));
             });

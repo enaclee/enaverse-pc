@@ -41,7 +41,10 @@ public class StoreDeviceTest{
             }
             task.get(5,java.util.concurrent.TimeUnit.SECONDS);
             assertEquals(100,engine.observeQuotes(market,null).get(0).lastClose,0);
+            assertFalse(engine.view(market,now).chartCandles.get(0).conflict);
             assertEquals(FeedTelemetry.Outcome.REJECTED,engine.candle(market,conflicting,true,now,0));
+            assertTrue(engine.view(market,now).chartCandles.get(0).conflict);
+            assertTrue(store.conflictTimes(market,t,t).contains(t));
             assertEquals(100,engine.observeQuotes(market,null).get(0).lastClose,0);
             assertEquals(100,store.load(market).get(t).c,0);
         }finally{

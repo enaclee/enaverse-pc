@@ -5,6 +5,67 @@ import org.json.*;
 public final class AutoScalpAudit {
     private static final int CAP=128,PENDING_CAP=1024;
     private final Map<String,Long> lastByMarket=new HashMap<>();
+    // Aggregate live labels independently from overlapping screen updates and replay.
+    private static final class Results{
+        long n,missing,ready,hits,closer,worse;
+        double abs,base,signed;
+        final Map<String,Integer> reasons=new TreeMap<>();
+        void observe(AutoScalp.Outcome o){
+            if(!"MATURED".equals(o.status)||!Double.isFinite(o.actualBps)){
+                missing++;reasons.merge(o.status,1,Integer::sum);return;
+            }
+            n++;
+            if(!o.forecast.ready())return;
+            ready++;double diff=o.forecast.estimateBps-o.actualBps,err=Math.abs(diff),zero=Math.abs(o.actualBps);
+            abs+=err;base+=zero;signed+=diff;
+            if(err<=o.forecast.radiusBps)hits++;
+            if(err<zero)closer++;else if(err>zero)worse++;
+        }
+        JSONObject json()throws JSONException{
+            return new JSONObject().put("matured",n).put("missing",missing).put("missing_reasons",new JSONObject(reasons))
+                .put("eligible",ready).put("interval_hits",hits).put("closer_than_flat",closer).put("worse_than_flat",worse)
+                .put("mae_bps",ready==0?JSONObject.NULL:abs/ready).put("flat_mae_bps",ready==0?JSONObject.NULL:base/ready)
+                .put("bias_estimate_minus_actual_bps",ready==0?JSONObject.NULL:signed/ready);
+        }
+    }
+    private static final class Stats{
+        long rows,noInput,storage,resources,gaps,maxGap,prior=-1,failed,checkpoints;
+        String state="NO_DATA",memory="NOT_LOADED";
+        int trained,calibrated;
+        final Results independent=new Results(),rolling=new Results();
+        final Map<String,Results> byKind=new TreeMap<>();
+        void accept(AutoScalp.Frame frame){
+            rows++;if(frame.kind==null)noInput++;
+            if(prior>=0){long dt=frame.at-prior;if(dt>AutoScalp.MAX_GAP)gaps++;maxGap=Math.max(maxGap,dt);}
+            prior=frame.at;state=frame.qualityState;
+            AutoScalp.Score score=frame.scores.get(frame.scores.size()-1);
+            trained=score.ridgeTrainN;calibrated=score.ridgeCalN;
+            for(AutoScalp.Outcome o:frame.outcomes)if(o.forecast.horizon==AutoScalp.PRIMARY){
+                if(o.forecast.rolling)rolling.observe(o);
+                else{independent.observe(o);byKind.computeIfAbsent(o.forecast.kind.name(),k->new Results()).observe(o);}
+            }
+        }
+        JSONObject json(String id)throws JSONException{
+            JSONObject groups=new JSONObject();
+            for(Map.Entry<String,Results> e:byKind.entrySet())groups.put(e.getKey(),e.getValue().json());
+            return new JSONObject().put("market",id).put("samples",rows).put("no_input",noInput)
+                .put("failed",failed).put("storage_pauses",storage).put("resource_pauses",resources)
+                .put("last_at",prior).put("max_gap_ms",maxGap).put("continuity_gaps",gaps)
+                .put("quality",state).put("memory_start",memory).put("memory_saved",checkpoints)
+                .put("ridge_train_n",trained).put("ridge_calibration_n",calibrated)
+                .put("nonoverlap_60s",independent.json()).put("by_flow_kind",groups).put("rolling_60s",rolling.json());
+        }
+    }
+    private final Map<String,Stats> breakdown=new TreeMap<>();
+    private Stats stats(String id){return breakdown.computeIfAbsent(id,k->new Stats());}
+    public synchronized void pause(String id,boolean disk){if(disk)stats(id).storage++;else stats(id).resources++;}
+    public synchronized void restored(String id,String memory){stats(id).memory=memory;}
+    public synchronized void memorySaved(String id){stats(id).checkpoints++;memorySaved();}
+    private JSONArray byMarket()throws JSONException{
+        JSONArray rows=new JSONArray();
+        for(Market m:Market.activeDefaults())rows.put(stats(m.id).json(m.id));
+        return rows;
+    }
     private final String session;
     private final long started;
     private long attempts,saved,failed,skipped,missingSlots,clockRegressions,invalidInputs,memoryFailed,memorySaved,first=-1,last=-1,evictedErrors,pendingEvicted,retentionWarnings,decisions,outcomes,orphanOutcomes;
@@ -22,6 +83,7 @@ public final class AutoScalpAudit {
     public synchronized void skip(){skipped++;}
     private static String key(String market,AutoScalp.Forecast f){return market+":"+f.horizon+":"+f.at+":"+f.rolling;}
     public synchronized void saved(String market,long generation,AutoScalp.Frame frame,long duration,boolean retentionWarning){
+        stats(market).accept(frame);
         saved++;captureLatency.add(Math.max(0,duration));if(frame.kind==null)invalidInputs++;if(retentionWarning)retentionWarnings++;
         try{
             for(AutoScalp.Outcome o:frame.outcomes){outcomes++;if(pending.remove(key(market,o.forecast))==null)orphanOutcomes++;}
@@ -32,7 +94,7 @@ public final class AutoScalpAudit {
         }catch(JSONException impossible){throw new IllegalStateException(impossible);}
     }
     public synchronized void failure(long at,String market,long generation,String stage,Exception ex){
-        if(stage.equals("MEMORY"))memoryFailed++;else if(!stage.equals("POST_ARCHIVE"))failed++;
+        if(stage.equals("MEMORY"))memoryFailed++;else if(!stage.equals("POST_ARCHIVE")){failed++;stats(market).failed++;}
         try{JSONObject j=new JSONObject().put("at",at).put("market",market).put("generation",generation).put("stage",stage).put("error_class",ex.getClass().getSimpleName());
             // Do not store exception messages: they may contain local paths or server payloads.
             failures.addLast(j);if(failures.size()>CAP){failures.removeFirst();evictedErrors++;}
@@ -50,7 +112,7 @@ public final class AutoScalpAudit {
     public synchronized JSONObject json(long at)throws JSONException{
         JSONArray p=new JSONArray(),f=new JSONArray(),charts=new JSONArray();for(JSONObject x:pending.values())p.put(x);for(JSONObject x:failures)f.put(x);for(JSONObject x:chartSamples)charts.put(x);
         return new JSONObject().put("schema","autoscalp-session-audit-v1").put("session",session).put("started_at",started).put("captured_at",at)
-            .put("attempts",attempts).put("saved",saved).put("failed",failed).put("skipped_after_start",skipped).put("in_flight_or_unaccounted",Math.max(0,attempts-saved-failed-skipped))
+            .put("markets",byMarket()).put("policy",AutoScalp.POLICY).put("attempts",attempts).put("saved",saved).put("failed",failed).put("skipped_after_start",skipped).put("in_flight_or_unaccounted",Math.max(0,attempts-saved-failed-skipped))
             .put("first_attempt",first).put("last_attempt",last).put("uncaptured_intervening_5s_buckets",missingSlots).put("clock_regressions",clockRegressions)
             .put("invalid_input_rows",invalidInputs).put("memory_saved",memorySaved).put("memory_failed",memoryFailed).put("retention_warnings",retentionWarnings)
             .put("decisions",decisions).put("outcomes",outcomes).put("outcomes_without_tracked_decision",orphanOutcomes).put("unresolved_count",pending.size()).put("unresolved_tracking_evicted",pendingEvicted)

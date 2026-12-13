@@ -4,6 +4,20 @@ import java.io.*;
 import java.util.ArrayDeque;
 import static org.junit.Assert.*;
 public class MinuteQualityTest{
+    @Test public void simplerEstimatorNeedsBothMatchedWindowsAndCanRecover(){
+        MinuteQuality q=new MinuteQuality();AutoScalp.Kind k=AutoScalp.Kind.ALIGNED;
+        MinuteQuality.Error e=new MinuteQuality.Error(1.5,1,2,true,true);
+        for(int i=0;i<40;i++)q.global.add(e);
+        assertEquals("MONITORING",q.state(k));
+        for(int i=0;i<24;i++)q.groups.get(k).add(e);
+        assertEquals("CATEGORY_FALLBACK",q.state(k));
+        assertEquals("MONITORING",q.state(AutoScalp.Kind.MIXED));
+        for(int i=0;i<96;i++){
+            MinuteQuality.Error good=new MinuteQuality.Error(.5,1,2,true,true);
+            MinuteQuality.push(q.global,good,96);MinuteQuality.push(q.groups.get(k),good,96);
+        }
+        assertEquals("MONITORING",q.state(k));
+    }
     @Test public void globalAndLocalDegradationCanPauseOrFallback(){
         MinuteQuality q=new MinuteQuality();AutoScalp.Kind k=AutoScalp.Kind.ALIGNED;
         assertEquals("COLLECTING",q.state(k));

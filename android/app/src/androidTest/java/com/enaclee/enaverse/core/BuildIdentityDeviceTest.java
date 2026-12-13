@@ -4,6 +4,16 @@ import com.enaclee.enaverse.BuildConfig;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class BuildIdentityDeviceTest {
+    @org.junit.Test public void studioDoesNotRequestInstallation(){
+        android.content.Context c=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        if(!c.getPackageName().endsWith(".studio"))return;
+        android.content.pm.PackageManager pm=c.getPackageManager();
+        try{
+            String[] permissions=pm.getPackageInfo(c.getPackageName(),android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+            assertFalse(java.util.Arrays.asList(permissions).contains("android.permission.REQUEST_INSTALL_PACKAGES"));
+            assertNull(pm.resolveContentProvider(c.getPackageName()+".updates",0));
+        }catch(android.content.pm.PackageManager.NameNotFoundException e){throw new AssertionError(e);}
+    }
     @Test public void upgradeFixtureSurvivesAndMigrates()throws Exception{
         String expected=InstrumentationRegistry.getArguments().getString("upgrade_fixture");
         android.content.Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();

@@ -5,6 +5,7 @@ import java.io.*;
  * Nonoverlap training lanes plus rolling display evidence; cancelled forecasts remain scored. */
 public final class AutoScalp {
     public static final String VERSION="autoscalp-minute-memory-v3";
+    public static final String POLICY="matched-live-v2";
     public static final int PRIMARY=60;
     public static final int[] HORIZONS={15,30,PRIMARY};
     public static final long MAX_GAP=7500,MAX_LATE=6500;
@@ -81,11 +82,11 @@ public final class AutoScalp {
     public static final class Frame {
         public final long at;public final Kind kind;public final int sign;public final boolean replay;
         public final int rollingMatured,rollingMissing;public final double rollingMae;
-        public final String qualityState;public final int recentN,recentKindN,recentIntervalN,recentHits;public final double recentRidgeMae,recentCategoryMae,recentZeroMae;
+        public final String qualityState;public final double kindRidgeMae,kindCategoryMae,kindZeroMae;public final int recentN,recentKindN,recentIntervalN,recentHits;public final double recentRidgeMae,recentCategoryMae,recentZeroMae;
         public final List<Forecast> decisions,active;public final List<Outcome> outcomes;public final List<Score> scores;
         public final List<ScalpTimeline.Event> events,newEvents;
         Frame(long at,Sample s,boolean replay,List<Forecast>d,List<Forecast>a,List<Outcome>o,List<Score>scores,int rollingMatured,int rollingMissing,double rollingError,MinuteQuality quality,List<ScalpTimeline.Event> events,List<ScalpTimeline.Event> newEvents){this.events=events;this.newEvents=newEvents;this.rollingMatured=rollingMatured;this.rollingMissing=rollingMissing;this.rollingMae=rollingMatured==0?Double.NaN:rollingError/rollingMatured;this.at=at;kind=s==null?null:s.kind;sign=s==null?0:s.sign;this.replay=replay;
-            MinuteQuality.Stats q=quality.global(),k=s==null?null:quality.kind(s.kind);qualityState=s==null?"NO_INPUT":quality.state(s.kind);recentN=q.n;recentKindN=k==null?0:k.n;recentRidgeMae=q.ridge;recentCategoryMae=q.category;recentZeroMae=q.zero;recentIntervalN=q.intervalN;recentHits=q.hits;decisions=Collections.unmodifiableList(d);active=Collections.unmodifiableList(a);outcomes=Collections.unmodifiableList(o);this.scores=Collections.unmodifiableList(scores);}
+            MinuteQuality.Stats q=quality.global(),k=s==null?null:quality.kind(s.kind);qualityState=s==null?"NO_INPUT":quality.state(s.kind);kindRidgeMae=k==null?Double.NaN:k.ridge;kindCategoryMae=k==null?Double.NaN:k.category;kindZeroMae=k==null?Double.NaN:k.zero;recentN=q.n;recentKindN=k==null?0:k.n;recentRidgeMae=q.ridge;recentCategoryMae=q.category;recentZeroMae=q.zero;recentIntervalN=q.intervalN;recentHits=q.hits;decisions=Collections.unmodifiableList(d);active=Collections.unmodifiableList(a);outcomes=Collections.unmodifiableList(o);this.scores=Collections.unmodifiableList(scores);}
         public Forecast visible(int h,long now){if(now<at||now-at>MAX_GAP)return null;for(Forecast f:active)if(f.horizon==h&&(h!=PRIMARY||f.rolling)&&now<f.target&&f.ready())return f;return null;}
         public Forecast compatible(int h,long now,Sample current){
             Forecast f=visible(h,now);return f!=null&&current!=null&&current.at<=now&&now-current.at<=2000&&!f.conflicts(current)?f:null;

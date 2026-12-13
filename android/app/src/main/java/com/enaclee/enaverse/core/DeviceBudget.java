@@ -9,6 +9,8 @@ public final class DeviceBudget {
     private final BatteryManager battery;private final java.io.File files;
     private long checked=-1;private int mode;private String reason="ожидание измерения";private org.json.JSONObject measured;
     public DeviceBudget(Context c){activity=c.getSystemService(ActivityManager.class);power=c.getSystemService(PowerManager.class);battery=c.getSystemService(BatteryManager.class);files=c.getFilesDir();}
+    public static final long ARCHIVE_MIN=256L*1024*1024;
+    public static boolean canArchive(long bytes,boolean paused){return bytes>=ARCHIVE_MIN+(paused?64L*1024*1024:0);}
     public static int classify(boolean lowMemory,int thermal,boolean saver,int charge,boolean charging){if(lowMemory||thermal>=3)return 2;if(thermal==2||saver||(!charging&&charge>=0&&charge<=15))return 1;return 0;}
     public synchronized int sample(){
         long now=SystemClock.elapsedRealtime();if(checked>=0&&now-checked<10000)return mode;checked=now;

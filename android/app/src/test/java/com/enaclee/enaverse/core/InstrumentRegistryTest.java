@@ -19,8 +19,8 @@ public class InstrumentRegistryTest {
     @Test public void absentOrFailedResponseRetainsLastKnownState()throws Exception{
         InstrumentRegistry r=new InstrumentRegistry();assertFalse(r.view().blocksResearch(T));assertTrue(r.view().json(T,E).isNull("spec"));
         InstrumentRegistry.Spec s=InstrumentRegistry.parseExact("linear","XAUTUSDT",result("linear",row("XAUTUSDT","Trading",true)),T,E);
-        r.update(s,InstrumentRegistry.Fetch.FOUND,T);assertTrue(r.view().json(T,E).getJSONObject("spec").getBoolean("fresh"));assertFalse(r.view().blocksResearch(T));
-        r.update(null,InstrumentRegistry.Fetch.NOT_RETURNED,T+1);assertSame(s,r.view().spec);assertFalse(r.view().json(T+1,E+1).getJSONObject("spec").getBoolean("fresh"));
+        r.update(s,InstrumentRegistry.Fetch.FOUND,T);assertTrue(r.view().confirmed(T,E));assertTrue(r.view().json(T,E).getJSONObject("spec").getBoolean("fresh"));assertFalse(r.view().blocksResearch(T));
+        r.update(null,InstrumentRegistry.Fetch.NOT_RETURNED,T+1);assertSame(s,r.view().spec);assertFalse(r.view().confirmed(T+1,E+1));assertFalse(r.view().json(T+1,E+1).getJSONObject("spec").getBoolean("fresh"));
         r.update(null,InstrumentRegistry.Fetch.ERROR,T+2);assertFalse(r.view().blocksResearch(T+2));assertTrue(r.view().blocksResearch(s.delivery));
         InstrumentRegistry.Spec closed=InstrumentRegistry.parseExact("linear","XAUTUSDT",result("linear",row("XAUTUSDT","Delivering",true)),T+3,E+3);
         r.update(closed,InstrumentRegistry.Fetch.FOUND,T+3);r.update(null,InstrumentRegistry.Fetch.ERROR,T+4);assertTrue(r.view().blocksResearch(T+4));r.update(s,InstrumentRegistry.Fetch.FOUND,T);assertSame(closed,r.view().spec);

@@ -116,7 +116,7 @@ def evaluate(z, max_bytes=LIMIT):
                 k = key(row,f)
                 if f["at"] != row["at"] or not finite(f["anchor"]) or f["anchor"] <= 0 or not finite(f["estimate_bps"]):
                     raise ValueError("Decision invalid")
-                value = (f,auto["version"])
+                value = (f,str(auto["version"]),str(auto.get("policy","legacy")),str(row.get("build","unknown")))
                 if k in decisions:
                     duplicates += 1
                     if decisions[k] != value:
@@ -139,9 +139,9 @@ def evaluate(z, max_bytes=LIMIT):
     stats = collections.defaultdict(collections.Counter)
     previous = {}
     overlaps = 0
-    for k,(f,version) in sorted(decisions.items()):
+    for k,(f,version,policy,build) in sorted(decisions.items()):
         session,market,h,at,track = k
-        group = (market, h, track, version)
+        group = (market, h, track, version, policy, build)
         s = stats[group]
         s["decisions"] += 1
         if k in bad_keys:
@@ -180,6 +180,11 @@ def evaluate(z, max_bytes=LIMIT):
         s["zero_sum"] += abs(y)
         s["direction_matches"] += int((y>0 and f["estimate_bps"]>0) or (y<0 and f["estimate_bps"]<0))
         if finite(f.get("radius_bps")) and f["radius_bps"]>=0 and f.get("quality_state")!="DEGRADED_PAUSE":
+            if f.get("ready") is True and finite(label_mid) and label_mid > 0:
+                s["eligible"] += 1
+                s["eligible_error_sum"] += err
+                s["eligible_zero_sum"] += abs(y)
+                s["eligible_bias_sum"] += f["estimate_bps"]-y
             s["interval_n"] += 1
             s["interval_hits"] += int(err <= f["radius_bps"])
         if finite(f.get("ridge_bps")) and finite(f.get("category_bps")):
@@ -190,8 +195,11 @@ def evaluate(z, max_bytes=LIMIT):
     result=[]
     for group,s in sorted(stats.items()):
         n=s["matured"]; m=s["matched_n"]
-        result.append(dict(zip(("market","horizon_s","track","version"),group)) | {
+        result.append(dict(zip(("market","horizon_s","track","version","policy","build"),group)) | {
             "counts": {k:v for k,v in s.items() if not k.endswith("_sum")},
+            "eligible_mae_bps": s["eligible_error_sum"]/s["eligible"] if s["eligible"] else None,
+            "eligible_flat_mae_bps": s["eligible_zero_sum"]/s["eligible"] if s["eligible"] else None,
+            "eligible_bias_bps": s["eligible_bias_sum"]/s["eligible"] if s["eligible"] else None,
             "mae_bps": s["mae_sum"]/n if n else None,
             "zero_mae_bps": s["zero_sum"]/n if n else None,
             "interval_coverage": s["interval_hits"]/s["interval_n"] if s["interval_n"] else None,
@@ -208,7 +216,7 @@ def evaluate(z, max_bytes=LIMIT):
             "limits":"Rolling forecasts overlap; archive retention, missing inputs and unresolved decisions affect denominators. No trading cost or skill certification."}
 
 def self_test():
-    f={"horizon_s":60,"at":100000,"target":160000,"track":"NONOVERLAP_TRAIN","anchor":100,"estimate_bps":1,"ridge_bps":1,"category_bps":2,"radius_bps":3}
+    f={"ready":True,"horizon_s":60,"at":100000,"target":160000,"track":"NONOVERLAP_TRAIN","anchor":100,"estimate_bps":1,"ridge_bps":1,"category_bps":2,"radius_bps":3}
     row={"session":"fixture","market":"linear:BTCUSDT","at":100000,"auto_scalp":{"version":"fixture","decisions":[f],"outcomes":[]}}
     end={"session":"fixture","market":"linear:BTCUSDT","at":160000,"label_mid":100,"auto_scalp":{"version":"fixture","decisions":[],"outcomes":[{"forecast":f,"observed_at":160000,"status":"MATURED","actual_bps":0}]}}
     raw=("\n".join(map(json.dumps,(row,end)))+"\n").encode()
@@ -219,6 +227,7 @@ def self_test():
         z.writestr("manifest.json",json.dumps({"entries":[{"path":path,"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}]}))
     with zipfile.ZipFile(buf) as z:
         r=evaluate(z)
+        assert r["groups"][0]["eligible_mae_bps"]==1 and r["groups"][0]["eligible_bias_bps"]==1
         assert r["groups"][0]["mae_bps"]==1 and r["groups"][0]["zero_mae_bps"]==0 and r["groups"][0]["counts"]["matured"]==1
     # Same frozen decision in hot tier and outcome in cold tier.
     with tempfile.TemporaryDirectory() as d:

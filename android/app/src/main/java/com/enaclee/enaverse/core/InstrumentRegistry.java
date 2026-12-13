@@ -30,6 +30,9 @@ public final class InstrumentRegistry {
         public final Spec spec;public final Fetch fetch;public final long attemptedUtc;
         View(Spec s,Fetch f,long t){spec=s;fetch=f;attemptedUtc=t;}
         /** Preserve explicit last-known non-trading state; unknown is not a delisting. */
+        public boolean confirmed(long now,long elapsed){
+            return fetch==Fetch.FOUND&&spec!=null&&spec.trading(now)&&spec.fresh(now,elapsed);
+        }
         public boolean blocksResearch(long now){return spec!=null&&!spec.trading(now);}
         public String label(long now,long elapsed){
             if(spec==null)return fetch==Fetch.NOT_RETURNED?"Биржа не вернула инструмент (статус неизвестен)":fetch==Fetch.ERROR?"Спецификация недоступна":"Спецификация ожидается";

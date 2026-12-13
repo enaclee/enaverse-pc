@@ -45,6 +45,7 @@ public final class AnalysisService extends Service {
     public Engine engine(){return engine;}
     public String status(){return status+" · startup="+(startupMs<0?"—":startupMs+"ms")+" · last stop="+lastTermination+" · quality="+qualityStatus;}
     public boolean active(){return active;}
+    public String startProblem(){return !active&&(status.startsWith("Ошибка запуска")||status.startsWith("Не удалось")||status.startsWith("Фоновый запуск"))?status:"";}
     @Override public IBinder onBind(Intent intent){return binder;}
     private Notification notification(){
         NotificationManager nm=getSystemService(NotificationManager.class);
@@ -78,7 +79,9 @@ public final class AnalysisService extends Service {
                 synchronized(this){admitted=active&&!destroyed&&g==generation;if(admitted){engine=local;feed=network;startupMs=Math.max(0,SystemClock.elapsedRealtime()-startup);status="LIVE · Аналитическое ядро запущено";}}
                 // Never wait for socket/SQLite shutdown under the service monitor (UI lifecycle).
                 if(!admitted)finishStop(local,network,"START_CANCELLED");
-            }catch(Exception e){if(network!=null||local!=null)finishStop(local,network,"START_FAILED");if(g==generation){String error="Ошибка запуска: "+e.getClass().getSimpleName()+": "+e.getMessage();new Handler(Looper.getMainLooper()).post(()->{if(g==generation){halt();status=error;}});}}
+            }catch(Exception e){if(network!=null||local!=null)finishStop(local,network,"START_FAILED");
+                else if(e instanceof Engine.StartFailure)writersQuiescent=((Engine.StartFailure)e).drained;
+                if(g==generation){String error=writersQuiescent?"Ошибка запуска. Повторите запуск после проверки свободного места.":"Не удалось завершить предыдущий сеанс. Перезапустите приложение.";new Handler(Looper.getMainLooper()).post(()->{if(g==generation){halt();status=error;}});}}
         });
         return START_NOT_STICKY;
     }

@@ -161,6 +161,12 @@ public class ResearchZipDeviceTest{
             File coldFixture=new File(root,"pressure-cold-fixture.jsonl");java.nio.file.Files.write(coldFixture.toPath(),"{\"fixture\":true}\n".getBytes(StandardCharsets.UTF_8));assertTrue(LongTermEvidence.preserve(c,"pressure",coldFixture));
             ResearchZip.build(c,archive,"linear:BTCUSDT","fixture snapshot");
             try(ZipFile f=new ZipFile(archive)){
+                JSONObject review=new JSONObject(new String(read(f,"01_snapshot/session-review.json"),StandardCharsets.UTF_8));
+                assertEquals(12,review.getJSONArray("markets").length());
+                assertEquals("NO_SESSION",review.getString("scope"));
+                assertFalse(review.getBoolean("verified_stop"));
+                assertNotNull(f.getEntry("01_snapshot/history-progress.json"));
+                assertNotNull(f.getEntry("01_snapshot/build.json"));
                 assertNull(f.getEntry("05_datasets/research-datasets/fixture.pending"));assertNotNull(f.getEntry("02_market/enacore7.db"));assertNotNull(f.getEntry("02_market/"+MarketObservationArchive.NAME));assertNotNull(f.getEntry("03_forecasts/"+ScenarioEventJournal.NAME));assertNotNull(f.getEntry("01_snapshot/evaluation-index.json"));
                 JSONObject m=new JSONObject(new String(read(f,"manifest.json"),StandardCharsets.UTF_8));assertEquals("linear:BTCUSDT",m.getString("market"));assertFalse(m.getBoolean("personal_notes_included"));
                 JSONArray entries=m.getJSONArray("entries");assertEquals(f.size()-1,entries.length());

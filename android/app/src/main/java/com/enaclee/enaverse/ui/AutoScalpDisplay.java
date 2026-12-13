@@ -8,7 +8,8 @@ public final class AutoScalpDisplay {
     public static AutoScalpDisplay from(Engine.View v,long now,long elapsed){
         if(v==null)return select(null,null,now,"Нет данных рынка");
         String reason=null;AutoScalp.Sample sample=null;
-        if(v.instrument.blocksResearch(now))reason="Спецификация инструмента не подтверждена";
+        if(!v.analysisPause.isEmpty())reason=v.analysisPause;
+        else if(!v.instrument.confirmed(now,elapsed))reason=v.instrument.blocksResearch(now)?"Торги по инструменту недоступны":"Ждём подтверждения параметров рынка от Bybit";
         else if(v.quote==null||!v.quote.fresh(now,elapsed))reason="Нет свежей котировки";
         else if(v.livePressure==null||now<v.livePressure.at||now-v.livePressure.at>2000)reason="Быстрый анализ устарел";
         else if(v.livePressure.l1AgeMs<0||v.livePressure.l1AgeMs>2000)reason="Стакан L1 устарел";

@@ -30,26 +30,47 @@ public final class LivePressureArchive {
     /** Warm-start from bounded earlier raw observations, never counted as live validation.
      * Each recorded session/generation is separate. A missing or malformed row breaks continuity. */
     public static AutoScalp warmStart(Context c,String market,long before,String currentSession)throws IOException{
-        AutoScalp model;
-        try{model=AutoScalpMemory.read(c,market,before);}catch(Exception ex){model=new AutoScalp();model.memoryRejected();}
-        long through=model.restoredThrough();File dir=new File(c.getFilesDir(),DIR);
-        File[] files=dir.listFiles(LivePressureArchive::segment);
-        if(files==null)return model;
+        return warmMarkets(c,Collections.singletonList(market),before).get(market);
+    }
+    /** One scan of shared files. Retain only the fields needed for replay, never entire prediction graphs. */
+    public static Map<String,AutoScalp> warmMarkets(Context c,List<String> markets,long before)throws IOException{
+        Map<String,AutoScalp> models=new LinkedHashMap<>();
+        Map<String,TreeMap<Long,JSONObject>> data=new HashMap<>();
+        Map<String,Set<Long>> duplicateTimes=new HashMap<>();
+        for(String market:markets){
+            AutoScalp model;
+            try{model=AutoScalpMemory.read(c,market,before);}catch(Exception ex){model=new AutoScalp();model.memoryRejected();}
+            models.put(market,model);data.put(market,new TreeMap<>());duplicateTimes.put(market,new HashSet<>());
+        }
+        File dir=new File(c.getFilesDir(),DIR);File[] files=dir.listFiles(LivePressureArchive::segment);
+        if(files==null)return models;
         Arrays.sort(files,Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
-        TreeMap<Long,JSONObject> rows=new TreeMap<>();Set<Long> duplicates=new HashSet<>();
         for(int i=Math.max(0,files.length-24);i<files.length;i++){
-            File f=files[i];if(f.length()>MAX_SEGMENT_BYTES||Thread.currentThread().isInterrupted())continue;
+            File f=files[i];if(f.length()>MAX_SEGMENT_BYTES)continue;
             try(BufferedReader in=new BufferedReader(new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8))){
                 String line;while((line=in.readLine())!=null){
-                    try{JSONObject j=new JSONObject(line);long at=j.getLong("at");
-                        if(j.getInt("schema")!=1||!LivePressure.VERSION.equals(j.getString("rule"))||!market.equals(j.getString("market"))||at<=Math.max(0,through)||at>=before||before-at>24L*60*60*1000)continue;
-                        if(rows.putIfAbsent(at,j)!=null)duplicates.add(at);
-                    }catch(JSONException ex){/* Missing observations are never filled. */}
+                    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Warm start interrupted");
+                    try{
+                        JSONObject j=new JSONObject(line);long at=j.getLong("at");String market=j.getString("market");
+                        AutoScalp model=models.get(market);
+                        if(model==null||j.getInt("schema")!=1||!LivePressure.VERSION.equals(j.getString("rule"))||at<=Math.max(0,model.restoredThrough())||at>=before||before-at>24L*60*60*1000)continue;
+                        if(j.has("auto_scalp")){
+                            boolean admitted=!j.getJSONObject("auto_scalp").isNull("kind");
+                            j.remove("auto_scalp");j.put("admitted",admitted);
+                        }
+                        j.remove("btc_link");j.remove("quote_meta");j.remove("l1_meta");j.remove("pair_context");
+                        if(data.get(market).putIfAbsent(at,j)!=null)duplicateTimes.get(market).add(at);
+                    }catch(JSONException malformed){for(AutoScalp m:models.values())m.memoryReplayIncomplete();}
                 }
-            }catch(FileNotFoundException moved){if(f.exists())throw moved;model.memoryReplayIncomplete();}
+            }catch(FileNotFoundException moved){if(f.exists())throw moved;for(AutoScalp m:models.values())m.memoryReplayIncomplete();}
         }
-        String previous="";long gen=Long.MIN_VALUE;
+        for(String id:markets)replay(models.get(id),data.get(id),duplicateTimes.get(id));
+        return models;
+    }
+    private static void replay(AutoScalp model,TreeMap<Long,JSONObject> rows,Set<Long> duplicates)throws IOException{
+                String previous="";long gen=Long.MIN_VALUE;
         for(JSONObject j:rows.values()){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Replay interrupted");
             long at=j.optLong("at"),g=j.optLong("generation",-1);String session=j.optString("session");
             if(!session.equals(previous)||g!=gen){model.boundary();previous=session;gen=g;}
             AutoScalp.Sample sample=null;double labelMid=Double.NaN;
@@ -58,13 +79,13 @@ public final class LivePressureArchive {
                 if(!duplicates.contains(at)&&j.getLong("quote_age_ms")>=0&&j.getLong("quote_age_ms")<=2000&&j.getLong("quote_published")<=at&&!j.getString("state").equals("NO_DATA")){
                     double b=j.getDouble("bid"),a=j.getDouble("ask");if(Market.positive(b)&&Market.positive(a)&&a>=b)labelMid=j.has("label_mid")?j.optDouble("label_mid",Double.NaN):b+(a-b)/2;
                 }
-                if(!duplicates.contains(at)&&(!j.has("auto_scalp")||!j.getJSONObject("auto_scalp").isNull("kind"))&&w5!=null&&w5.getBoolean("observed")&&w5.getLong("trade_count")>=5&&w5.getLong("from")>0&&w5.getLong("to")<=at&&w5.getLong("to")>=w5.getLong("from")&&j.getLong("quote_age_ms")>=0&&j.getLong("quote_age_ms")<=2000&&j.getLong("l1_age_ms")>=0&&j.getLong("l1_age_ms")<=2000&&j.getLong("quote_published")<=at&&j.getLong("l1_published")<=at&&Math.abs(j.getLong("quote_published")-j.getLong("l1_published"))<=1500&&!j.getString("state").equals("NO_DATA")&&!j.getString("state").equals("WARMING"))
+                if(!duplicates.contains(at)&&j.optBoolean("admitted",true)&&w5!=null&&w5.getBoolean("observed")&&w5.getLong("trade_count")>=5&&w5.getLong("from")>0&&w5.getLong("to")<=at&&w5.getLong("to")>=w5.getLong("from")&&j.getLong("quote_age_ms")>=0&&j.getLong("quote_age_ms")<=2000&&j.getLong("l1_age_ms")>=0&&j.getLong("l1_age_ms")<=2000&&j.getLong("quote_published")<=at&&j.getLong("l1_published")<=at&&Math.abs(j.getLong("quote_published")-j.getLong("l1_published"))<=1500&&!j.getString("state").equals("NO_DATA")&&!j.getString("state").equals("WARMING"))
                     sample=new AutoScalp.Sample(at,j.getDouble("bid"),j.getDouble("ask"),j.getDouble("delta5"),j.getDouble("queue_l1"),LiveMarketState.Direction.valueOf(w5.getString("direction")),j.optDouble("delta15",Double.NaN),j.optDouble("delta30",Double.NaN),j.optBoolean("ofi_partial",true)?Double.NaN:j.optDouble("ofi_l50_60s",Double.NaN),w5.optDouble("change_bps",Double.NaN),w15==null?Double.NaN:w15.optDouble("change_bps",Double.NaN),w30==null?Double.NaN:w30.optDouble("change_bps",Double.NaN),j.optDouble("pair_basis_bps",Double.NaN),j.optDouble("pair_return_difference_bps",Double.NaN),j.optDouble("book_imbalance",Double.NaN));
             }catch(JSONException|IllegalArgumentException ex){sample=null;labelMid=Double.NaN;}
             if(!Market.positive(labelMid)||sample!=null&&Math.abs(Market.bps(labelMid,sample.mid()))>1e-6){sample=null;labelMid=Double.NaN;}
             model.step(at,sample,labelMid,true);
         }
-        model.boundary();return model;
+        model.boundary();
     }
     public static void append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s)throws Exception{
         append(c,session,market,r,q,l1,s,null,-1);
@@ -80,16 +101,25 @@ public final class LivePressureArchive {
     }
     private static JSONObject forecast(AutoScalp.Forecast f)throws JSONException{
         JSONArray vector=new JSONArray(),terms=new JSONArray();for(double x:f.features())vector.put(x);for(double x:f.contributions())terms.put(x);
-        return new JSONObject().put("track",f.rolling?"ROLLING_DISPLAY":"NONOVERLAP_TRAIN").put("model",f.model).put("quality_state",f.qualityState).put("interval_scope",f.intervalScope).put("ridge_n",f.ridgeN).put("ridge_bps",finite(f.ridgeBps)).put("category_bps",f.categoryBps).put("features",vector).put("contribution_bps",terms).put("horizon_s",f.horizon).put("at",f.at).put("target",f.target).put("kind",f.kind.name()).put("sign",f.sign).put("anchor",f.anchor).put("estimate_bps",f.estimateBps).put("pooled_bps",f.pooledBps).put("radius_bps",finite(f.radiusBps)).put("category_n",f.categoryN).put("calibration_n",f.calibrationN);
+        return new JSONObject().put("ready",f.ready()).put("track",f.rolling?"ROLLING_DISPLAY":"NONOVERLAP_TRAIN").put("model",f.model).put("quality_state",f.qualityState).put("interval_scope",f.intervalScope).put("ridge_n",f.ridgeN).put("ridge_bps",finite(f.ridgeBps)).put("category_bps",f.categoryBps).put("features",vector).put("contribution_bps",terms).put("horizon_s",f.horizon).put("at",f.at).put("target",f.target).put("kind",f.kind.name()).put("sign",f.sign).put("anchor",f.anchor).put("estimate_bps",f.estimateBps).put("pooled_bps",f.pooledBps).put("radius_bps",finite(f.radiusBps)).put("category_n",f.categoryN).put("calibration_n",f.calibrationN);
     }
     private static JSONObject auto(AutoScalp.Frame f)throws JSONException{
         JSONArray decisions=new JSONArray(),active=new JSONArray(),outcomes=new JSONArray(),scores=new JSONArray(),events=new JSONArray();
         for(ScalpTimeline.Event e:f.newEvents)events.put(new JSONObject().put("at",e.at).put("type",e.type.name()).put("reason",e.reason).put("price",finite(e.price)).put("side",e.side).put("previous_origin",e.previousOrigin).put("previous_bps",finite(e.previousBps)).put("next_bps",finite(e.nextBps)).put("quantity",finite(e.quantity)));
         for(AutoScalp.Forecast a:f.decisions)decisions.put(forecast(a));
         for(AutoScalp.Forecast a:f.active)active.put(forecast(a));
-        for(AutoScalp.Outcome a:f.outcomes)outcomes.put(new JSONObject().put("forecast",forecast(a.forecast)).put("observed_at",a.at).put("status",a.status).put("actual_bps",finite(a.actualBps)));
+        for(AutoScalp.Outcome a:f.outcomes){
+            JSONObject row=new JSONObject().put("forecast",forecast(a.forecast)).put("observed_at",a.at).put("status",a.status).put("actual_bps",finite(a.actualBps));
+            if("MATURED".equals(a.status)&&Double.isFinite(a.actualBps)){
+                double diff=a.forecast.estimateBps-a.actualBps;
+                row.put("target_delay_ms",a.at-a.forecast.target).put("error_bps",diff)
+                    .put("absolute_error_bps",Math.abs(diff)).put("flat_error_bps",Math.abs(a.actualBps))
+                    .put("inside_interval",a.forecast.ready()?Math.abs(diff)<=a.forecast.radiusBps:JSONObject.NULL);
+            }
+            outcomes.put(row);
+        }
         for(int i=0;i<f.scores.size();i++){AutoScalp.Score a=f.scores.get(i);scores.put(new JSONObject().put("horizon_s",AutoScalp.HORIZONS[i]).put("n",a.n).put("missing",a.missing).put("range_n",a.rangeN).put("hits",a.hits).put("mae",finite(a.modelMae)).put("zero_mae",finite(a.zeroMae)).put("pooled_mae",finite(a.pooledMae)).put("ridge_train_n",a.ridgeTrainN).put("ridge_cal_n",a.ridgeCalN).put("ridge_matched_n",a.ridgeMatchedN).put("ridge_mae",finite(a.ridgeMae)).put("ridge_category_mae",finite(a.ridgeCategoryMae)).put("ridge_zero_mae",finite(a.ridgeZeroMae)));}
-        return new JSONObject().put("version",AutoScalp.VERSION).put("scope","SHADOW_UNVALIDATED").put("kind",f.kind==null?JSONObject.NULL:f.kind.name()).put("sign",f.sign).put("decisions",decisions).put("active",active).put("outcomes",outcomes).put("session_scores",scores).put("timeline_events",events).put("recent_monitor",new JSONObject().put("state",f.qualityState).put("n",f.recentN).put("kind_n",f.recentKindN).put("ridge_mae",finite(f.recentRidgeMae)).put("category_mae",finite(f.recentCategoryMae)).put("zero_mae",finite(f.recentZeroMae)).put("interval_n",f.recentIntervalN).put("hits",f.recentHits)).put("rolling_display_score",new JSONObject().put("scope","OVERLAPPING_NOT_INDEPENDENT").put("n",f.rollingMatured).put("missing",f.rollingMissing).put("mae",finite(f.rollingMae)));
+        return new JSONObject().put("version",AutoScalp.VERSION).put("policy",AutoScalp.POLICY).put("scope","SHADOW_UNVALIDATED").put("kind",f.kind==null?JSONObject.NULL:f.kind.name()).put("sign",f.sign).put("decisions",decisions).put("active",active).put("outcomes",outcomes).put("session_scores",scores).put("timeline_events",events).put("recent_monitor",new JSONObject().put("state",f.qualityState).put("n",f.recentN).put("kind_n",f.recentKindN).put("kind_ridge_mae",finite(f.kindRidgeMae)).put("kind_category_mae",finite(f.kindCategoryMae)).put("kind_zero_mae",finite(f.kindZeroMae)).put("ridge_mae",finite(f.recentRidgeMae)).put("category_mae",finite(f.recentCategoryMae)).put("zero_mae",finite(f.recentZeroMae)).put("interval_n",f.recentIntervalN).put("hits",f.recentHits)).put("rolling_display_score",new JSONObject().put("scope","OVERLAPPING_NOT_INDEPENDENT").put("n",f.rollingMatured).put("missing",f.rollingMissing).put("mae",finite(f.rollingMae)));
     }
     public static void append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation)throws Exception{
         append(c,session,market,r,q,l1,s,frame,generation,null,Double.NaN);
@@ -100,7 +130,7 @@ public final class LivePressureArchive {
     public static boolean append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation,LiveCrossContext.Snapshot cross,double labelMid,MarketLinkStudy.Result btcLink)throws Exception{
         if(!Market.validId(market)||!session.matches("[a-f0-9-]{36}")||r.at<=0||Thread.currentThread().isInterrupted())throw new IOException("Invalid or interrupted capture");
         File dir=new File(c.getFilesDir(),DIR);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create pressure archive");
-        if(dir.getUsableSpace()<256L*1024*1024)throw new IOException("Low free storage");
+        if(!DeviceBudget.canArchive(dir.getUsableSpace(),false))throw new IOException("Low free storage");
         JSONObject data=row(session,market,r,q,l1,s);
         data.put("btc_link",btcLink==null?JSONObject.NULL:btcLink.json());
         data.put("quote_meta",quoteMeta(q)).put("l1_meta",quoteMeta(l1));

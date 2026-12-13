@@ -6,8 +6,9 @@ public final class ChartSeries {
     public static final int[] INTERVALS={1,5,15,30,60,180,300,900,1800,3600,14400};
     public static boolean valid(int sec){for(int i:INTERVALS)if(i==sec)return true;return false;}
     public static final class Candle{
-        public final long t;public final double o,h,l,c;public final boolean partial;
-        Candle(long t,double o,double h,double l,double c,boolean partial){this.t=t;this.o=o;this.h=h;this.l=l;this.c=c;this.partial=partial;}
+        public final long t;public final double o,h,l,c;public final boolean partial,conflict;
+        Candle(long t,double o,double h,double l,double c,boolean partial){this(t,o,h,l,c,partial,false);}
+        Candle(long t,double o,double h,double l,double c,boolean partial,boolean conflict){this.conflict=conflict;this.t=t;this.o=o;this.h=h;this.l=l;this.c=c;this.partial=partial;}
     }
     private static class Bucket{
         long first,last;double o,h,l,c;int n;boolean partial;
@@ -32,17 +33,21 @@ public final class ChartSeries {
             if(a==null){a=new Bucket(e.getKey(),b.o,b.h,b.l,b.c);out.put(t,a);}else a.add(e.getKey(),b.o,b.h,b.l,b.c);
         }
         List<Candle> result=new ArrayList<>();for(Map.Entry<Long,Bucket> e:out.entrySet()){
-            long t=e.getKey();Bucket b=e.getValue();result.add(new Candle(t,b.o,b.h,b.l,b.c,t<observedSince||t+width>now));
+            long t=e.getKey();Bucket b=e.getValue();result.add(new Candle(t,b.o,b.h,b.l,b.c,t<Math.max(observedSince,now-1800000)||t+width>now));
         }return bounded(result,1200);
     }
     public static List<Candle> minutes(NavigableMap<Long,Bar> bars,Bar forming,int sec,long now){
+        return minutes(bars,forming,sec,now,Collections.emptyNavigableSet());
+    }
+    public static List<Candle> minutes(NavigableMap<Long,Bar> bars,Bar forming,int sec,long now,NavigableSet<Long> conflicts){
         if(!valid(sec)||sec<60)throw new IllegalArgumentException("interval");
         long width=sec*1000L;int expected=sec/60;TreeMap<Long,Bucket> out=new TreeMap<>();
         long cutoff=bars.isEmpty()?0:Math.max(0,bars.lastKey()-1201L*width);for(Bar b:bars.tailMap(cutoff,true).values()){if(b.t+MIN>now)continue;put(out,b,width,false);}
         if(forming!=null&&forming.t<=now&&forming.t+MIN>now&&!bars.containsKey(forming.t))put(out,forming,width,true);
         List<Candle> result=new ArrayList<>();
         for(Map.Entry<Long,Bucket> e:out.entrySet()){long t=e.getKey();Bucket b=e.getValue();boolean complete=b.n==expected&&b.first==t&&b.last==t+width-MIN&&!b.partial;
-            result.add(new Candle(t,b.o,b.h,b.l,b.c,!complete||t+width>now));
+            Long first=conflicts.ceiling(t);boolean conflict=first!=null&&first<t+width;
+            result.add(new Candle(t,b.o,b.h,b.l,b.c,!complete||t+width>now||conflict,conflict));
         }return bounded(result,1200);
     }
     private static void put(Map<Long,Bucket> out,Bar b,long width,boolean partial){

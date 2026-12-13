@@ -33,7 +33,16 @@ public final class MarketChart extends View{
         public final Engine.View snapshot;public final ChartViewport.Time time;public final long selection;public final int width;public final boolean dark;public final com.enaclee.enaverse.data.ChartEvidence evidence;
         PanelFrame(Engine.View s,ChartViewport.Time t,long selection,int width,boolean dark,com.enaclee.enaverse.data.ChartEvidence evidence){snapshot=s;time=t;this.selection=selection;this.width=width;this.dark=dark;this.evidence=evidence;}
     }
-    public void onPanelFrame(java.util.function.Consumer<PanelFrame> listener){panelListener=Objects.requireNonNull(listener);postInvalidateOnAnimation();}
+    private PanelFrame published;
+    private void publishPanels(Engine.View view,ChartViewport.Time time,long selected,int width,boolean theme,com.enaclee.enaverse.data.ChartEvidence evidence){
+        PanelFrame old=published;
+        if(old!=null&&old.snapshot==view&&old.evidence==evidence&&old.selection==selected&&old.width==width&&old.dark==theme){
+            ChartViewport.Time prior=old.time;
+            if(time==prior||time!=null&&prior!=null&&time.start==prior.start&&time.end==prior.end&&time.width==prior.width&&time.left==prior.left&&time.right==prior.right)return;
+        }
+        published=new PanelFrame(view,time,selected,width,theme,evidence);panelListener.accept(published);
+    }
+    public void onPanelFrame(java.util.function.Consumer<PanelFrame> listener){published=null;panelListener=Objects.requireNonNull(listener);postInvalidateOnAnimation();}
     private final ScaleGestureDetector scale;
     private final GestureDetector taps;
     public MarketChart(Context c){super(c);setClickable(true);setContentDescription("График: два пальца — масштаб времени, шкала справа — масштаб цены, двойное касание — сброс");
@@ -102,7 +111,7 @@ public final class MarketChart extends View{
     public void update(Engine.View s,boolean d,com.enaclee.enaverse.data.ChartEvidence evidence){
         if(evidence!=null&&(s==null||!s.market.id.equals(evidence.market)))evidence=null;
         dark=d;if(gestureActive&&s!=null&&snapshot!=null&&snapshot.market.id.equals(s.market.id)){pendingSnapshot=s;pendingEvidence=evidence;pendingUpdate=true;return;}
-        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){pendingUpdate=false;pendingSnapshot=null;pendingEvidence=null;resetViewport();panelListener.accept(new PanelFrame(null,null,-1,getWidth(),dark,null));}snapshot=s;chartEvidence=evidence;postInvalidateOnAnimation();
+        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){pendingUpdate=false;pendingSnapshot=null;pendingEvidence=null;resetViewport();publishPanels(null,null,-1,getWidth(),dark,null);}snapshot=s;chartEvidence=evidence;postInvalidateOnAnimation();
     }
     /** ScrollView may skip an offscreen price chart. Publish a coherent data viewport without waiting for onDraw.
      * Actual onDraw still publishes the exact geometry when it is visible. */
@@ -110,7 +119,7 @@ public final class MarketChart extends View{
         // Publish on every accepted snapshot; drawing/visibility must not drive data freshness.
         if(gestureActive)return;
         Engine.View s=snapshot;List<ChartSeries.Candle> rows=s==null?Collections.emptyList():s.chartCandles;
-        if(rows.isEmpty()||getWidth()<=0){panelListener.accept(new PanelFrame(s,null,-1,getWidth(),dark,chartEvidence));return;}
+        if(rows.isEmpty()||getWidth()<=0){publishPanels(s,null,-1,getWidth(),dark,chartEvidence);return;}
         float d=getResources().getDisplayMetrics().density,left=8*d,w=getWidth();
         p.setTextSize(10*d);
         float axis=Math.max(49*d,Math.min(94*d,p.measureText(fmt(rows.get(rows.size()-1).c))+12*d));
@@ -119,7 +128,7 @@ public final class MarketChart extends View{
         if(split<=left)return;
         long oldest=rows.get(0).t,newest=rows.get(rows.size()-1).t;
         ChartViewport.Time t=new ChartViewport.Time(anchor,oldest,newest,interval*1000L,visibleBars,left,split);
-        panelListener.accept(new PanelFrame(s,t,selectedMinute,getWidth(),dark,chartEvidence));
+        publishPanels(s,t,selectedMinute,getWidth(),dark,chartEvidence);
     }
     public void onSelection(Runnable r){selectionChanged=r;}
     public long selectedMinute(){return selectedMinute;}
@@ -199,7 +208,7 @@ public final class MarketChart extends View{
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
         long begin=System.nanoTime();try{drawChart(c);}finally{drawTimes[drawIndex]=Math.max(0,System.nanoTime()-begin);drawIndex=(drawIndex+1)%drawTimes.length;drawCount=Math.min(drawTimes.length,drawCount+1);drawTotal++;}
-        panelListener.accept(new PanelFrame(snapshot,timeViewport,selectedMinute,getWidth(),dark,chartEvidence));
+        publishPanels(snapshot,timeViewport,selectedMinute,getWidth(),dark,chartEvidence);
     }
     public static boolean validatedForecastDisplay(){return false;}
     private void drawChart(Canvas c){
@@ -298,7 +307,7 @@ public final class MarketChart extends View{
         if(footprints!=null&&footprints.state==FootprintModel.State.AVAILABLE)drawFootprint(c,footprints,tv,pv,top,bottom,d);
         float cw=Math.max(1,Math.min(16*d,(split-left)*width/span*.72f));
         if(footprintLayer)cw=Math.max(1,Math.min(cw,1.5f*d));
-        for(ChartSeries.Candle b:all){float xx=x.apply(b.t+width/2),yo=y.apply(b.o),yc=y.apply(b.c);int col=b.c>=b.o?green:red;if(b.partial)col=(col&0x00ffffff)|0x99000000;line(c,xx,y.apply(b.h),xx,y.apply(b.l),col,Math.max(1,d*.7f),false);p.setColor(col);c.drawRect(xx-cw/2,Math.min(yo,yc),xx+cw/2,Math.max(Math.min(yo,yc)+1,Math.max(yo,yc)),p);}
+        for(ChartSeries.Candle b:all){float xx=x.apply(b.t+width/2),yo=y.apply(b.o),yc=y.apply(b.c);int col=b.c>=b.o?green:red;if(b.conflict)col=DesignSystem.amber(dark);else if(b.partial)col=(col&0x00ffffff)|0x99000000;line(c,xx,y.apply(b.h),xx,y.apply(b.l),col,Math.max(1,d*.7f),false);p.setColor(col);c.drawRect(xx-cw/2,Math.min(yo,yc),xx+cw/2,Math.max(Math.min(yo,yc)+1,Math.max(yo,yc)),p);}
         if(selectedMinute>=start&&selectedMinute<end){
             int selected=lowerBound(source,selectedMinute);
             if(selected<source.size()&&source.get(selected).t==selectedMinute){
@@ -483,7 +492,7 @@ public final class MarketChart extends View{
     }
     private void drawCandlePopup(Canvas c,ChartSeries.Candle b,Engine.View s,ChartViewport.Time tv,float top,float bottom,float d){
         ArrayList<String> rows=new ArrayList<>();
-        rows.add(new java.text.SimpleDateFormat("dd.MM HH:mm:ss",Locale.US).format(new Date(b.t))+(b.partial?" · неполн.":""));
+        rows.add(new java.text.SimpleDateFormat("dd.MM HH:mm:ss",Locale.US).format(new Date(b.t))+(b.conflict?" · конфликт M1":b.partial?" · неполн.":""));
         rows.add("O "+fmt(b.o)+"   H "+fmt(b.h));rows.add("L "+fmt(b.l)+"   C "+fmt(b.c));
         rows.add(String.format(Locale.US,"Изм. %+.2f%% · диапазон %.2f%%",(b.c/b.o-1)*100,(b.h-b.l)/b.o*100));
         if(interval==60){

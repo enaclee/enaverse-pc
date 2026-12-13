@@ -10,6 +10,10 @@ public final class OrderFlow {
     private final LinkedHashMap<String,Long> ids=new LinkedHashMap<>();
     private final double[] sample=new double[SAMPLE];
     private int count=0,cursor=0;private double threshold=Double.NaN;
+    // Exact recent ID window. Once full, do not accept ambiguous late arrivals.
+    private long evictedThrough=-1,ambiguousDrops,uncertainUntil;
+    public long ambiguousDrops(){return ambiguousDrops;}
+    public boolean tradesUncertain(long now){return now<uncertainUntil;}
     private long start=0,partialUntil=0,last=0,coverageStart=0;
     private long accepted,duplicates,invalid,tooOld,tooFuture,reordered,activeIdEvictions,resets;
     private static final class Cell{double buy,sell;}
@@ -34,19 +38,25 @@ public final class OrderFlow {
         public double delta(){return buy-sell;}
         public double imbalance(){return buy+sell>0?delta()/(buy+sell):Double.NaN;}
     }
-    public void reset(long now){resets++;coverageStart=now;minutes.clear();ids.clear();count=cursor=0;threshold=Double.NaN;start=last=0;partialUntil=now+MIN;}
+    public void reset(long now){resets++;coverageStart=now;minutes.clear();ids.clear();evictedThrough=-1;uncertainUntil=0;count=cursor=0;threshold=Double.NaN;start=last=0;partialUntil=now+MIN;}
     public boolean add(long t,double price,double size,boolean buy,String id,boolean block,long now){
         double v=price*size;
         if(t<=0||!positive(price)||!positive(size)||!positive(v)||id==null||id.isEmpty()){invalid++;return false;}
         if(t>now+2000){tooFuture++;return false;}
         if(now-t>2*MIN){tooOld++;return false;}
         if(ids.containsKey(id)){duplicates++;return false;}
+        if(t<=evictedThrough){
+            ambiguousDrops++;
+            if(t+31000>now)uncertainUntil=Math.max(uncertainUntil,t+31000);
+            Minute affected=minutes.get(t-t%MIN);if(affected!=null)affected.partial=true;
+            return false;
+        }
         accepted++;if(coverageStart==0)coverageStart=t;
         long bucket=t-t%MIN;
         if(start==0)start=t;
         if(t<last){reordered++;Minute old=minutes.get(bucket);if(old!=null)old.partial=true;}
         last=Math.max(last,t);ids.put(id,t);
-        while(ids.size()>IDS){Iterator<Map.Entry<String,Long>> it=ids.entrySet().iterator();long removed=it.next().getValue();it.remove();if(now-removed<=2*MIN){activeIdEvictions++;partialUntil=Math.max(partialUntil,now+2*MIN);for(Minute affected:minutes.tailMap(now-3*MIN,true).values())affected.partial=true;}}
+        while(ids.size()>IDS){Iterator<Map.Entry<String,Long>> it=ids.entrySet().iterator();long removed=it.next().getValue();it.remove();evictedThrough=Math.max(evictedThrough,removed);if(now-removed<=2*MIN){activeIdEvictions++;partialUntil=Math.max(partialUntil,now+2*MIN);for(Minute affected:minutes.tailMap(now-3*MIN,true).values())affected.partial=true;}}
         Minute m=minutes.computeIfAbsent(bucket,k->new Minute());if(t<last||bucket<partialUntil)m.partial=true;
         m.base+=size;if(block)m.block+=v;
         else{

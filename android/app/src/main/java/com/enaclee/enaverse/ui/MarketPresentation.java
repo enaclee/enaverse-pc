@@ -124,9 +124,23 @@ public final class MarketPresentation{
             default:return "Нет свежего входа";
         }
     }
+    public static String learningBrief(Engine.View v,long now){
+        if(v==null)return "Запустите анализ для сбора наблюдений";
+        AutoScalpDisplay display=AutoScalpDisplay.from(v,now,android.os.SystemClock.elapsedRealtime());
+        AutoScalp.Frame frame=v.autoScalp;AutoScalp.Forecast f=display.forecast;
+        String title=f==null?display.detail:"Оценка через минуту · "+price(f.center())+"\nДиапазон "+price(f.low())+" — "+price(f.high());
+        if(frame==null||now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return title;
+        AutoScalp.Score score=frame.scores.get(frame.scores.size()-1);
+        String note;
+        if("DEGRADED_PAUSE".equals(frame.qualityState))note="Ошибки выросли. Линия скрыта, наблюдения продолжаются.";
+        else if("CATEGORY_FALLBACK".equals(frame.qualityState))note="По недавним ошибкам выбрана более простая модель.";
+        else if(score.n==0)note="Ждём первую завершённую минуту с непрерывными данными.";
+        else note="За сеанс проверено минутных оценок — "+score.n+". Пропущено — "+score.missing+".";
+        return title+"\n"+note+(score.n==0?"":String.format(Locale.US,"\nСредняя ошибка %.2f б.п. У неизменной цены %.2f б.п.",score.modelMae,score.zeroMae));
+    }
     public static String autoScalp(Engine.View v,long now){
         if(v==null)return "AutoScalp: нет данных";
-        AutoScalp.Sample sample=v.quote!=null&&v.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&!v.instrument.blocksResearch(now)?AutoScalp.Sample.from(v.livePressure,v.quote,v.observed):null;
+        AutoScalp.Sample sample=v.quote!=null&&v.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&v.instrument.confirmed(now,android.os.SystemClock.elapsedRealtime())?AutoScalp.Sample.from(v.livePressure,v.quote,v.observed):null;
         if(sample!=null&&(sample.at>now||now-sample.at>2000))sample=null;
         AutoScalp.Frame frame=v.autoScalp;
         StringBuilder out=new StringBuilder("AutoScalp +60с · ").append(autoKind(sample)).append("\nЭкспериментальная оценка, не подтверждённый прогноз");

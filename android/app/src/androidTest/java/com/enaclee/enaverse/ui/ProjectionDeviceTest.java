@@ -17,7 +17,15 @@ public class ProjectionDeviceTest {
         AutoScalp.Sample sample=new AutoScalp.Sample(now,99.99,100.01,.8,.8,LiveMarketState.Direction.UP);
         AutoScalpDisplay ready=AutoScalpDisplay.select(frame,sample,now,"");assertNotNull(ready.forecast);
         AutoScalpDisplay stale=AutoScalpDisplay.select(frame,sample,now+3000,"Нет свежих данных");assertNull(stale.forecast);
-        java.lang.reflect.Method method=MarketChart.class.getDeclaredMethod("drawAutoScalp",Canvas.class,AutoScalpDisplay.class,long.class,float.class,float.class,float.class,float.class,float.class,float.class,ChartViewport.Time.class,ChartViewport.Price.class);method.setAccessible(true);
+        Market.Bar[] history=new Market.Bar[900];
+        long referenceAt=now/Market.MIN*Market.MIN;
+        for(int i=0;i<history.length;i++){
+            double close=100+Math.sin((history.length-i-1)*.4)*.3;
+            history[i]=new Market.Bar(referenceAt-(history.length-i)*Market.MIN,close,close+.2,close-.2,close,2);
+        }
+        MinuteLab.Result ref=MinuteLab.train(history,java.util.Collections.emptySet(),referenceAt+1000);
+        assertNotNull(ref);
+        AutoScalpDisplay waiting=AutoScalpDisplay.select(null,sample,now,"");
         InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
             MarketChart chart=new MarketChart(context);chart.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(480,View.MeasureSpec.EXACTLY));chart.layout(0,0,360,480);
             float pane=MarketChart.projectionWidth(280,1,true);assertTrue(pane>=64);assertEquals(0,MarketChart.projectionWidth(280,1,false),0);
@@ -25,10 +33,20 @@ public class ProjectionDeviceTest {
             ChartViewport.Price price=new ChartViewport.Price(100,2);
             Bitmap image=Bitmap.createBitmap(360,480,Bitmap.Config.ARGB_8888);
             try{
-                method.invoke(chart,new Canvas(image),ready,now,8f,210f,280f,50f,440f,1f,time,price);
+                chart.drawAutoScalp(new Canvas(image),ready,null,now,8f,210f,280f,50f,440f,1f,time,price);
                 assertTrue("Actual forecast endpoint must paint in the future area",accentPixels(image,210,280)>0);
-                image.eraseColor(Color.TRANSPARENT);method.invoke(chart,new Canvas(image),stale,now+3000,8f,210f,280f,50f,440f,1f,time,price);
+                image.eraseColor(Color.TRANSPARENT);chart.drawAutoScalp(new Canvas(image),stale,null,now+3000,8f,210f,280f,50f,440f,1f,time,price);
                 assertEquals("A stale forecast must not remain painted",0,accentPixels(image,210,280));
+                int background=image.getPixel(240,245);
+                image.eraseColor(Color.TRANSPARENT);
+                chart.drawAutoScalp(new Canvas(image),waiting,ref,referenceAt+2000,8f,210f,280f,50f,440f,1f,time,price);
+                assertNotEquals("Historical range should be visible",background,image.getPixel(240,245));
+                assertEquals("Historical range must not paint an endpoint",0,accentPixels(image,210,280));
+                assertEquals("M1_REFERENCE_NO_FRAME",chart.renderMetrics().getString("auto_draw_state"));
+                image.eraseColor(Color.TRANSPARENT);
+                chart.drawAutoScalp(new Canvas(image),waiting,ref,ref.target,8f,210f,280f,50f,440f,1f,time,price);
+                assertEquals(background,image.getPixel(240,245));
+                assertEquals("NO_FRAME",chart.renderMetrics().getString("auto_draw_state"));
             }catch(Exception e){throw new AssertionError(e);}finally{image.recycle();}
         });
     }

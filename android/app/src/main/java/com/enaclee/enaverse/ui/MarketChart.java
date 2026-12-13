@@ -461,7 +461,8 @@ public final class MarketChart extends View{
     public static float projectionWidth(float available,float d,boolean active){
         return active&&d>0&&available>=180*d?Math.min(150*d,Math.max(64*d,available*.26f)):0;
     }
-    private void drawAutoScalp(Canvas c,AutoScalpDisplay display,MinuteLab.Result ref,long now,float left,float start,float end,float top,float bottom,float d,ChartViewport.Time tv,ChartViewport.Price pv){
+    void drawAutoScalp(Canvas c,AutoScalpDisplay display,MinuteLab.Result ref,long now,float left,float start,float end,float top,float bottom,float d,ChartViewport.Time tv,ChartViewport.Price pv){
+        if(ref!=null&&(!ref.current(now)||display.forecast!=null))ref=null;
         autoDrawState=display.state;autoDrawOrigin=display.forecast==null?-1:display.forecast.at;
         c.save();c.clipRect(left,0,getWidth(),top);
         text(c,ref==null?"AutoScalp +60с · эксперимент":"M1 · разброс по истории",left,14*d,10*d,ink());
@@ -491,7 +492,8 @@ public final class MarketChart extends View{
         p.setColor(dark?0x306f9fc9:0x20507090);c.drawPath(band,p);
         int tint=f.guard.supported?DesignSystem.accent(dark):soft();
         line(c,x0,y0,x1,y1,tint,1.6f*d,true);
-        p.setColor(tint);c.drawCircle(x1,y1,2.6f*d,p);c.restore();
+        // A stable endpoint color distinguishes an actual estimate from the unmarked historical band.
+        p.setColor(DesignSystem.accent(dark));c.drawCircle(x1,y1,2.6f*d,p);c.restore();
         if(y1<top||y1>bottom)autoDrawState="ENDPOINT_OUTSIDE_SCALE";
         else if(drawListener!=null&&(f.at!=lastReportedOrigin||!lastReportedMarket.equals(autoDrawMarket))
                 &&getLocalVisibleRect(visibleRect)&&visibleRect.contains((int)x1,(int)y1)){

@@ -98,7 +98,7 @@ public final class ResearchZip{
         long captured=q.optLong("captured_ms",-1);
         String state=session.isEmpty()?"NO_SESSION":!expected.isEmpty()&&!matched?"SESSION_MISMATCH":
             !stopped?"INCOMPLETE":matched?"CURRENT_STOPPED":"LAST_SAVED_SESSION";
-        JSONObject result=new JSONObject().put("schema","session-review-v1").put("session",session)
+        JSONObject result=new JSONObject().put("schema","session-review-v1").put("minute_lab_version",com.enaclee.enaverse.core.MinuteLab.VERSION).put("session",session)
             .put("scope",state).put("verified_stop",stopped&&matched)
             .put("source_sha",q.optString("source_sha","UNKNOWN")).put("session_started_ms",q.optLong("session_started_ms",-1))
             .put("captured_ms",captured).put("age_at_export_ms",captured>0&&now>=captured?now-captured:JSONObject.NULL)
@@ -116,7 +116,7 @@ public final class ResearchZip{
             if(feed!=null)for(int i=0;i<feed.length();i++){
                 JSONObject source=feed.getJSONObject(i);if(!m.id.equals(source.optString("market")))continue;
                 JSONObject f=new JSONObject();
-                for(String key:new String[]{"bars_60m","last_closed_bar_ms","m1_disputed_cached","accepted_trade_rows","duplicate_trade_rows","ambiguous_trade_drops","trade_window_uncertain","fresh_quote","history_archive_status","autoscalp_quality","last_quote_published_ms"})
+                for(String key:new String[]{"minute_lab","bars_60m","last_closed_bar_ms","m1_disputed_cached","accepted_trade_rows","duplicate_trade_rows","ambiguous_trade_drops","trade_window_uncertain","fresh_quote","history_archive_status","autoscalp_quality","last_quote_published_ms"})
                     if(source.has(key))f.put(key,source.get(key));
                 row.put("feed",f);break;
             }
@@ -133,7 +133,7 @@ public final class ResearchZip{
         if(!com.enaclee.enaverse.core.Market.validId(market))throw new IOException("Некорректный рынок");
         try(ZipOutputStream out=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(destination)))){
             Writer w=new Writer(out,destination);w.checkSpace();
-            w.text("00_README.txt","ENAVERSE — архив для анализа, не установочный пакет.\nВсе доступные рынки в локальных базах; выбранный рынок указан в снимке.\nSQLite базы и их WAL следует извлечь в одну папку; открывать копии, не оригиналы.\nОтсутствующие источники перечислены в manifest.json.\nНикаких ключей, настроек входа, личных заметок или внешней отправки.\nСначала откройте 01_snapshot/session-review.json. Сверьте scope и время остановки. market.txt относится к последнему показу экрана. В nonoverlap_60s сравниваются завершённые оценки, в rolling_60s окна перекрываются. Пропуски исключены. Архив не подтверждает точность моделей.");
+            w.text("00_README.txt","ENAVERSE — архив для анализа, не установочный пакет.\nВсе доступные рынки в локальных базах; выбранный рынок указан в снимке.\nSQLite базы и их WAL следует извлечь в одну папку; открывать копии, не оригиналы.\nОтсутствующие источники перечислены в manifest.json.\nНикаких ключей, настроек входа, личных заметок или внешней отправки.\nСначала откройте 01_snapshot/session-review.json. Сверьте scope и время остановки. market.txt относится к последнему показу экрана. В nonoverlap_60s сравниваются завершённые оценки, в rolling_60s окна перекрываются. Для каждого рынка learning содержит ошибки на 15, 30 и 60 с. В feed.minute_lab результаты моделирования по закрытым M1 и проверки следующих закрытий разделены. Пропуски исключены. Архив не подтверждает точность моделей.");
             w.text("01_snapshot/market.txt",snapshot==null?"Снимок отсутствует":snapshot);
             File quality=MarketQualityFile.path(c);if(quality.isFile())w.file("01_snapshot/market-quality-last.json",quality);else w.excluded("01_snapshot/market-quality-last.json");
             JSONObject q=new JSONObject();

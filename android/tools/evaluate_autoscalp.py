@@ -195,6 +195,11 @@ def evaluate(z, max_bytes=LIMIT):
                 s["eligible_error_sum"] += err
                 s["eligible_zero_sum"] += abs(y)
                 s["eligible_bias_sum"] += f["estimate_bps"]-y
+                if finite(f.get("raw_estimate_bps")) and finite(f.get("weight")):
+                    s["guard_n"] += 1
+                    s["guard_raw_sum"] += abs(y-f["raw_estimate_bps"])
+                    s["guard_reduced"] += int(f["weight"] < 1)
+                    s["guard_mismatch"] += int(abs(f["weight"]*f["raw_estimate_bps"]-f["estimate_bps"]) > 1e-6)
             s["interval_n"] += 1
             s["interval_hits"] += int(err <= f["radius_bps"])
         if finite(f.get("ridge_bps")) and finite(f.get("category_bps")):
@@ -207,6 +212,7 @@ def evaluate(z, max_bytes=LIMIT):
         n=s["matured"]; m=s["matched_n"]
         result.append(dict(zip(("market","horizon_s","track","version","policy","build"),group)) | {
             "counts": {k:v for k,v in s.items() if not k.endswith("_sum")},
+            "eligible_raw_mae_bps": s["guard_raw_sum"]/s["guard_n"] if s["guard_n"] else None,
             "eligible_mae_bps": s["eligible_error_sum"]/s["eligible"] if s["eligible"] else None,
             "eligible_flat_mae_bps": s["eligible_zero_sum"]/s["eligible"] if s["eligible"] else None,
             "eligible_bias_bps": s["eligible_bias_sum"]/s["eligible"] if s["eligible"] else None,
@@ -226,7 +232,7 @@ def evaluate(z, max_bytes=LIMIT):
             "limits":"Rolling forecasts overlap; archive retention, missing inputs and unresolved decisions affect denominators. No trading cost or skill certification."}
 
 def self_test():
-    f={"ready":True,"horizon_s":60,"at":100000,"target":160000,"track":"NONOVERLAP_TRAIN","anchor":100,"estimate_bps":1,"ridge_bps":1,"category_bps":2,"radius_bps":3}
+    f={"ready":True,"weight":0.25,"raw_estimate_bps":4,"horizon_s":60,"at":100000,"target":160000,"track":"NONOVERLAP_TRAIN","anchor":100,"estimate_bps":1,"ridge_bps":1,"category_bps":2,"radius_bps":3}
     row={"session":"fixture","market":"linear:BTCUSDT","at":100000,"auto_scalp":{"version":"fixture","decisions":[f],"outcomes":[]}}
     end={"session":"fixture","market":"linear:BTCUSDT","at":160000,"label_mid":100,"auto_scalp":{"version":"fixture","decisions":[],"outcomes":[{"forecast":f,"observed_at":160000,"status":"MATURED","actual_bps":0}]}}
     raw=("\n".join(map(json.dumps,(row,end)))+"\n").encode()
@@ -237,6 +243,7 @@ def self_test():
         z.writestr("manifest.json",json.dumps({"entries":[{"path":path,"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}]}))
     with zipfile.ZipFile(buf) as z:
         r=evaluate(z)
+        assert r["groups"][0]["eligible_raw_mae_bps"]==4 and not r["groups"][0]["counts"]["guard_mismatch"]
         assert r["groups"][0]["eligible_mae_bps"]==1 and r["groups"][0]["eligible_bias_bps"]==1
         assert r["groups"][0]["mae_bps"]==1 and r["groups"][0]["zero_mae_bps"]==0 and r["groups"][0]["counts"]["matured"]==1
     # Early abandonment releases its lane, an unconfirmed overlap does not.

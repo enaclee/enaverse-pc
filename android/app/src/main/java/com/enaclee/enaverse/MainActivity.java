@@ -187,6 +187,10 @@ public final class MainActivity extends Activity {
         });
         ViewCompat.requestApplyInsets(target);
     }
+    private void recordEndpoint(String market,long origin){
+        Engine owner=listening;
+        if(owner!=null)ui.post(()->{if(visible&&owner==listening)owner.chartEndpoint(market,origin);});
+    }
     private void saveViewport(){if(chart!=null){savedAnchor=chart.anchor();savedBars=chart.visibleBars();savedPriceScale=chart.priceScale();savedPriceCenter=chart.priceCenter();savedPriceExtent=chart.priceExtent();savedSelection=chart.selectedMinute();getPreferences(MODE_PRIVATE).edit().putInt("chartBars",savedBars).apply();}}
     private void toggleFull(){saveViewport();full=!full;if(!full){workspace=Workspace.MARKET;getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace.name()).apply();}setRequestedOrientation(full?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);build();render();}
     private static boolean activeMarket(String id){for(Market m:Market.activeDefaults())if(m.id.equals(id))return true;return false;}
@@ -321,7 +325,7 @@ public final class MainActivity extends Activity {
             layer.setOnClickListener(v->layerDialog());minus.setOnClickListener(v->chart.zoom(.75f));plus.setOnClickListener(v->chart.zoom(1.33f));exit.setOnClickListener(v->toggleFull());
             LinearLayout timeAndCalc=horizontal();header.addView(timeAndCalc);LinearLayout times=column();timeAndCalc.addView(times,new LinearLayout.LayoutParams(0,-2,1));toolbar(times);
             Button lower=smallControl("Расчёты ↓");timeAndCalc.addView(lower);
-            chart=new MarketChart(this);chart.update(null,dark);chart.setTag("market-chart");chart.setContentDescription("График рынка; касание — свеча; масштаб двумя пальцами; двойное касание — к текущей цене");
+            chart=new MarketChart(this);chart.onDrawn(this::recordEndpoint);chart.update(null,dark);chart.setTag("market-chart");chart.setContentDescription("График рынка; касание — свеча; масштаб двумя пальцами; двойное касание — к текущей цене");
             chart.expanded(true);chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);
             LinearLayout plot=horizontal();root.addView(plot,new LinearLayout.LayoutParams(-1,dp(260)));plot.addView(chart,new LinearLayout.LayoutParams(0,-1,1));addStudyRail(plot);
             fullInfo=text("",DesignSystem.BODY,false);fullInfo.setPadding(dp(DesignSystem.S),dp(DesignSystem.M),dp(DesignSystem.S),dp(DesignSystem.M));fullInfo.setBackground(shape(surface(),border(),DesignSystem.CARD_RADIUS));section(root,fullInfo,-2);
@@ -359,7 +363,7 @@ public final class MainActivity extends Activity {
         LinearLayout quote=horizontal();price=text("—",DesignSystem.PRICE,false);price.setTypeface(null,Typeface.BOLD);quote.addView(price,new LinearLayout.LayoutParams(0,-2,1));quoteNote=text("Нет котировки",DesignSystem.CAPTION,true);quoteNote.setMaxWidth(dp(Math.max(100,widthDp()/3)));quoteNote.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);quote.addView(quoteNote);section(root,quote,-2);
         marketFacts=text("Ожидание данных",14,false);marketUnknown=text("",12,true);
         toolbar(root);
-        chart=new MarketChart(this);chart.update(null,dark);chart.setTag("market-chart");chart.setContentDescription("График рынка; масштаб двумя пальцами; двойное касание — к текущей цене");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);section(root,chart,DesignSystem.portraitChartHeight(widthDp(),getResources().getConfiguration().screenHeightDp));
+        chart=new MarketChart(this);chart.onDrawn(this::recordEndpoint);chart.update(null,dark);chart.setTag("market-chart");chart.setContentDescription("График рынка; масштаб двумя пальцами; двойное касание — к текущей цене");chart.interval(interval);chart.restoreViewport(savedAnchor,savedBars,savedSelection);chart.restorePriceScale(savedPriceScale);chart.restoreManualPrice(savedPriceCenter,savedPriceExtent);syncChartMode();chart.onSelection(this::render);section(root,chart,DesignSystem.portraitChartHeight(widthDp(),getResources().getConfiguration().screenHeightDp));
 
         scalpInfo=text("Ожидание свежих данных",DesignSystem.BODY,false);LinearLayout quick=card("Скальпинг · 1 минута");quick.addView(scalpInfo);
         Button explain=smallControl("Как идёт обучение");
@@ -367,9 +371,10 @@ public final class MainActivity extends Activity {
             Engine.View view=lastView;
             String detail=view!=null&&view.market.id.equals(selected)?MarketPresentation.autoScalp(view,System.currentTimeMillis()):"Сначала запустите анализ на минутном графике.";
             dialog().setTitle("Обучение · "+selected).setMessage(
-                "Приложение сравнивает оценку с ценой через минуту. По завершённым наблюдениям оно обновляет модель. Пропуски не считаются ошибками.\n\n"+
+                "Приложение проверяет цену через 15, 30 и 60 секунд. В статистику ошибок входят готовые оценки. Обучение использует и завершённые учебные примеры.\n\n"+
                 "Чем меньше средняя ошибка, тем лучше. Для сравнения берётся вариант, при котором цена не меняется. 1 б.п. = 0,01 %.\n\n"+
-                "Если качество падает, алгоритм может сменить модель или скрыть линию. Точность на будущих данных не гарантирована.\n\n"+detail)
+                "Когда направление не подтверждено, важнее разброс цен. Время до закрытия свечи и горизонт оценки от текущей цены могут различаться.\n\n"+detail)
+                .setNeutralButton("Все рынки",(d,which)->showAllLearning())
                 .setPositiveButton("Закрыть",null).show();
         });
         quick.addView(explain);
@@ -440,6 +445,18 @@ public final class MainActivity extends Activity {
         if(active==null)return;String asset=active.asset;StringBuilder key=new StringBuilder(asset);for(Market m:markets)if(m.asset.equals(asset))key.append("|").append(m.id);
         if(!key.toString().equals(sourceKey)){sourceKey=key.toString();sourceRow.removeAllViews();sources.clear();for(Market m:markets)if(m.asset.equals(asset)){Button b=btn(m.symbol+" · "+(m.category.equals("spot")?"спот":"фьючерс"));b.setOnClickListener(v->choose(m.id));sources.put(m.id,b);addButton(sourceRow,b);}}
         for(Map.Entry<String,Button> e:assets.entrySet())style(e.getValue(),e.getKey().equals(asset));for(Map.Entry<String,Button> e:sources.entrySet())style(e.getValue(),e.getKey().equals(id));
+    }
+    private void showAllLearning(){
+        Engine source=engine();
+        if(source==null){Toast.makeText(this,"Сначала запустите анализ",Toast.LENGTH_SHORT).show();return;}
+        snapshots.execute(()->{
+            String table;
+            try{table=MarketPresentation.progressTable(source.learningProgress(),System.currentTimeMillis());}
+            catch(org.json.JSONException|RuntimeException ex){table="Нет сводки текущего сеанса";}
+            String report=table;
+            ui.post(()->{if(visible&&!isDestroyed()&&source==engine())dialog().setTitle("Обучение по рынкам")
+                .setMessage(report).setPositiveButton("Закрыть",null).show();});
+        });
     }
     private void refreshExportSpace(){
         TextView target=exportSpace;

@@ -8,7 +8,7 @@ public final class AutoScalpAudit {
     // Aggregate live labels independently from overlapping screen updates and replay.
     private static final class Results{
         long n,missing,ready,hits,closer,worse;
-        double abs,base,signed;
+        double abs,base,signed,raw;long reduced;
         final Map<String,Integer> reasons=new TreeMap<>();
         void observe(AutoScalp.Outcome o){
             if(!"MATURED".equals(o.status)||!Double.isFinite(o.actualBps)){
@@ -17,13 +17,15 @@ public final class AutoScalpAudit {
             n++;
             if(!o.forecast.ready())return;
             ready++;double diff=o.forecast.estimateBps-o.actualBps,err=Math.abs(diff),zero=Math.abs(o.actualBps);
-            abs+=err;base+=zero;signed+=diff;
+            abs+=err;base+=zero;signed+=diff;raw+=Math.abs(o.forecast.rawEstimateBps-o.actualBps);
+            if(o.forecast.guard.weight<1)reduced++;
             if(err<=o.forecast.radiusBps)hits++;
             if(err<zero)closer++;else if(err>zero)worse++;
         }
         JSONObject json()throws JSONException{
             return new JSONObject().put("matured",n).put("missing",missing).put("missing_reasons",new JSONObject(reasons))
                 .put("eligible",ready).put("interval_hits",hits).put("closer_than_flat",closer).put("worse_than_flat",worse)
+                .put("reduced_weight",reduced).put("raw_mae_bps",ready==0?JSONObject.NULL:raw/ready)
                 .put("mae_bps",ready==0?JSONObject.NULL:abs/ready).put("flat_mae_bps",ready==0?JSONObject.NULL:base/ready)
                 .put("bias_estimate_minus_actual_bps",ready==0?JSONObject.NULL:signed/ready);
         }
@@ -40,22 +42,30 @@ public final class AutoScalpAudit {
         return r.state==LivePressure.State.WARMING?InputGap.INCOMPLETE_WINDOW:InputGap.INVALID_FEATURES;
     }
     private static final class Stats{
-        long rows,noInput,storage,resources,gaps,maxGap,prior=-1,failed,checkpoints;
-        String state="NO_DATA",memory="NOT_LOADED";
+        long rows,noInput,storage,resources,gaps,maxGap,prior=-1,failed,checkpoints,drawCount;
+        final Results drawn=new Results();
+        final LinkedHashSet<Long> awaiting=new LinkedHashSet<>();
+        String state="NO_DATA",memory="NOT_LOADED",lastReason="STARTING";
         int trained,calibrated;
-        final Results independent=new Results(),rolling=new Results();
+        final Results independent=new Results(),rolling=new Results(),short15=new Results(),short30=new Results();
         final Map<String,Results> byKind=new TreeMap<>();
         final Map<String,Integer> inputGaps=new TreeMap<>();
         final Map<String,Results> byModel=new TreeMap<>();
         void accept(AutoScalp.Frame frame,InputGap gap){
             rows++;
+            lastReason=frame.kind==null?(gap==null?InputGap.UNKNOWN:gap).name():"AVAILABLE";
             if(frame.kind==null){noInput++;inputGaps.merge((gap==null?InputGap.UNKNOWN:gap).name(),1,Integer::sum);}
             if(prior>=0){long dt=frame.at-prior;if(dt>AutoScalp.MAX_GAP)gaps++;maxGap=Math.max(maxGap,dt);}
             prior=frame.at;state=frame.qualityState;
             AutoScalp.Score score=frame.scores.get(frame.scores.size()-1);
             trained=score.ridgeTrainN;calibrated=score.ridgeCalN;
-            for(AutoScalp.Outcome o:frame.outcomes)if(o.forecast.horizon==AutoScalp.PRIMARY){
-                if(o.forecast.rolling)rolling.observe(o);
+            for(AutoScalp.Outcome o:frame.outcomes){
+                if(o.forecast.horizon==15){short15.observe(o);continue;}
+                if(o.forecast.horizon==30){short30.observe(o);continue;}
+                if(o.forecast.rolling){
+                    rolling.observe(o);
+                    if(awaiting.remove(o.forecast.at))drawn.observe(o);
+                }
                 else{
                     independent.observe(o);
                     byKind.computeIfAbsent(o.forecast.kind.name(),k->new Results()).observe(o);
@@ -69,10 +79,12 @@ public final class AutoScalpAudit {
             for(Map.Entry<String,Results> e:byKind.entrySet())groups.put(e.getKey(),e.getValue().json());
             return new JSONObject().put("market",id).put("samples",rows).put("no_input",noInput).put("no_input_reasons",new JSONObject(inputGaps)).put("by_model",models)
                 .put("failed",failed).put("storage_pauses",storage).put("resource_pauses",resources)
-                .put("last_at",prior).put("max_gap_ms",maxGap).put("continuity_gaps",gaps)
+                .put("last_input",lastReason).put("last_at",prior).put("max_gap_ms",maxGap).put("continuity_gaps",gaps)
                 .put("quality",state).put("memory_start",memory).put("memory_saved",checkpoints)
                 .put("ridge_train_n",trained).put("ridge_calibration_n",calibrated)
-                .put("nonoverlap_60s",independent.json()).put("by_flow_kind",groups).put("rolling_60s",rolling.json());
+                .put("nonoverlap_15s",short15.json()).put("nonoverlap_30s",short30.json()).put("nonoverlap_60s",independent.json()).put("by_flow_kind",groups).put("rolling_60s",rolling.json())
+                .put("drawn_60s",drawn.json().put("unique_draws",drawCount).put("pending",awaiting.size())
+                    .put("scope","CPU endpoint inside visible rectangle, deduplicated rolling forecasts. Does not verify GPU, user attention or independent samples."));
         }
     }
     private final Map<String,Stats> breakdown=new TreeMap<>();
@@ -85,6 +97,7 @@ public final class AutoScalpAudit {
         for(Market m:Market.activeDefaults())rows.put(stats(m.id).json(m.id));
         return rows;
     }
+    public synchronized JSONArray progress()throws JSONException{return byMarket();}
     private final String session;
     private final long started;
     private long attempts,saved,failed,skipped,missingSlots,clockRegressions,invalidInputs,memoryFailed,memorySaved,first=-1,last=-1,evictedErrors,pendingEvicted,retentionWarnings,decisions,outcomes,orphanOutcomes;
@@ -100,6 +113,14 @@ public final class AutoScalpAudit {
         last=at;
     }
     public synchronized void skip(){skipped++;}
+    public synchronized void endpoint(String market,long origin){
+        if(!pending.containsKey(market+":"+AutoScalp.PRIMARY+":"+origin+":true"))return;
+        Stats s=stats(market);
+        if(s.awaiting.add(origin)){
+            s.drawCount++;
+            if(s.awaiting.size()>128)s.awaiting.remove(s.awaiting.iterator().next());
+        }
+    }
     private static String key(String market,AutoScalp.Forecast f){return market+":"+f.horizon+":"+f.at+":"+f.rolling;}
     public synchronized void saved(String market,long generation,AutoScalp.Frame frame,long duration,boolean retentionWarning){
         saved(market,generation,frame,duration,retentionWarning,InputGap.UNKNOWN);

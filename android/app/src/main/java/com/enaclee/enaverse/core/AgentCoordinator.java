@@ -30,8 +30,21 @@ public final class AgentCoordinator implements AutoCloseable {
             consecutiveDeferrals=0;research.run(laboratory);
         },2,2,TimeUnit.SECONDS);
     }
+    /** Only one outstanding job, shared executor, bounded queue independent of market count. */
+    public synchronized void scheduleMinutes(Runnable work,java.util.function.IntSupplier budget){
+        if(!started||closed||minutesScheduled)throw new IllegalStateException("minute worker lifecycle");
+        minutesScheduled=true;
+        analytics.executor.scheduleWithFixedDelay(()->analytics.run(()->{
+            int mode=budget.getAsInt();
+            if(mode<0||mode>=2){minutePauses.incrementAndGet();return;}
+            if(live.age()>1000){minuteDeferrals.incrementAndGet();return;}
+            work.run();
+        }),500,350,TimeUnit.MILLISECONDS);
+    }
+    private boolean minutesScheduled;
+    private final AtomicLong minutePauses=new AtomicLong(),minuteDeferrals=new AtomicLong();
     public String report(){return "Агенты: AutoScalp · "+live.report()+"\nАналитика/архив · "+analytics.report()+"\nИсследования · "+research.report()+" · deferrals="+deferrals.get()+" · resource pauses="+resourcePauses.get()+" · policy errors="+policyErrors.get()+" · budget="+budgetMode;}
-    public org.json.JSONObject json()throws org.json.JSONException{return new org.json.JSONObject().put("live",live.json()).put("analytics",analytics.json()).put("research",research.json()).put("deferrals",deferrals.get()).put("resource_pauses",resourcePauses.get()).put("policy_errors",policyErrors.get()).put("resource_mode",budgetMode);}
+    public org.json.JSONObject json()throws org.json.JSONException{return new org.json.JSONObject().put("minute_pauses",minutePauses.get()).put("minute_deferrals",minuteDeferrals.get()).put("live",live.json()).put("analytics",analytics.json()).put("research",research.json()).put("deferrals",deferrals.get()).put("resource_pauses",resourcePauses.get()).put("policy_errors",policyErrors.get()).put("resource_mode",budgetMode);}
     public boolean terminated(){return live.executor.isTerminated()&&analytics.executor.isTerminated()&&research.executor.isTerminated();}
     public void close(){
         synchronized(this){if(!closed){closed=true;live.executor.shutdownNow();analytics.executor.shutdownNow();research.executor.shutdownNow();}}

@@ -77,12 +77,13 @@ public final class MarketPresentation{
         }
     }
     public static String autoDirection(AutoScalp.Forecast f){
+        if(!f.guard.supported)return "Направление не подтверждено";
         double spread=f.features()[3]*5;
         return Math.abs(f.estimateBps)<=spread?"В пределах спреда":f.estimateBps>0?"Сценарий вверх":"Сценарий вниз";
     }
     public static String autoFactors(AutoScalp.Forecast f,int count){
         double[] terms=f.contributions();
-        if(terms.length==0)return "Ист. среднее по категории "+f.kind.name()+" · n="+f.categoryN;
+        if(terms.length==0)return "Модель по категории "+f.kind.name()+" · n="+f.categoryN;
         Integer[] order=new Integer[terms.length];for(int i=0;i<terms.length;i++)order[i]=i;
         java.util.Arrays.sort(order,(a,b)->Double.compare(Math.abs(terms[b]),Math.abs(terms[a])));
         StringBuilder text=new StringBuilder();for(int i=0;i<Math.min(count,order.length);i++){int k=order[i];if(i>0)text.append(" · ");text.append(MinuteRidge.GROUPS[k]).append(String.format(Locale.US," %+.2f",terms[k]));}
@@ -124,19 +125,64 @@ public final class MarketPresentation{
             default:return "Нет свежего входа";
         }
     }
+    public static String progressTable(JSONArray rows,long now)throws JSONException{
+        StringBuilder text=new StringBuilder("Результаты за сеанс · 60 с\nГотовые / все завершённые. Ошибка в б.п. рядом с вариантом без изменения цены.\n");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i),scores=row.getJSONObject("nonoverlap_60s");
+            String id=row.getString("market");
+            text.append("\n").append(id.substring(id.indexOf(':')+1).replace("USDT",""))
+                .append(id.startsWith("spot:")?" · спот":" · бессрочный")
+                .append("    ").append(scores.getInt("eligible")).append(" / ").append(scores.getInt("matured"));
+            if(scores.getInt("eligible")>0)text.append(String.format(Locale.US,"  ·  %.2f / %.2f",scores.getDouble("mae_bps"),scores.getDouble("flat_mae_bps")));
+            long at=row.getLong("last_at");
+            String state;
+            if(at<0)state="Ожидание запуска";
+            else if(now<at||now-at>AutoScalp.MAX_GAP)state="Нет свежей выборки";
+            else switch(row.optString("last_input")){
+                case "TOO_FEW_TRADES":state="Мало сделок за 5 с";break;
+                case "INSTRUMENT_UNCONFIRMED":state="Проверка инструмента";break;
+                case "UNCERTAIN_TRADES":state="Объём требует проверки";break;
+                case "INGRESS_GAP":state="Разрыв потока";break;
+                case "L1_UNAVAILABLE_OR_SKEWED":state="Ожидание стакана";break;
+                case "NO_FRESH_QUOTE":state="Ожидание цены";break;
+                case "AVAILABLE":state=autoQuality(row.optString("quality"));break;
+                default:state="Ждём полное окно";
+            }
+            text.append("\n").append(state).append(" · в памяти ").append(row.getInt("ridge_train_n")).append("\n");
+        }
+        return text.toString();
+    }
+    public static String readyScore(AutoScalp.Score score){
+        String count="Проверено "+score.n+" · из них готовых "+score.rangeN+" · пропусков "+score.missing;
+        if(score.rangeN==0)return count;
+        return count+String.format(Locale.US,"\nОшибка готовых оценок %.2f б.п. · без изменения %.2f б.п.",score.eligibleMae,score.eligibleFlatMae)
+            +(score.rangeN<30?"\nПока мало результатов для сравнения.":score.eligibleMae>=score.eligibleFlatMae?"\nБазовая оценка пока не хуже.":"");
+    }
     public static String learningBrief(Engine.View v,long now){
         if(v==null)return "Запустите анализ для сбора наблюдений";
-        AutoScalpDisplay display=AutoScalpDisplay.from(v,now,android.os.SystemClock.elapsedRealtime());
+        long elapsed=android.os.SystemClock.elapsedRealtime();
+        AutoScalpDisplay display=AutoScalpDisplay.from(v,now,elapsed);
         AutoScalp.Frame frame=v.autoScalp;AutoScalp.Forecast f=display.forecast;
-        String title=f==null?display.detail:"Оценка через минуту · "+price(f.center())+"\nДиапазон "+price(f.low())+" — "+price(f.high());
+        MinuteLab.Result ref=AutoScalpDisplay.reference(v,now,elapsed);
+        String title=f==null?display.detail:display.detail+"\nЧерез "+Math.max(1,(f.target-now+999)/1000)+" с · "+price(f.low())+" — "+price(f.high());
+        if(f==null&&ref!=null){
+            boolean outside=v.quote.mid()<ref.low()||v.quote.mid()>ref.high();
+            title+="\nИсторический разброс к закрытию M1\n"+price(ref.low())+" — "+price(ref.high())
+                +(outside?" · цена уже вне него":"")+"\nЭто ориентир по свечам, без направления.";
+        }
         if(frame==null||now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return title;
         AutoScalp.Score score=frame.scores.get(frame.scores.size()-1);
-        String note;
-        if("DEGRADED_PAUSE".equals(frame.qualityState))note="Ошибки выросли. Линия скрыта, наблюдения продолжаются.";
-        else if("CATEGORY_FALLBACK".equals(frame.qualityState))note="По недавним ошибкам выбрана более простая модель.";
-        else if(score.n==0)note="Ждём первую завершённую минуту с непрерывными данными.";
-        else note="За сеанс проверено минутных оценок — "+score.n+". Пропущено — "+score.missing+".";
-        return title+"\n"+note+(score.n==0?"":String.format(Locale.US,"\nСредняя ошибка %.2f б.п. У неизменной цены %.2f б.п.",score.modelMae,score.zeroMae));
+        return title+"\n"+readyScore(score);
+    }
+    private static String researchLabel(String name){
+        return name.equals("CONTINUATION")?"продолжение":name.equals("REVERSAL")?"разворот":"медиана похожих состояний";
+    }
+    private static String researchBrief(MinuteLab.Result ref){
+        if(ref==null)return "\nM1 · нет свежего расчёта по истории.";
+        return "\n\nПроверка по закрытым M1 · "+ref.training+" примеров"
+            +"\nВ фоне проверяется "+researchLabel(ref.strategy)+"."
+            +String.format(Locale.US,"\nОшибка на %d отложенных минутах %.2f б.п. · без изменения %.2f б.п.",MinuteLab.TEST,ref.testMae,ref.flatMae)
+            +"\nВ пределах разброса "+ref.hits+" из "+MinuteLab.TEST+". Ориентир от прошлого закрытия. Результаты отделены от живых оценок.";
     }
     public static String autoScalp(Engine.View v,long now){
         if(v==null)return "AutoScalp: нет данных";
@@ -145,6 +191,7 @@ public final class MarketPresentation{
         AutoScalp.Frame frame=v.autoScalp;
         StringBuilder out=new StringBuilder("AutoScalp +60с · ").append(autoKind(sample)).append("\nЭкспериментальная оценка, не подтверждённый прогноз");
         AutoScalpDisplay display=AutoScalpDisplay.from(v,now,android.os.SystemClock.elapsedRealtime());
+        out.append(researchBrief(AutoScalpDisplay.reference(v,now,android.os.SystemClock.elapsedRealtime()))).append("\n");
         if(frame==null||now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return out.append("\n").append(display.detail).toString();
         int i=AutoScalp.HORIZONS.length-1;AutoScalp.Forecast f=display.forecast;AutoScalp.Score score=frame.scores.get(i);
         if(f!=null)out.append("\n").append(autoDirection(f)).append(" · цель: ").append(price(f.center())).append(" · ").append(price(f.low())).append("–").append(price(f.high())).append(" · ").append(f.model).append("\nВклад в оценку: ").append(autoFactors(f,7)).append("\nВклады модели не доказывают причинность.");
@@ -152,10 +199,16 @@ public final class MarketPresentation{
         out.append("\nКонтроль: ").append(autoQuality(frame.qualityState)).append(" · n=").append(frame.recentN).append(" · текущий режим n=").append(frame.recentKindN);
         if(frame.recentN>0)out.append(String.format(Locale.US,"\nНедавние ошибки Ridge / категории / ноль: %.2f / %.2f / %.2f б.п.",frame.recentRidgeMae,frame.recentCategoryMae,frame.recentZeroMae));
         if(frame.recentIntervalN>0)out.append("\nНедавнее покрытие контрольных интервалов: ").append(frame.recentHits).append("/").append(frame.recentIntervalN);
+        if(f!=null&&!f.guard.supported)out.append("\nСдвиг от текущей цены уменьшен в 4 раза. Устойчивого преимущества не видно.");
         if(f!=null)out.append("\nКалибровка: ").append(f.intervalScope.equals("FLOW_KIND")?"по состоянию потока":"общая").append(" · n=").append(f.calibrationN);
         out.append("\nОбучение M1: ").append(score.ridgeTrainN).append("/").append(MinuteRidge.MIN_TRAIN).append(" · калибровка ").append(score.ridgeCalN).append("/").append(AutoScalp.MIN_CAL);
-        out.append("\nНеперекрывающиеся: ").append(score.n).append(" · пропущено ").append(score.missing);
-        if(score.n>0)out.append(String.format(Locale.US," · MAE %.2f / ноль %.2f б.п.",score.modelMae,score.zeroMae));
+        out.append("\n").append(readyScore(score));
+        if(score.rangeN>0)out.append(String.format(Locale.US,"\nБез ослабления %.2f б.п.",score.eligibleRawMae));
+        for(int j=0;j<2;j++){
+            AutoScalp.Score shortScore=frame.scores.get(j);
+            out.append("\n\n").append(AutoScalp.HORIZONS[j]).append(" с · ").append(readyScore(shortScore));
+        }
+        out.append("\n\nПроверки 60 с");
         if(score.ridgeMatchedN>0)out.append(String.format(Locale.US,"\nRidge / категории / ноль: %.2f / %.2f / %.2f б.п. (n=%d)",score.ridgeMae,score.ridgeCategoryMae,score.ridgeZeroMae,score.ridgeMatchedN));
         if(score.rangeN>0)out.append("\nПокрытие ").append(score.hits).append("/").append(score.rangeN);
         out.append("\nСкользящие (зависимые): ").append(frame.rollingMatured).append(" · пропущено ").append(frame.rollingMissing);

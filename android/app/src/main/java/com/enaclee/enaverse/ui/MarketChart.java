@@ -16,6 +16,12 @@ public final class MarketChart extends View{
     private boolean footprintLayer=false,heatmapLayer=false;private long lastGroupTicks;
     private com.enaclee.enaverse.data.ChartEvidence chartEvidence,pendingEvidence;
     private long selectedMinute=-1,chartFirst=0,chartSpan=0,anchor=Long.MAX_VALUE;
+    public interface DrawListener {void drawn(String market,long origin);}
+    private DrawListener drawListener;
+    private long lastReportedOrigin=-1;
+    private String lastReportedMarket="";
+    private final Rect visibleRect=new Rect();
+    public void onDrawn(DrawListener listener){drawListener=listener;}
     private long autoDrawAt=-1,autoDrawOrigin=-1;private String autoDrawState="NOT_DRAWN",autoDrawMarket="";private int autoEventCount;
     private int interval=60;private double visibleBars=55,priceScale=1;private boolean expanded;private int displayedPrints;
     private ChartViewport.Time timeViewport;
@@ -241,6 +247,7 @@ public final class MarketChart extends View{
         float pane=oldPane+autoPane;boolean panel=oldPane>0;
         final float top=baseTop+(auto?26*d:0);
         AutoScalpDisplay autoDisplay=auto?AutoScalpDisplay.from(s,now,android.os.SystemClock.elapsedRealtime()):null;
+        MinuteLab.Result reference=auto&&autoDisplay.forecast==null?AutoScalpDisplay.reference(s,now,android.os.SystemClock.elapsedRealtime()):null;
         float gutter=profileLayer?Math.min(76*d,Math.max(0,(w-axis-left)*.22f)):0;
         float split=w-axis-pane-gutter,priceAxis=split+gutter+autoPane,right=priceAxis+axis;
         if(split<=left||bottom<=top)return;
@@ -263,6 +270,7 @@ public final class MarketChart extends View{
             if(range&&positive(a.rangeLow)&&positive(a.rangeHigh)){low=Math.min(low,a.rangeLow);high=Math.max(high,a.rangeHigh);}
         }
         if(vwap)for(ChartStudies.Weighted a:weighted)if(a.at>=start&&a.at<end&&positive(a.value)){low=Math.min(low,a.value);high=Math.max(high,a.value);}
+        if(reference!=null){low=Math.min(low,reference.low());high=Math.max(high,reference.high());}
         if(autoDisplay!=null&&autoDisplay.forecast!=null){low=Math.min(low,autoDisplay.forecast.low());high=Math.max(high,autoDisplay.forecast.high());}
         ChartViewport.Price pv=manualPrice==null?ChartViewport.Price.auto(low,high,priceScale):manualPrice;
         lastPrice=pv;final double floor=pv.floor(),extent=pv.extent;
@@ -423,7 +431,7 @@ public final class MarketChart extends View{
             }
             p.setTextSize(9*d);text(c,p.measureText(detail)<split-left?detail:legend,left,top-4*d,9*d,soft());
         }
-        if(auto)drawAutoScalp(c,autoDisplay,now,left,split+gutter,priceAxis,top,bottom,d,tv,pv);
+        if(auto)drawAutoScalp(c,autoDisplay,reference,now,left,split+gutter,priceAxis,top,bottom,d,tv,pv);
         if(validatedForecastDisplay()&&!panel&&scalp&&interval==60&&live&&scenarioLayer){
             String state=current?"Панель: мало места":s.scenarioState==ScenarioGuard.State.CONFLICT||s.scenarioState==ScenarioGuard.State.SESSION_RESET||s.scenarioState==ScenarioGuard.State.SELECTION_CHANGED?"Сценарий снят":s.scenarioState==ScenarioGuard.State.EXPIRED?"Сценарий устарел":"Сценарий недоступен";
             text(c,state,left,top-6*d,10*d,soft());
@@ -453,14 +461,26 @@ public final class MarketChart extends View{
     public static float projectionWidth(float available,float d,boolean active){
         return active&&d>0&&available>=180*d?Math.min(150*d,Math.max(64*d,available*.26f)):0;
     }
-    private void drawAutoScalp(Canvas c,AutoScalpDisplay display,long now,float left,float start,float end,float top,float bottom,float d,ChartViewport.Time tv,ChartViewport.Price pv){
+    private void drawAutoScalp(Canvas c,AutoScalpDisplay display,MinuteLab.Result ref,long now,float left,float start,float end,float top,float bottom,float d,ChartViewport.Time tv,ChartViewport.Price pv){
         autoDrawState=display.state;autoDrawOrigin=display.forecast==null?-1:display.forecast.at;
         c.save();c.clipRect(left,0,getWidth(),top);
-        text(c,"AutoScalp +60с · эксперимент",left,14*d,10*d,ink());
+        text(c,ref==null?"AutoScalp +60с · эксперимент":"M1 · разброс по истории",left,14*d,10*d,ink());
         text(c,display.detail,left,28*d,9*d,soft());c.restore();
-        if(end-start<24*d)return;
+        if(end-start<24*d){autoDrawState="NO_PANE";autoDrawOrigin=-1;return;}
         p.setColor(dark?0x405480a0:0x155480a0);c.drawRect(start,top,end,bottom,p);
         line(c,start,top,start,bottom,soft(),1,true);
+        if(ref!=null){
+            autoDrawState="M1_REFERENCE_"+display.state;
+            float yHigh=pv.y(ref.high(),top,bottom),yLow=pv.y(ref.low(),top,bottom);
+            c.save();c.clipRect(start,top,end,bottom);
+            p.setStyle(Paint.Style.FILL);p.setColor(dark?0x404eb6be:0x30558a96);
+            c.drawRect(start+2*d,yHigh,end-2*d,yLow,p);
+            line(c,start+2*d,yHigh,end-2*d,yHigh,soft(),1,true);
+            line(c,start+2*d,yLow,end-2*d,yLow,soft(),1,true);
+            text(c,"История M1",start+3*d,top+12*d,8*d,ink());
+            text(c,"до "+Math.max(1,(ref.target-now+999)/1000)+" с",start+3*d,top+23*d,8*d,soft());
+            c.restore();text(c,"закрытие",start+3*d,bottom+13*d,8*d,soft());return;
+        }
         text(c,"+60с",start+4*d,bottom+13*d,9*d,soft());
         AutoScalp.Forecast f=display.forecast;if(f==null){text(c,"Ожидание",start+4*d,top+14*d,8*d,soft());return;}
         // Endpoint estimate, NOT an invented sequence of future ticks. Future time is expanded.
@@ -469,8 +489,15 @@ public final class MarketChart extends View{
         c.save();c.clipRect(left,top,end,bottom);
         band.reset();band.moveTo(x0,y0);band.lineTo(x1,pv.y(f.high(),top,bottom));band.lineTo(x1,pv.y(f.low(),top,bottom));band.close();
         p.setColor(dark?0x306f9fc9:0x20507090);c.drawPath(band,p);
-        line(c,x0,y0,x1,y1,DesignSystem.accent(dark),1.6f*d,true);
-        p.setColor(DesignSystem.accent(dark));c.drawCircle(x1,y1,2.6f*d,p);c.restore();
+        int tint=f.guard.supported?DesignSystem.accent(dark):soft();
+        line(c,x0,y0,x1,y1,tint,1.6f*d,true);
+        p.setColor(tint);c.drawCircle(x1,y1,2.6f*d,p);c.restore();
+        if(y1<top||y1>bottom)autoDrawState="ENDPOINT_OUTSIDE_SCALE";
+        else if(drawListener!=null&&(f.at!=lastReportedOrigin||!lastReportedMarket.equals(autoDrawMarket))
+                &&getLocalVisibleRect(visibleRect)&&visibleRect.contains((int)x1,(int)y1)){
+            lastReportedOrigin=f.at;lastReportedMarket=autoDrawMarket;
+            drawListener.drawn(autoDrawMarket,f.at);
+        }
         text(c,"через "+Math.max(0,(f.target-now+999)/1000)+"с",start+3*d,top+12*d,8*d,soft());
     }
     private void drawStudies(Canvas c,ChartViewport.Time tv,ChartViewport.Price pv,float top,float bottom,float d){

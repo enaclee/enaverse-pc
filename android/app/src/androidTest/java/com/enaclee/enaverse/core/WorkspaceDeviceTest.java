@@ -185,6 +185,37 @@ public class WorkspaceDeviceTest{
         try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(x),"Проверка заметки");JSONArray rows=com.enaclee.enaverse.data.ObservationNotes.read(isolated);assertEquals(1,rows.length());assertEquals("USER_NOTE_NOT_MODEL_EVIDENCE",rows.getJSONObject(0).getString("role"));assertEquals("linear:BTCUSDT",rows.getJSONObject(0).getJSONObject("observation").getString("market"));try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(y),"");fail();}catch(IllegalArgumentException expected){}}
         finally{c.deleteSharedPreferences("workspace-observations-v1-"+suffix);}
     }
+    @Test public void closedMinuteAgentPublishesOnceAndRejectsConflictedOrigin()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String db="isolated-m1-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long end=System.currentTimeMillis()/MIN*MIN-MIN,now=end+3000;
+        try(Engine engine=new Engine(c,db,db+".evidence")){
+            engine.quiesceForFinalSnapshot();
+            List<Market.Bar> rows=new ArrayList<>();
+            for(int i=900;i>0;i--){
+                double v=100+Math.cos(i*.13);
+                rows.add(new Market.Bar(end-i*MIN,v,v+.25,v-.25,v,2));
+            }
+            engine.backfill(id,rows,now,0);
+            engine.trainNextMinute(()->now);
+            assertNull(engine.view(id,now).minuteLab);
+            long elapsed=android.os.SystemClock.elapsedRealtime();
+            JSONObject instrument=new JSONObject().put("category","linear").put("list",new org.json.JSONArray().put(new JSONObject().put("symbol","BTCUSDT").put("baseCoin","BTC").put("quoteCoin","USDT").put("settleCoin","USDT").put("status","Trading").put("contractType","LinearPerpetual").put("priceFilter",new JSONObject().put("tickSize","0.1")).put("lotSizeFilter",new JSONObject().put("qtyStep","0.001"))));
+            engine.instrumentResult(id,InstrumentRegistry.parseExact("linear","BTCUSDT",instrument,now,elapsed),InstrumentRegistry.Fetch.FOUND,now);
+            engine.trainNextMinute(()->now);
+            Engine.View view=engine.view(id,now);
+            assertNotNull(view.minuteLab);assertEquals(519,view.minuteLab.training);
+            assertNull(com.enaclee.enaverse.ui.AutoScalpDisplay.reference(view,now,elapsed));
+            engine.trainNextMinute(()->now);
+            assertSame(view.minuteLab,engine.view(id,now).minuteLab);
+            assertTrue(engine.learningProgress().length()>=12);
+            Market.Bar other=new Market.Bar(end-MIN,101,102,100,101,3);
+            assertEquals(FeedTelemetry.Outcome.REJECTED,engine.candle(id,other,true,now,0));
+            assertNull(engine.view(id,now).minuteLab);
+            engine.trainNextMinute(()->now);
+            assertNull(engine.view(id,now).minuteLab);
+        }finally{for(String file:c.databaseList())if(file.startsWith(db))c.deleteDatabase(file);}
+    }
     @Test public void nativeChartDrawAndGesturesOnIsolatedObservedFixture()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
         String db="chart-fixture-"+UUID.randomUUID()+".db",evidence=db+".evidence";String id="linear:BTCUSDT";

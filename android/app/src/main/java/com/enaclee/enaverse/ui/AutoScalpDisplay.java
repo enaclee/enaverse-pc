@@ -5,6 +5,20 @@ public final class AutoScalpDisplay {
     public final AutoScalp.Forecast forecast;
     public final String state,detail;
     private AutoScalpDisplay(AutoScalp.Forecast f,String state,String detail){forecast=f;this.state=state;this.detail=detail;}
+    public static MinuteLab.Result reference(Engine.View v,long now,long elapsed){
+        if(v==null||v.minuteLab==null||!v.minuteLab.current(now)||!v.analysisPause.isEmpty()
+            ||!v.instrument.confirmed(now,elapsed)||v.quote==null||v.quote.publishedAt>now
+            ||v.quote.age(now,elapsed)>2000||v.bars.isEmpty()
+            ||v.bars.get(v.bars.size()-1).t+Market.MIN!=v.minuteLab.origin)return null;
+        return v.minuteLab;
+    }
+    public static String progress(AutoScalp.Forecast f){
+        int need=Math.max(0,AutoScalp.MIN_CAL-f.calibrationN);
+        int group=Math.max(0,AutoScalp.MIN_CATEGORY-f.categoryN);
+        if(need>0)return "Калибровка "+f.calibrationN+"/"+AutoScalp.MIN_CAL+" · осталось "+need;
+        if(group>0)return "Этому режиму нужно ещё "+group+" набл. ("+f.categoryN+"/"+AutoScalp.MIN_CATEGORY+")";
+        return "Проверка допустимого диапазона";
+    }
     public static AutoScalpDisplay from(Engine.View v,long now,long elapsed){
         if(v==null)return select(null,null,now,"Нет данных рынка");
         String reason=null;AutoScalp.Sample sample=null;
@@ -24,10 +38,10 @@ public final class AutoScalpDisplay {
         if(now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return new AutoScalpDisplay(null,"STALE_FRAME","Расчёт устарел; линия скрыта");
         if("DEGRADED_PAUSE".equals(frame.qualityState))return new AutoScalpDisplay(null,"QUALITY_PAUSE","Пауза: ошибка модели выше базовой");
         AutoScalp.Forecast f=frame.compatible(AutoScalp.PRIMARY,now,sample);
-        if(f!=null)return new AutoScalpDisplay(f,"ESTIMATE_DRAWN",MarketPresentation.autoDirection(f)+" · диапазон оценки, не гарантия");
+        if(f!=null)return new AutoScalpDisplay(f,"ESTIMATE_DRAWN",f.guard.supported?MarketPresentation.autoDirection(f)+" · эксперимент":"Направление не подтверждено");
         for(AutoScalp.Forecast candidate:frame.active)if(candidate.rolling&&candidate.horizon==AutoScalp.PRIMARY){
             if(candidate.ready())return new AutoScalpDisplay(null,"CONFLICT","Рынок изменился; оценка снята");
-            return new AutoScalpDisplay(null,"CALIBRATING","Калибровка "+candidate.calibrationN+"/"+AutoScalp.MIN_CAL+" · режим "+candidate.categoryN+"/"+AutoScalp.MIN_CATEGORY);
+            return new AutoScalpDisplay(null,"CALIBRATING",progress(candidate));
         }
         return new AutoScalpDisplay(null,"WAITING","Ожидание следующего расчёта");
     }

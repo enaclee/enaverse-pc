@@ -153,7 +153,17 @@ def evaluate(z, max_bytes=LIMIT):
                 overlaps += 1
                 s["overlap_excluded"] += 1
                 continue
-            previous[lane] = f["target"]
+            # A missing label ends its lane immediately. The learner can start a
+            # new prediction after a gap, before the abandoned target time.
+            # Only a matching, timestamped cancellation can shorten this window.
+            end_at = f["target"]
+            if k in outcomes:
+                event, _, observed_at, _ = outcomes[k]
+                if (event.get("status") == "GAP_OR_INVALID" and event.get("forecast") == f
+                        and event.get("observed_at") == observed_at and type(observed_at) is int
+                        and at < observed_at < end_at and event.get("actual_bps") is None):
+                    end_at = observed_at
+            previous[lane] = end_at
         if k not in outcomes:
             s["unresolved"] += 1
             continue
@@ -229,6 +239,24 @@ def self_test():
         r=evaluate(z)
         assert r["groups"][0]["eligible_mae_bps"]==1 and r["groups"][0]["eligible_bias_bps"]==1
         assert r["groups"][0]["mae_bps"]==1 and r["groups"][0]["zero_mae_bps"]==0 and r["groups"][0]["counts"]["matured"]==1
+    # Early abandonment releases its lane, an unconfirmed overlap does not.
+    next_f = dict(f, at=120000, target=180000)
+    for abandoned in (True, False):
+        middle = dict(row, at=120000, auto_scalp=dict(row["auto_scalp"],decisions=[next_f],outcomes=[
+            {"forecast":f,"observed_at":120000,"status":"GAP_OR_INVALID","actual_bps":None}
+        ] if abandoned else []))
+        last = dict(end, at=180000, auto_scalp=dict(end["auto_scalp"],outcomes=[
+            {"forecast":next_f,"observed_at":180000,"status":"MATURED","actual_bps":0}
+        ]))
+        payload=("\n".join(map(json.dumps,(row,middle,last)))+"\n").encode()
+        buffer=io.BytesIO()
+        with zipfile.ZipFile(buffer,"w") as z:
+            z.writestr(path,payload)
+            z.writestr("manifest.json",json.dumps({"entries":[{"path":path,"bytes":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}]}))
+        with zipfile.ZipFile(buffer) as z:
+            check=evaluate(z)
+            assert check["nonoverlap_conflicts"] == int(not abandoned)
+            assert check["groups"][0]["counts"].get("matured",0) == int(abandoned)
     # Same frozen decision in hot tier and outcome in cold tier.
     with tempfile.TemporaryDirectory() as d:
         from pathlib import Path

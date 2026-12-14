@@ -2,6 +2,9 @@ package com.enaclee.enaverse.core;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.os.*;
+import android.os.storage.StorageManager;
+import java.io.File;
+import java.io.IOException;
 /** Read-only Android resource policy. Only research cadence changes, never ingestion or recorded history. */
 public final class DeviceBudget {
     private final ActivityManager activity;
@@ -10,6 +13,41 @@ public final class DeviceBudget {
     private long checked=-1;private int mode;private String reason="ожидание измерения";private org.json.JSONObject measured;
     public DeviceBudget(Context c){activity=c.getSystemService(ActivityManager.class);power=c.getSystemService(PowerManager.class);battery=c.getSystemService(BatteryManager.class);files=c.getFilesDir();}
     public static final long ARCHIVE_MIN=256L*1024*1024;
+    /** Admission uses space already available on the target filesystem. Allocatable
+     * capacity can include caches that Android could evict. ENAVERSE never requests
+     * eviction or treats those bytes as available for an ongoing write. IO can still fail.
+     * An inaccessible location is not evidence that the disk has space. */
+    public static long usableBytes(File disk){
+        if(disk==null)return 0;
+        try{return Math.max(0,disk.getUsableSpace());}
+        catch(SecurityException inaccessible){return 0;}
+    }
+    /** Check extra separately so reserve + extra cannot wrap around. */
+    public static boolean hasSpace(File disk,long reserve,long extra){
+        if(reserve<0||extra<0)return false;
+        long free=usableBytes(disk);
+        return free>0&&free>=reserve&&extra<=free-reserve;
+    }
+    /** Resolve SQLite's actual directory, including absolute-path test databases.
+     * On first open Android can still need to create its databases subdirectory. */
+    public static File databaseDirectory(Context c,String name){
+        try{
+            File parent=c.getDatabasePath(name).getAbsoluteFile().getParentFile();
+            if(parent==null||parent.isDirectory())return parent;
+            return parent.exists()?null:parent.getParentFile();
+        }catch(SecurityException inaccessible){return null;}
+    }
+    /** Optional diagnostic once per ZIP, outside ingestion, rendering and write loops.
+     * A storage service failure must not invalidate an otherwise complete export. */
+    public static Long allocatableHint(Context c,File disk){
+        if(disk==null)return null;
+        try{
+            StorageManager storage=c.getSystemService(StorageManager.class);
+            if(storage==null)return null;
+            long bytes=storage.getAllocatableBytes(storage.getUuidForPath(disk));
+            return bytes>=0?bytes:null;
+        }catch(IOException|RuntimeException unavailable){return null;}
+    }
     public static boolean canArchive(long bytes,boolean paused){return bytes>=ARCHIVE_MIN+(paused?64L*1024*1024:0);}
     public static int classify(boolean lowMemory,int thermal,boolean saver,int charge,boolean charging){if(lowMemory||thermal>=3)return 2;if(thermal==2||saver||(!charging&&charge>=0&&charge<=15))return 1;return 0;}
     public synchronized int sample(){
@@ -18,7 +56,7 @@ public final class DeviceBudget {
             int thermal=Build.VERSION.SDK_INT>=29&&power!=null?power.getCurrentThermalStatus():-1;
             boolean saver=power!=null&&power.isPowerSaveMode(),charging=battery!=null&&battery.isCharging();
             int charge=battery==null?-1:battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);if(charge<0||charge>100)charge=-1;
-            long free=files.getUsableSpace();mode=free<128L*1024*1024?2:classify(info.lowMemory,thermal,saver,charge,charging);
+            long free=usableBytes(files);mode=free<128L*1024*1024?2:classify(info.lowMemory,thermal,saver,charge,charging);
             android.os.Debug.MemoryInfo process=new android.os.Debug.MemoryInfo();Debug.getMemoryInfo(process);
             measured=new org.json.JSONObject().put("elapsed_ms",now).put("utc_ms",System.currentTimeMillis()).put("mode",mode).put("api",Build.VERSION.SDK_INT).put("abis",new org.json.JSONArray(java.util.Arrays.asList(Build.SUPPORTED_ABIS))).put("pss_kib",process.getTotalPss()).put("free_bytes",free).put("java_used_bytes",Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()).put("native_heap_bytes",Debug.getNativeHeapAllocatedSize()).put("available_ram_bytes",info.availMem).put("thermal_status",thermal<0?org.json.JSONObject.NULL:thermal).put("low_memory",info.lowMemory).put("power_saver",saver).put("charging",charging).put("battery_pct",charge<0?org.json.JSONObject.NULL:charge);
             reason="PSS MiB="+process.getTotalPss()/1024+" · ABI="+java.util.Arrays.toString(Build.SUPPORTED_ABIS)+" · device="+Build.MODEL+" · disk free MiB="+free/1048576+" · Java used MiB="+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576+" · native heap MiB="+Debug.getNativeHeapAllocatedSize()/1048576+" · RAM avail MiB="+info.availMem/1048576+" · thermal="+(thermal<0?"—":thermal)+" · low memory="+info.lowMemory+" · saver="+saver+" · battery="+(charge<0?"—":charge+"%");

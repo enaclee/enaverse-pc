@@ -148,6 +148,13 @@ public final class AnalyticsPanel extends View {
             for(int col=0;col<cells.length;col++)DesignSystem.label(c,p,cells[col],left+width*bounds[col],y,left+width*bounds[col+1]-d,11*d,ink);
         }
         label(c,"Меньшая ошибка лучше · только готовые",left,107*d,10*d,soft);
+        AutoScalp.Score minute=model.scores.get(2);
+        if(getHeight()>=135*d){
+            String score=minute.rangeN==0?"Проверка в фоне · ждём исходы 60 с":
+                "В фоне 60 с   "+num(minute.adaptiveMae)+" б.п.   ·   замен "+minute.adaptiveChanges+" / "+minute.rangeN;
+            label(c,score,left,127*d,11*d,ink);
+        }
+        if(getHeight()>=154*d)label(c,"Фоновая оценка не меняет прогноз",left,145*d,10*d,soft);
     }
     private void pressure(Canvas c,MarketChart.PanelFrame f,float d,int soft){
         long now=System.currentTimeMillis();

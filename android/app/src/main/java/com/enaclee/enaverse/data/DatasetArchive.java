@@ -69,7 +69,7 @@ public final class DatasetArchive {
         }
         File[] entries=dir.listFiles();if(entries==null||entries.length>=128)throw new IOException("Dataset file quota");
         long used=0;for(File f:entries)if(f.isFile())used+=f.length();
-        if(used+counter.size>TOTAL_BYTES||dir.getUsableSpace()<128L*1024*1024+counter.size)throw new IOException("Dataset storage quota");
+        if(used+counter.size>TOTAL_BYTES||!DeviceBudget.hasSpace(dir,128L*1024*1024,counter.size))throw new IOException("Dataset storage quota");
         File tmp=File.createTempFile("dataset-",".pending",dir);
         try{
             String hash;try(FileOutputStream file=new FileOutputStream(tmp);BufferedOutputStream out=new BufferedOutputStream(file)){hash=write(ds,out);out.flush();file.getFD().sync();}

@@ -25,6 +25,8 @@ public final class MicrostructureChart extends View {
     private final ScaleGestureDetector scale;private final GestureDetector taps;
     private int displayedObservations;
     private double[] bidCells=new double[0],askCells=new double[0];
+    /** The layout preview and the plain Context constructor show the executions panel. */
+    public MicrostructureChart(Context c){this(c,Mode.FOOTPRINT);}
     public MicrostructureChart(Context c,Mode mode){super(c);this.mode=Objects.requireNonNull(mode);
         setTag(mode==Mode.FOOTPRINT?"market-footprint-chart":"market-heatmap-chart");
         setContentDescription(mode==Mode.FOOTPRINT?"Footprint · отдельный график исполнений":"Heatmap · два пальца: масштаб, горизонтальное движение: история, шкала справа: цена, двойное касание: сброс");

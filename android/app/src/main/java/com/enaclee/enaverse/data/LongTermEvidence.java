@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 
 import android.content.Context;
 import android.content.ContentValues;
@@ -35,7 +36,7 @@ public final class LongTermEvidence {
         if(!("pressure".equals(kind)||"quality".equals(kind)||"feature".equals(kind))||!f.getName().matches("[A-Za-z0-9-]+[.](json|jsonl)"))throw new IOException("Cold identity");
         File dbFile=c.getDatabasePath(NAME);File dir=dbFile.getParentFile();
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cold directory");
-        if(dir.getUsableSpace()<RESERVE)throw new IOException("Cold storage reserve");
+        if(!DeviceBudget.hasSpace(dir,RESERVE,0))throw new IOException("Cold storage reserve");
         long modified=f.lastModified();byte[] raw=read(f),digest=sha(raw),packed=compress(raw);
         String id=kind+"/"+f.getName();
         try(SQLiteDatabase db=SQLiteDatabase.openOrCreateDatabase(dbFile,null)){

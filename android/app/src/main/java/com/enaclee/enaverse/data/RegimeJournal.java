@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import android.content.*;
 import android.database.Cursor;
 import android.database.sqlite.*;
@@ -9,7 +10,7 @@ import org.json.*;
 public final class RegimeJournal extends SQLiteOpenHelper {
     @Deprecated public static final int CAP=20000; // old policy, no longer enforced
     private final java.io.File disk;
-    public RegimeJournal(Context c,String name){super(c,name,null,1);java.io.File parent=c.getDatabasePath(name).getAbsoluteFile().getParentFile();disk=parent!=null&&parent.exists()?parent:c.getFilesDir();setWriteAheadLoggingEnabled(true);}
+    public RegimeJournal(Context c,String name){super(c,name,null,1);disk=DeviceBudget.databaseDirectory(c,name);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE observations(m TEXT NOT NULL,version TEXT NOT NULL,origin INTEGER NOT NULL,published INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(m,version,origin)) WITHOUT ROWID");
         d.execSQL("CREATE TABLE markers(m TEXT NOT NULL,version TEXT NOT NULL,origin INTEGER NOT NULL,h INTEGER NOT NULL,known INTEGER NOT NULL,confirmed INTEGER NOT NULL,state TEXT NOT NULL,PRIMARY KEY(m,version,origin,h)) WITHOUT ROWID");
@@ -19,7 +20,7 @@ public final class RegimeJournal extends SQLiteOpenHelper {
     public synchronized boolean append(RegimeDetector.Snapshot s)throws JSONException{
         if(!"LIVE_OBSERVED".equals(s.scope)||s.publishedAt<s.decision)throw new IllegalArgumentException("Only actual live observations may enter regime journal");
         String payload=s.json().toString();if(payload.length()>32768)throw new IllegalArgumentException("Regime payload too large");
-        if(disk.getUsableSpace()<256L*1024*1024)throw new IllegalStateException("Regime storage reserve; previous observations preserved");
+        if(!DeviceBudget.hasSpace(disk,256L*1024*1024,0))throw new IllegalStateException("Regime storage reserve; previous observations preserved");
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
             try(Cursor c=d.rawQuery("SELECT origin,published FROM observations WHERE m=? AND version=? ORDER BY origin DESC LIMIT 1",new String[]{s.market,RegimeDetector.VERSION})){

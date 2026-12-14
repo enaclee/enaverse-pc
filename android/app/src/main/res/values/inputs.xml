@@ -1,0 +1,4 @@
+<resources>
+    <string name="current_session">Сессии · %1$s</string>
+    <string name="integer_input" translatable="false">%1$d</string>
+</resources>

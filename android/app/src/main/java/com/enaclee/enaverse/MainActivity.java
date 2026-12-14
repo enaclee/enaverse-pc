@@ -495,6 +495,7 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Закрыть",null).show();
         });
         scalpCard.addView(explain);
+        scalpCard.addView(action("Ошибки и пропуски","Ошибки и пропуски",this::showModelReview));
         LinearLayout depthCard=card("Проскальзывание · 10 000 USDT");
         depthText=text("Ожидание L50",13,false);depthCard.addView(depthText);
         depthCard.addView(text("От лучшей цены до средней по видимым заявкам. Комиссии и задержка не учтены.",12,true));
@@ -545,6 +546,20 @@ public final class MainActivity extends Activity {
         if(active==null)return;String asset=active.asset;StringBuilder key=new StringBuilder(asset);for(Market m:markets)if(m.asset.equals(asset))key.append("|").append(m.id);
         if(!key.toString().equals(sourceKey)){sourceKey=key.toString();sourceRow.removeAllViews();sources.clear();for(Market m:markets)if(m.asset.equals(asset)){Button b=btn(m.symbol+" · "+(m.category.equals("spot")?"спот":"фьючерс"));b.setOnClickListener(v->choose(m.id));sources.put(m.id,b);addButton(sourceRow,b);}}
         for(Map.Entry<String,Button> e:assets.entrySet())style(e.getValue(),e.getKey().equals(asset));for(Map.Entry<String,Button> e:sources.entrySet())style(e.getValue(),e.getKey().equals(id));
+    }
+    private void showModelReview(){
+        Engine source=engine();String market=selected;
+        if(source==null){Toast.makeText(this,"Сначала запустите анализ",Toast.LENGTH_SHORT).show();return;}
+        snapshots.execute(()->{
+            String result;
+            try{result=MarketPresentation.modelReview(source.learningProgress(),market,System.currentTimeMillis());}
+            catch(org.json.JSONException|RuntimeException ex){result="Не удалось прочитать сводку этого сеанса";}
+            String report=result;
+            ui.post(()->{if(visible&&!isDestroyed()&&source==engine()&&market.equals(selected))
+                dialog().setTitle("Проверка · "+market.substring(market.indexOf(':')+1))
+                    .setMessage(report).setNeutralButton("Все рынки",(d,which)->showAllLearning())
+                    .setPositiveButton("Закрыть",null).show();});
+        });
     }
     private void showAllLearning(){
         Engine source=engine();
@@ -736,7 +751,7 @@ public final class MainActivity extends Activity {
             try(Store store=new Store(app)){s.append(store.researchIntegrity()).append("\n\n").append(store.cohortCapacity(System.currentTimeMillis()));}
             catch(java.io.IOException ex){s.append("PROVENANCE_REVIEW_REQUIRED: ").append(ex.getMessage());}
             try(com.enaclee.enaverse.data.HoldoutRegistry registry=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){s.append("\n\n").append(registry.history());}
-            s.append("\n\nСвободно на устройстве: ").append(app.getFilesDir().getUsableSpace()/1048576).append(" МиБ. Физический размер БД и WAL не равен логическому бюджету.");
+            s.append("\n\nСвободно на устройстве: ").append(DeviceBudget.usableBytes(app.getFilesDir())/1048576).append(" МиБ. Физический размер БД и WAL не равен логическому бюджету.");
             report[0]=s.toString();
         },error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle("Целостность исследований").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
             if(error==null)d.setPositiveButton("Копировать",(x,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Research integrity",report[0])));d.show();}});
@@ -851,11 +866,11 @@ public final class MainActivity extends Activity {
     private void chooseDataset(){
         if(service==null||service.active()||AnalysisService.maintenance()){set(maintenanceStatus,"Сначала останови анализ.");return;}
         final String id=selected;LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        EditText days=new EditText(this);days.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);days.setText("14");days.setHint("Дней: 1–14");form.addView(days);
+        EditText days=new EditText(this);days.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);days.setText(getString(R.string.integer_input,14));days.setHint("Дней: 1–14");form.addView(days);
         EditText until=new EditText(this);until.setSingleLine(true);until.setText(java.time.Instant.ofEpochMilli(System.currentTimeMillis()/MIN*MIN).toString());until.setHint("Конец диапазона UTC");form.addView(until);
-        EditText lookback=new EditText(this);lookback.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);lookback.setText("60");lookback.setHint("Lookback минут");form.addView(lookback);
+        EditText lookback=new EditText(this);lookback.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);lookback.setText(getString(R.string.integer_input,60));lookback.setHint("Lookback минут");form.addView(lookback);
         EditText horizon=new EditText(this);horizon.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);horizon.setText("5");horizon.setHint("Горизонт: 1–5");form.addView(horizon);
-        EditText delay=new EditText(this);delay.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);delay.setText("5000");delay.setHint("Задержка решения, мс (0–30000)");form.addView(delay);
+        EditText delay=new EditText(this);delay.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);delay.setText(getString(R.string.integer_input,5000));delay.setHint("Задержка решения, мс (0–30000)");form.addView(delay);
         AlertDialog dialog=dialog().setTitle("Датасет "+id).setMessage("Любой сохранённый диапазон 1–14 суток до указанной UTC-минуты. Разделение 60/20/20 по времени, embargo = горизонт, входы и исходы не пересекают границы. Локальная доступность; старые данные могут дать 0 пригодных примеров.").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Зафиксировать",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             int n,l,h,ms;try{n=Integer.parseInt(days.getText().toString());l=Integer.parseInt(lookback.getText().toString());h=Integer.parseInt(horizon.getText().toString());ms=Integer.parseInt(delay.getText().toString());if(ms<0||ms>30000||n<1||n>14||l<1||l>4500||h<1||h>5||n*1440/5<l+2*h)throw new NumberFormatException();}catch(NumberFormatException e){days.setError("Проверь диапазон и длину разделов");return;}
@@ -1051,7 +1066,7 @@ public final class MainActivity extends Activity {
     }
     private void chooseReplay(String name,long lastFrame){
         if(lastFrame<=0){dialog().setTitle("Replay").setMessage("В записи нет рыночных сообщений.").setPositiveButton("Закрыть",null).show();return;}
-        EditText seq=new EditText(this);seq.setSingleLine(true);seq.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);seq.setText(Long.toString(lastFrame));
+        EditText seq=new EditText(this);seq.setSingleLine(true);seq.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);seq.setText(getString(R.string.integer_input,lastFrame));
         AlertDialog dialog=dialog().setTitle("Исторический префикс").setMessage("Номер сохранённого события (1–"+lastFrame+"). По умолчанию последнее рыночное сообщение. Пропущенные записи не воспроизводятся.").setView(seq).setNegativeButton("Отмена",null).setPositiveButton("Воспроизвести",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             long n;try{n=Long.parseLong(seq.getText().toString());if(n<1||n>lastFrame)throw new NumberFormatException();}catch(NumberFormatException e){seq.setError("Номер вне диапазона");return;}
@@ -1176,20 +1191,22 @@ public final class MainActivity extends Activity {
     private String flowBrief(Engine.View view,long now){
         String message=MarketPresentation.livePressure(view,now);
         int newline=message.indexOf('\n');
-        return newline<0?message:message.substring(0,newline);
+        return (newline<0?message:message.substring(0,newline))+"\n"+MarketPresentation.contextNote(view,now);
     }
     private void showMarketDetail(){
         Engine.View view=lastView;
         if(view==null||!selected.equals(view.market.id)){Toast.makeText(this,"Нет активных данных",Toast.LENGTH_SHORT).show();return;}
         long at=System.currentTimeMillis();
         dialog().setTitle("Снимок · "+view.market.symbol).setMessage(
-            MarketPresentation.livePressure(view,at)+"\n\n"+corridor(view,at)+"\n\n"+MarketPresentation.flowSummary(view,at)
+            MarketPresentation.livePressure(view,at)+"\n\n"+MarketPresentation.contextNote(view,at)
+            +"\nСравниваем снимки L50. Изменение объёма не объясняет причину. Возможное поглощение — расхождение цены и сделок."
+            +"\nСвязь спота и фьючерса оценивается на соседних отрезках по 3 минуты. Корреляция не доказывает причинность.\n\n"+corridor(view,at)+"\n\n"+MarketPresentation.flowSummary(view,at)
             +"\n\nЭто снимок на момент открытия. Закрой окно для возврата к потоку.")
             .setPositiveButton("Закрыть",null).show();
     }
     private void updateSessions(){
         long now=System.currentTimeMillis();MarketSessions.State s=MarketSessions.at(now);
-        if(sessionButton!=null)sessionButton.setText("Сессии · "+s.title());
+        if(sessionButton!=null)sessionButton.setText(getString(R.string.current_session,s.title()));
         String observed="";
         if(lastView!=null&&selected.equals(lastView.market.id)&&lastView.livePressure!=null&&now>=lastView.livePressure.at&&now-lastView.livePressure.at<=2000&&lastView.quote!=null&&lastView.quote.fresh(now,android.os.SystemClock.elapsedRealtime())){
             LivePressure.Result p=lastView.livePressure;
@@ -1275,7 +1292,7 @@ public final class MainActivity extends Activity {
             long displayedAt=System.currentTimeMillis();String summary=scalpMode?MarketPresentation.learningBrief(v,displayedAt):"Скальпинг доступен на интервале 1м";
             if(full)summary=focus.hint+"\n\n"+summary+"\n\nПроскальзывание · 10 000 USDT\n"+MarketPresentation.impactBrief(v.impact,displayedAt,elapsed)+"\n\n"+MarketPresentation.livePressure(v,displayedAt)+"\n"+corridor(v,displayedAt);
             lastSnapshotSession=activeEngine==null?"":activeEngine.sessionId();lastSnapshotAt=now;
-            lastMarketSnapshot=v.market.id+"\nЭкран · "+(gallery()?"Все графики":focus.title)+"\n"+summary+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+MarketPresentation.livePressure(v,now)+"\n"+MarketPresentation.autoScalp(v,displayedAt)+"\n"+MarketPresentation.scenario(v,now)+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
+            lastMarketSnapshot=v.market.id+"\n"+MarketPresentation.contextNote(v,displayedAt)+"\nЭкран · "+(gallery()?"Все графики":focus.title)+"\n"+summary+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+MarketPresentation.livePressure(v,now)+"\n"+MarketPresentation.autoScalp(v,displayedAt)+"\n"+MarketPresentation.scenario(v,now)+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
             set(marketLinks,MarketPresentation.marketLinks(v,displayedAt));
             if(full){set(price,name+"   "+q+(v.quote==null&&!v.bars.isEmpty()?" · закрытие":v.quote!=null&&!v.quote.fresh(displayedAt,android.os.SystemClock.elapsedRealtime())?" · устарело":""));set(fullInfo,summary+(chart.selectedMinute()<0?"":"\n"+candleDetail(v,false)));return;}
             boolean quoteFresh=v.quote!=null&&v.quote.fresh(displayedAt,android.os.SystemClock.elapsedRealtime());set(status,quoteFresh?"Рынок онлайн":"Нет свежей котировки");set(price,q);set(quoteNote,quoteFresh?"Котировка · "+Math.max(0,displayedAt-v.quote.publishedAt)+" мс назад":v.quote==null?"Последнее закрытие":"Котировка устарела");

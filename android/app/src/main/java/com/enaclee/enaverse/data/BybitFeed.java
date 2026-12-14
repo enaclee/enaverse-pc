@@ -295,7 +295,7 @@ public final class BybitFeed implements AutoCloseable {
     }
     private boolean autoStorageAvailable(){
         java.io.File db=archiveContext.getDatabasePath("enacore7.db");
-        return archiveContext.getFilesDir().getUsableSpace()>=512L*1024*1024
+        return DeviceBudget.hasSpace(DeviceBudget.databaseDirectory(archiveContext,"enacore7.db"),512L*1024*1024,0)
             &&db.length()+new java.io.File(db.getPath()+"-wal").length()<256L*1024*1024;
     }
     private void extendAllMarketHistory()throws Exception{
@@ -361,7 +361,7 @@ public final class BybitFeed implements AutoCloseable {
             }
         }
         for(int page=0;page<6&&!plan.done()&&!closed&&!Thread.currentThread().isInterrupted();page++){
-            if(archiveContext.getFilesDir().getUsableSpace()<256L*1024*1024){archiveStatus="История: недостаточно свободного места, курсор сохранён";return;}
+            if(!DeviceBudget.hasSpace(DeviceBudget.databaseDirectory(archiveContext,"enacore7.db"),256L*1024*1024,0)){archiveStatus="История: недостаточно свободного места, курсор сохранён";return;}
             Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","1000");p.put("start",Long.toString(plan.pageStart()));p.put("end",Long.toString(plan.pageEndInclusive()));
             JSONObject response=get("/v5/market/kline",p);
             HistoryPage data=HistoryPage.parse(m.category,m.symbol,plan,response,System.currentTimeMillis());

@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -21,8 +22,8 @@ public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
     private static final long PUBLICATION_DISK_RESERVE=256L*1024*1024;
     private final java.io.File storageDirectory;
-    public Store(Context c,String name){super(c,name,null,7);java.io.File parent=c.getDatabasePath(name).getAbsoluteFile().getParentFile();storageDirectory=parent!=null&&parent.exists()?parent:c.getFilesDir();setWriteAheadLoggingEnabled(true);}
-    private long publicationFreeBytes(){return Math.max(0,storageDirectory.getUsableSpace()-PUBLICATION_DISK_RESERVE);}
+    public Store(Context c,String name){super(c,name,null,7);storageDirectory=DeviceBudget.databaseDirectory(c,name);setWriteAheadLoggingEnabled(true);}
+    private long publicationFreeBytes(){return Math.max(0,DeviceBudget.usableBytes(storageDirectory)-PUBLICATION_DISK_RESERVE);}
 
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");

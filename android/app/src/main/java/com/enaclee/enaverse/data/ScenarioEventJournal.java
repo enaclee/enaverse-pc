@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
@@ -9,7 +10,7 @@ import com.enaclee.enaverse.BuildConfig;
 public final class ScenarioEventJournal extends SQLiteOpenHelper {
     public static final String NAME="scenario-events.db";
     public static final int BATCH=128;
-    private final Context app;
+    private final java.io.File databaseDir;
     public static final class Event{
         public final String session,market,kind,reason,horizonEvidence;
         public final long sequence,generation,origin,observed;
@@ -23,7 +24,7 @@ public final class ScenarioEventJournal extends SQLiteOpenHelper {
             this.session=session;this.sequence=sequence;this.market=market;this.generation=generation;this.origin=origin;this.observed=observed;this.kind=kind;this.reason=reason;this.journaled=journaled;this.bid=bid;this.ask=ask;
         }
     }
-    public ScenarioEventJournal(Context c,String name){super(c,name,null,2);app=c;}
+    public ScenarioEventJournal(Context c,String name){super(c,name,null,2);databaseDir=DeviceBudget.databaseDirectory(c,name);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE scenario_events(session TEXT NOT NULL,seq INTEGER NOT NULL,build TEXT NOT NULL,m TEXT NOT NULL,generation INTEGER NOT NULL,origin INTEGER NOT NULL,observed INTEGER NOT NULL,kind TEXT NOT NULL,reason TEXT NOT NULL,journaled INTEGER NOT NULL,bid REAL,ask REAL,horizon_evidence TEXT,PRIMARY KEY(session,seq)) WITHOUT ROWID");
         d.execSQL("CREATE INDEX scenario_market_origin ON scenario_events(m,origin,observed)");
@@ -32,7 +33,7 @@ public final class ScenarioEventJournal extends SQLiteOpenHelper {
     /** Idempotent exact replay; free-storage guard, no fixed lifetime row count. */
     public synchronized void append(List<Event> rows){
         if(rows.isEmpty())return;if(rows.size()>BATCH)throw new IllegalArgumentException("Scenario batch");
-        if(app.getFilesDir().getUsableSpace()<256L*1024*1024)throw new IllegalStateException("Scenario journal storage reserve; archive retained");
+        if(!DeviceBudget.hasSpace(databaseDir,256L*1024*1024,0))throw new IllegalStateException("Scenario journal storage reserve; archive retained");
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
             for(Event e:rows){

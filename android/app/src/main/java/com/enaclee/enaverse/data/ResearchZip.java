@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import android.content.Context;
 import android.net.Uri;
 import java.io.*;
@@ -23,7 +24,7 @@ public final class ResearchZip{
     private static final class Writer{
         final ZipOutputStream out;final File disk;final JSONArray entries=new JSONArray(),missing=new JSONArray();long bytes,nextDiskCheck;
         Writer(ZipOutputStream o,File destination){out=o;disk=destination.getAbsoluteFile().getParentFile();}
-        void checkSpace()throws IOException{if(disk.getUsableSpace()<RESERVE)throw new IOException("Недостаточно места для полного ZIP; исходная история сохранена");}
+        void checkSpace()throws IOException{if(!DeviceBudget.hasSpace(disk,RESERVE,0))throw new IOException("Недостаточно места для полного ZIP; исходная история сохранена");}
         void add(String name,InputStream input)throws Exception{
             if(entries.length()>=MAX_ENTRIES)throw new IOException("Превышен безопасный предел ZIP: "+MAX_ENTRIES+" записей; исходная история сохранена");
             if(!name.matches("[A-Za-z0-9_./-]{1,240}")||name.contains(".."))throw new IOException("Недопустимый путь ZIP");
@@ -67,9 +68,9 @@ public final class ResearchZip{
             File[] items=new File(c.getFilesDir(),pair[1]).listFiles();
             if(items!=null)for(File file:items)if(file.isFile()){bytes+=file.length();files++;}
         }
-        long free=c.getCacheDir().getUsableSpace();
+        long free=DeviceBudget.usableBytes(c.getCacheDir());
         return String.format(Locale.US,"Исходные файлы ≈ %.1f МиБ · свободно %.1f МиБ",bytes/1048576d,free/1048576d)
-            +(free<RESERVE+2*bytes?"\nДля проверки нужны две копии ZIP. Может не хватить места.":"")
+            +(free<RESERVE||bytes>(free-RESERVE)/2?"\nДля проверки нужны две копии ZIP. Может не хватить места.":"")
             +(files+16>=MAX_ENTRIES?"\nМного файлов. Проверьте лимит архива.":"");
     }
     private static JSONObject history(Context c)throws JSONException{
@@ -116,7 +117,7 @@ public final class ResearchZip{
             if(feed!=null)for(int i=0;i<feed.length();i++){
                 JSONObject source=feed.getJSONObject(i);if(!m.id.equals(source.optString("market")))continue;
                 JSONObject f=new JSONObject();
-                for(String key:new String[]{"depth_impact","minute_lab","bars_60m","last_closed_bar_ms","m1_disputed_cached","accepted_trade_rows","duplicate_trade_rows","ambiguous_trade_drops","trade_window_uncertain","fresh_quote","history_archive_status","autoscalp_quality","last_quote_published_ms"})
+                for(String key:new String[]{"depth_impact","flow_context","minute_lab","bars_60m","last_closed_bar_ms","m1_disputed_cached","accepted_trade_rows","duplicate_trade_rows","ambiguous_trade_drops","trade_window_uncertain","fresh_quote","history_archive_status","autoscalp_quality","last_quote_published_ms"})
                     if(source.has(key))f.put(key,source.get(key));
                 row.put("feed",f);break;
             }
@@ -143,11 +144,15 @@ public final class ResearchZip{
             JSONObject report=review(q,expectedSession,System.currentTimeMillis());
             w.text("01_snapshot/session-review.json",report.toString(2));
             w.text("01_snapshot/history-progress.json",history(c).toString(2));
+            Long allocatable=DeviceBudget.allocatableHint(c,w.disk);
             w.text("01_snapshot/build.json",new JSONObject().put("application_id",BuildConfig.APPLICATION_ID)
                 .put("version_code",BuildConfig.VERSION_CODE).put("version_name",BuildConfig.VERSION_NAME)
                 .put("variant",BuildConfig.BUILD_TYPE).put("source_sha",BuildConfig.SOURCE_SHA)
                 .put("sdk",android.os.Build.VERSION.SDK_INT).put("policy",AutoScalp.POLICY)
-                .put("archive_free_bytes",c.getCacheDir().getUsableSpace()).toString(2));
+                .put("archive_free_bytes",DeviceBudget.usableBytes(w.disk))
+                .put("archive_reserve_bytes",RESERVE)
+                .put("archive_allocatable_hint_bytes",allocatable==null?JSONObject.NULL:allocatable)
+                .put("archive_storage_scope","Local ZIP staging volume. Only free bytes count. Allocatable may include reclaimable cache.").toString(2));
             for(String[] pair:DBS){File f=c.getDatabasePath(pair[1]),wal=new File(f.getPath()+"-wal");String name=pair[0]+"/"+pair[1];if(!f.isFile()){w.excluded(name);continue;}
                 File rollback=new File(f.getPath()+"-journal");if(unresolvedJournal(rollback))throw new IOException("Журнал SQLite требует проверки: "+pair[1]+". Исходная база сохранена.");
                 long dbSize=f.length(),dbAt=f.lastModified(),walSize=wal.exists()?wal.length():-1,walAt=wal.lastModified();
@@ -158,7 +163,12 @@ public final class ResearchZip{
             for(String[] pair:DIRS){File dir=new File(c.getFilesDir(),pair[1]);File[] files=dir.listFiles();if(files==null){if(dir.exists())throw new IOException("Не удалось прочитать "+pair[1]);w.excluded(pair[1]);continue;}
                 Arrays.sort(files,Comparator.comparing(File::getName));for(File f:files){String n=f.getName();if(!f.isFile()||!n.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,170}\\.(end|enmkt|enc|protocol|result|cost|json|jsonl)")||n.contains("..")){w.excluded(pair[1]+"/"+n+" (не завершён или не поддерживается)");continue;}w.file(pair[0]+"/"+pair[1]+"/"+n,f);}
             }
-            w.text("01_snapshot/evidence-contract.json",new JSONObject().put("schema","evidence-contract-v1").put("pressure_interval_ms",5000).put("pressure_hot_target_segments",LivePressureArchive.CAP).put("cold_store","12_long_term/"+LongTermEvidence.NAME).put("cold_retention","No age deletion; free storage reserve; verified copy before removing hot source.").put("export_policy","Streaming full ZIP, disk-space guard, 4096 payload entries, 4 MiB manifest; no 512 MiB raw quota.").put("pressure_segment_bytes",LivePressureArchive.MAX_SEGMENT_BYTES).put("quality_hot_target_sessions",MarketQualityFile.CAP).put("memory_retention","Per market, no automatic count deletion").put("market_observations","Compressed SQLite, no age/count deletion; bounded queries").put("memory_bytes_per_market",AutoScalpMemory.MAX_BYTES).put("observations","Sampled and bounded, not full tick or order-book replay.").put("pending","Unresolved labels and failures are in market-quality-last.json; not scored as wins or losses.").put("chart","CPU draw and last sampled display state; not screenshot or GPU confirmation.").put("privacy","No credentials, personal notes or arbitrary private files.").toString(2));
+            w.text("01_snapshot/evidence-contract.json",new JSONObject().put("schema","evidence-contract-v1")
+                .put("comparison_policy",com.enaclee.enaverse.core.MinuteContest.VERSION)
+                .put("comparison_scope","Live ready non-overlap 60 s only, frozen at origin. No effect on chart. Summaries by market and price regime.")
+                .put("missing_inputs","input_gap records the first failed condition for a sample, not the outcome of an earlier forecast.")
+                .put("flow_context","Observed order flow, same-price L50 peaks and paired 3-minute returns. Descriptive only.")
+                .put("pressure_interval_ms",5000).put("pressure_hot_target_segments",LivePressureArchive.CAP).put("cold_store","12_long_term/"+LongTermEvidence.NAME).put("cold_retention","No age deletion; free storage reserve; verified copy before removing hot source.").put("export_policy","Streaming full ZIP, disk-space guard, 4096 payload entries, 4 MiB manifest; no 512 MiB raw quota.").put("pressure_segment_bytes",LivePressureArchive.MAX_SEGMENT_BYTES).put("quality_hot_target_sessions",MarketQualityFile.CAP).put("memory_retention","Per market, no automatic count deletion").put("market_observations","Compressed SQLite, no age/count deletion; bounded queries").put("memory_bytes_per_market",AutoScalpMemory.MAX_BYTES).put("observations","Sampled and bounded, not full tick or order-book replay.").put("pending","Unresolved labels and failures are in market-quality-last.json; not scored as wins or losses.").put("chart","CPU draw and last sampled display state; not screenshot or GPU confirmation.").put("privacy","No credentials, personal notes or arbitrary private files.").toString(2));
             JSONObject manifest=new JSONObject().put("schema","enaverse-research-export-v1").put("source_sha",BuildConfig.SOURCE_SHA).put("created_utc_ms",System.currentTimeMillis()).put("market",market).put("scope","ALL_LOCAL_MARKETS_STOPPED_ANALYSIS").put("session_scope",report.getString("scope")).put("payload_bytes",w.bytes).put("entries",w.entries).put("missing_or_excluded",w.missing).put("personal_notes_included",false).put("limits","Raw archived evidence; individual research validation and capture completeness are not certified by ZIP checksum.");
             byte[] metadata=manifest.toString(2).getBytes(StandardCharsets.UTF_8);
             if(metadata.length>MAX_MANIFEST_BYTES)throw new IOException("Манифест ZIP превышает 4 МиБ; исходная история сохранена");
@@ -198,11 +208,11 @@ public final class ResearchZip{
         return export(c,uri,market,snapshot,"");
     }
     public static String export(Context c,Uri uri,String market,String snapshot,String session)throws Exception{
-        if(c.getCacheDir().getUsableSpace()<128L*1024*1024)throw new IOException("Недостаточно места");
+        if(!DeviceBudget.hasSpace(c.getCacheDir(),RESERVE,0))throw new IOException("Недостаточно места");
         File tmp=File.createTempFile("research-export-",".zip",c.getCacheDir());
         try{
             String coverage=build(c,tmp,market,snapshot,session);String expected;try(InputStream in=new FileInputStream(tmp)){expected=sha(in,tmp.length());}
-            if(c.getCacheDir().getUsableSpace()-RESERVE<tmp.length())throw new IOException("Недостаточно места для второй проверенной копии ZIP; исходная история сохранена");
+            if(!DeviceBudget.hasSpace(tmp.getParentFile(),RESERVE,tmp.length()))throw new IOException("Недостаточно места для второй проверенной копии ZIP; исходная история сохранена");
             try(InputStream in=new FileInputStream(tmp);OutputStream out=c.getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Не удалось открыть выбранный файл");byte[] b=new byte[65536];for(int n;(n=in.read(b))!=-1;){cancel();out.write(b,0,n);}out.flush();}
             try(InputStream in=c.getContentResolver().openInputStream(uri)){if(in==null||!expected.equals(sha(in,tmp.length())))throw new IOException("Копия ZIP не совпадает с исходной");}
             return coverage+"\nФайл повторно прочитан и проверен.\nРазмер: "+tmp.length()+" байт\nSHA-256: "+expected+"\nПапки и отсутствующие данные описаны в manifest.json.";

@@ -12,6 +12,64 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import static org.junit.Assert.*;
 public class ResearchZipDeviceTest{
+    @Test public void gapContextAndLearnedStateSurviveIndependentReads()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File root=new File(app.getCacheDir(),"review-"+UUID.randomUUID());assertTrue(root.mkdirs());
+        Context c=new ContextWrapper(app){@Override public File getFilesDir(){return root;}};
+        try{
+            String id="linear:BTCUSDT",session=UUID.randomUUID().toString();
+            AutoScalp m=new AutoScalp();long start=System.currentTimeMillis()-3600000;
+            for(int i=0;i<=600;i++){
+                long t=start+5000L*i;
+                m.step(t,new AutoScalp.Sample(t,99.99,100.01,.8,.6,LiveMarketState.Direction.UP,.4,.5,.1,0,0,0,0,0,.2),false);
+            }
+            long saved=start+3000000L;
+            AutoScalpMemory.save(c,id,m,saved);
+            AutoScalp restored=AutoScalpMemory.read(c,id,saved+1);
+            long next=saved+5000;
+            AutoScalp.Frame frame=restored.step(next,new AutoScalp.Sample(next,99.99,100.01,.8,.6,
+                LiveMarketState.Direction.UP,.4,.5,.1,0,0,0,0,0,.2),false);
+            assertEquals(50,frame.scores.get(2).ridgeTrainN);
+            assertEquals(0,frame.scores.get(2).n);
+            AutoScalp.Forecast minute=frame.decisions.get(2);
+            assertNotNull(minute.adaptive);assertEquals(10,minute.adaptive.prior);
+            assertEquals(0,frame.outcomes.size());
+            long now=System.currentTimeMillis();
+            LiveMarketState.Snapshot observed=new LiveMarketState().snapshot(null,now,1,true);
+            LivePressure.Result r=LivePressure.assess(observed,null,null,null,now,1);
+            FlowContext.Snapshot context=new FlowContext().observe(now,1,r,observed,null,null,false);
+            AutoScalp.Frame gap=restored.step(now,null,false);
+            assertTrue(LivePressureArchive.append(c,session,id,r,null,null,observed,gap,1,null,Double.NaN,null,null,
+                AutoScalpAudit.InputGap.INGRESS_GAP,context));
+            File[] files=new File(root,LivePressureArchive.DIR).listFiles();
+            assertNotNull(files);assertEquals(1,files.length);
+            JSONObject j=new JSONObject(new String(java.nio.file.Files.readAllBytes(files[0].toPath()),StandardCharsets.UTF_8));
+            assertEquals("INGRESS_GAP",j.getString("input_gap"));
+            assertFalse(j.getJSONObject("flow_context").getBoolean("valid"));
+            assertEquals(1,j.getJSONObject("flow_context").getLong("generation"));
+        }finally{removeTree(root);}
+    }
+
+    @Test public void unavailableAdvisoryCapacityDoesNotAffectRealVolumeCheck()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File root=new File(app.getCacheDir(),"disk-fixture-"+UUID.randomUUID());
+        assertTrue(root.mkdirs());
+        try{
+            Context c=new ContextWrapper(app){
+                @Override public Object getSystemService(String key){
+                    if(Context.STORAGE_SERVICE.equals(key))throw new SecurityException("fixture");
+                    return super.getSystemService(key);
+                }
+                @Override public File getDatabasePath(String name){return new File(root,name);}
+            };
+            assertEquals(root,DeviceBudget.databaseDirectory(c,"fixture.db"));
+            assertNull(DeviceBudget.allocatableHint(c,root));
+            assertTrue(DeviceBudget.hasSpace(root,1,1));
+            File blocked=new File(root,"blocked");
+            assertTrue(blocked.createNewFile());
+            assertNull(DeviceBudget.databaseDirectory(c,"blocked/fixture.db"));
+        }finally{removeTree(root);}
+    }
     @Test public void corruptLearningMemoryCannotBecomeTrainingState()throws Exception{
         Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();File root=new File(app.getCacheDir(),"memory-fixture-"+UUID.randomUUID());assertTrue(root.mkdirs());
         Context c=new ContextWrapper(app){@Override public File getFilesDir(){return root;}};
@@ -166,7 +224,11 @@ public class ResearchZipDeviceTest{
                 assertEquals("NO_SESSION",review.getString("scope"));
                 assertFalse(review.getBoolean("verified_stop"));
                 assertNotNull(f.getEntry("01_snapshot/history-progress.json"));
-                assertNotNull(f.getEntry("01_snapshot/build.json"));
+                JSONObject build=new JSONObject(new String(read(f,"01_snapshot/build.json"),StandardCharsets.UTF_8));
+                assertTrue(build.getLong("archive_free_bytes")>0);
+                assertEquals(128L*1024*1024,build.getLong("archive_reserve_bytes"));
+                assertTrue(build.has("archive_allocatable_hint_bytes"));
+                assertTrue(build.isNull("archive_allocatable_hint_bytes")||build.getLong("archive_allocatable_hint_bytes")>=0);
                 assertNull(f.getEntry("05_datasets/research-datasets/fixture.pending"));assertNotNull(f.getEntry("02_market/enacore7.db"));assertNotNull(f.getEntry("02_market/"+MarketObservationArchive.NAME));assertNotNull(f.getEntry("03_forecasts/"+ScenarioEventJournal.NAME));assertNotNull(f.getEntry("01_snapshot/evaluation-index.json"));
                 JSONObject m=new JSONObject(new String(read(f,"manifest.json"),StandardCharsets.UTF_8));assertEquals("linear:BTCUSDT",m.getString("market"));assertFalse(m.getBoolean("personal_notes_included"));
                 JSONArray entries=m.getJSONArray("entries");assertEquals(f.size()-1,entries.length());

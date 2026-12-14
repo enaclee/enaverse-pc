@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import java.io.*;
 import java.util.*;
 import java.nio.charset.StandardCharsets;
@@ -23,7 +24,7 @@ public final class ResearchExperimentArchive{
         if(dest.exists()){if(!Arrays.equals(b,read(dest,limit)))throw new IOException("Immutable report mismatch");return;}
         File[] list=dir.listFiles();if(list==null||list.length>=128)throw new IOException("Archive file quota");
         long used=0;for(File f:list)used+=f.length();
-        if(used+b.length>total||dir.getUsableSpace()<128L*1024*1024+b.length)throw new IOException("Archive storage quota");
+        if(used+b.length>total||!DeviceBudget.hasSpace(dir,128L*1024*1024,b.length))throw new IOException("Archive storage quota");
         File tmp=File.createTempFile("experiment-",".pending",dir);
         try{
             try(FileOutputStream out=new FileOutputStream(tmp)){out.write(b);out.getFD().sync();}

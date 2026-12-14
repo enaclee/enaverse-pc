@@ -11,6 +11,9 @@ public final class AutoScalpAudit {
         double abs,base,signed,raw;long reduced;
         long shadowN,up,down,neutral,matchedDirection;
         double shadowAbs,shadowFlat,shadowCurrent;
+        long adaptiveN;
+        double adaptiveError,adaptiveCurrent,adaptiveFlat;
+        final Map<String,Integer> choices=new TreeMap<>();
         final Map<String,Integer> reasons=new TreeMap<>();
         void observe(AutoScalp.Outcome o){
             if(!"MATURED".equals(o.status)||!Double.isFinite(o.actualBps)){
@@ -27,6 +30,11 @@ public final class AutoScalpAudit {
                 if(direction>0)up++;else down++;
                 if(direction==o.forecast.outlook.side(o.actualBps))matchedDirection++;
             }
+            MinuteContest.Ticket ticket=o.forecast.adaptive;
+            if(ticket!=null){
+                adaptiveN++;adaptiveError+=Math.abs(ticket.estimateBps-o.actualBps);
+                adaptiveCurrent+=err;adaptiveFlat+=zero;choices.merge(ticket.selected.name(),1,Integer::sum);
+            }
             double median=o.forecast.outlook.medianBps;
             if(Double.isFinite(median)){
                 shadowN++;shadowAbs+=Math.abs(median-o.actualBps);shadowFlat+=zero;shadowCurrent+=err;
@@ -39,6 +47,10 @@ public final class AutoScalpAudit {
                 .put("eligible",ready).put("interval_hits",hits).put("closer_than_flat",closer).put("worse_than_flat",worse)
                 .put("direction_up",up).put("direction_down",down).put("no_direction",neutral)
                 .put("direction_correct_beyond_origin_spread",matchedDirection)
+                .put("adaptive_n",adaptiveN).put("adaptive_selected",new JSONObject(choices))
+                .put("adaptive_mae_bps",adaptiveN==0?JSONObject.NULL:adaptiveError/adaptiveN)
+                .put("adaptive_matched_current_mae_bps",adaptiveN==0?JSONObject.NULL:adaptiveCurrent/adaptiveN)
+                .put("adaptive_matched_flat_mae_bps",adaptiveN==0?JSONObject.NULL:adaptiveFlat/adaptiveN)
                 .put("median_shadow_n",shadowN).put("median_shadow_mae_bps",shadowN==0?JSONObject.NULL:shadowAbs/shadowN)
                 .put("median_matched_flat_mae_bps",shadowN==0?JSONObject.NULL:shadowFlat/shadowN)
                 .put("median_matched_current_mae_bps",shadowN==0?JSONObject.NULL:shadowCurrent/shadowN)
@@ -68,7 +80,8 @@ public final class AutoScalpAudit {
         final Results independent=new Results(),rolling=new Results(),short15=new Results(),short30=new Results();
         final Map<String,Results> byKind=new TreeMap<>();
         final Map<String,Integer> inputGaps=new TreeMap<>();
-        final Map<String,Results> byModel=new TreeMap<>();
+        final Map<String,Results> byModel=new TreeMap<>(),byRegime=new TreeMap<>();
+        MinuteContest.Ticket lastTicket;long lastOrigin;
         void accept(AutoScalp.Frame frame,InputGap gap){
             rows++;
             lastReason=frame.kind==null?(gap==null?InputGap.UNKNOWN:gap).name():"AVAILABLE";
@@ -77,6 +90,9 @@ public final class AutoScalpAudit {
             prior=frame.at;state=frame.qualityState;
             AutoScalp.Score score=frame.scores.get(frame.scores.size()-1);
             trained=score.ridgeTrainN;calibrated=score.ridgeCalN;
+            for(AutoScalp.Forecast f:frame.decisions)if(f.adaptive!=null){
+                lastTicket=f.adaptive;lastOrigin=f.at;
+            }
             for(AutoScalp.Outcome o:frame.outcomes){
                 if(o.forecast.horizon==15){short15.observe(o);continue;}
                 if(o.forecast.horizon==30){short30.observe(o);continue;}
@@ -86,16 +102,20 @@ public final class AutoScalpAudit {
                 }
                 else{
                     independent.observe(o);
+                    if(o.forecast.adaptive!=null)
+                        byRegime.computeIfAbsent(o.forecast.adaptive.regime.name(),k->new Results()).observe(o);
                     byKind.computeIfAbsent(o.forecast.kind.name(),k->new Results()).observe(o);
                     byModel.computeIfAbsent(o.forecast.model,k->new Results()).observe(o);
                 }
             }
         }
         JSONObject json(String id)throws JSONException{
-            JSONObject groups=new JSONObject(),models=new JSONObject();
+            JSONObject groups=new JSONObject(),models=new JSONObject(),regimes=new JSONObject();
+            for(Map.Entry<String,Results> e:byRegime.entrySet())regimes.put(e.getKey(),e.getValue().json());
             for(Map.Entry<String,Results> e:byModel.entrySet())models.put(e.getKey(),e.getValue().json());
             for(Map.Entry<String,Results> e:byKind.entrySet())groups.put(e.getKey(),e.getValue().json());
             return new JSONObject().put("market",id).put("samples",rows).put("no_input",noInput).put("no_input_reasons",new JSONObject(inputGaps)).put("by_model",models)
+                .put("by_regime",regimes).put("last_adaptive",lastTicket==null?JSONObject.NULL:lastTicket.json().put("origin",lastOrigin))
                 .put("failed",failed).put("storage_pauses",storage).put("resource_pauses",resources)
                 .put("last_input",lastReason).put("last_at",prior).put("max_gap_ms",maxGap).put("continuity_gaps",gaps)
                 .put("quality",state).put("memory_start",memory).put("memory_saved",checkpoints)

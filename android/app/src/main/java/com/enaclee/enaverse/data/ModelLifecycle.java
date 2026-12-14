@@ -37,11 +37,11 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
     private static long scalar(SQLiteDatabase d,String q,String... a){return android.database.DatabaseUtils.longForQuery(d,q,a);}
     private static void event(SQLiteDatabase d,String id,String kind,String detail,long at){
         java.io.File disk=new java.io.File(d.getPath()).getAbsoluteFile().getParentFile();
-        if(disk==null||disk.getUsableSpace()<DISK_RESERVE)throw new IllegalStateException("Lifecycle storage reserve");
+        if(!DeviceBudget.hasSpace(disk,DISK_RESERVE,0))throw new IllegalStateException("Lifecycle storage reserve");
         ContentValues v=new ContentValues();v.put("id",id);v.put("at",at);v.put("kind",kind);v.put("detail",detail);d.insertOrThrow("events",null,v);
     }
     private void budget(SQLiteDatabase d,long add){
-        if(add<0||location.getParentFile()==null||location.getParentFile().getUsableSpace()<DISK_RESERVE+add)throw new IllegalStateException("Lifecycle storage reserve");
+        if(!DeviceBudget.hasSpace(location.getParentFile(),DISK_RESERVE,add))throw new IllegalStateException("Lifecycle storage reserve");
     }
     private String save(SQLiteDatabase d,String id,String kind,JSONObject report)throws Exception{
         String raw=report.toString();int bytes=raw.getBytes(StandardCharsets.UTF_8).length;if(bytes>MAX_REPORT)throw new IOException("Report quota");budget(d,bytes);

@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -44,10 +45,8 @@ public final class ModelAttemptJournal extends SQLiteOpenHelper {
     }
     public synchronized void append(List<Event> events,ModelInputIdentity input){
         if(events.isEmpty())return;if(events.size()>32||input==null)throw new IllegalArgumentException("Attempt batch");
-        java.io.File disk=app.getDatabasePath(databaseName).getAbsoluteFile().getParentFile();
-        // On first creation the database directory may not exist yet.
-        if(!disk.exists())disk=app.getFilesDir();
-        if(disk.getUsableSpace()<FREE_RESERVE)throw new IllegalStateException("Attempt storage reserve; archive retained");
+        java.io.File disk=DeviceBudget.databaseDirectory(app,databaseName);
+        if(!DeviceBudget.hasSpace(disk,FREE_RESERVE,0))throw new IllegalStateException("Attempt storage reserve; archive retained");
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
             for(Event e:events){

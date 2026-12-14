@@ -185,9 +185,104 @@ public final class MarketPresentation{
                 case "AVAILABLE":state=autoQuality(row.optString("quality"));break;
                 default:state="Ждём полное окно";
             }
-            text.append("\n").append(state).append(" · в памяти ").append(row.getInt("ridge_train_n")).append("\n");
+            text.append("\n").append(state).append(" · в памяти ").append(row.getInt("ridge_train_n"));
+            if(row.optLong("samples")>0)text.append("\nБез входа ").append(row.optLong("no_input")).append(" из ").append(row.optLong("samples"));
+            text.append("\n");
         }
         return text.toString();
+    }
+    private static String regimeName(String name){
+        switch(name){
+            case "IMPULSE":return "Импульс";
+            case "DRIFT":return "Устойчивое движение";
+            case "RANGE":return "Без явного тренда";
+            case "REVERSAL":return "Смена направления";
+            default:return "Нет контекста";
+        }
+    }
+    private static String reasonName(String reason){
+        switch(reason){
+            case "TOO_FEW_TRADES":return "Мало сделок за 5 с";
+            case "L1_UNAVAILABLE_OR_SKEWED":return "Нет согласованного стакана L1";
+            case "NO_FRESH_QUOTE":return "Устаревшая или отсутствующая цена";
+            case "INGRESS_GAP":return "Разрыв потока";
+            case "UNCERTAIN_TRADES":return "Проверка объёма";
+            case "INSTRUMENT_UNCONFIRMED":return "Инструмент не подтверждён";
+            case "INCOMPLETE_WINDOW":return "Неполное окно";
+            case "INVALID_FEATURES":return "Непригодные признаки";
+            default:return "Другая причина";
+        }
+    }
+    private static String comparison(String state,String selected){
+        switch(state){
+            case "NOT_READY":return "Основная оценка ещё не готова";
+            case "NO_CONTEXT":return "Мало данных о движении за 30 с";
+            case "COLLECTING":return "Собираем сопоставимые минуты";
+            case "NO_EDGE":return "Преимущество замены не найдено";
+            case "NOT_REPEATED":return "На следующих минутах преимущество исчезло";
+            case "RECENT_LOSS":return "Последние 8 проверок не подтвердили замену";
+            case "SHADOW":
+                if("CORRECTION".equals(selected))return "В фоне проверяется поправка по ошибкам";
+                if("MEDIAN".equals(selected))return "В фоне проверяется медиана похожих случаев";
+                if("FLAT".equals(selected))return "В фоне проверяется неизменная цена";
+                return "Проверяем основной расчёт";
+            default:return "Проверка ещё не началась";
+        }
+    }
+    public static String modelReview(JSONArray rows,String market,long now)throws JSONException{
+        JSONObject row=null;
+        for(int i=0;i<rows.length();i++)if(market.equals(rows.getJSONObject(i).optString("market"))){
+            row=rows.getJSONObject(i);break;
+        }
+        if(row==null||row.optLong("samples")==0)return "Ожидаем первую выборку рынка";
+        JSONObject score=row.getJSONObject("nonoverlap_60s"),last=row.optJSONObject("last_adaptive");
+        StringBuilder text=new StringBuilder("Сеанс · неперекрывающиеся минуты\n");
+        long count=score.optLong("adaptive_n"),trained=row.optLong("ridge_train_n"),cal=row.optLong("ridge_calibration_n");
+        if(count>0){
+            text.append("Проверено ").append(count).append(" готовых оценок\nСредняя ошибка, б.п. · меньше лучше\n");
+            text.append(String.format(Locale.US,"Основная    %.3f\nВ фоне        %.3f\nБез сдвига   %.3f",
+                score.getDouble("adaptive_matched_current_mae_bps"),score.getDouble("adaptive_mae_bps"),score.getDouble("adaptive_matched_flat_mae_bps")));
+            JSONObject choices=score.getJSONObject("adaptive_selected");
+            text.append("\nИз них с заменой в фоне — ").append(count-choices.optLong("CURRENT"));
+        }else text.append("Ждём первую готовую оценку и её исход.");
+        text.append("\n\nПамять рынка · ").append(trained).append(" минут");
+        if(trained<MinuteRidge.MIN_TRAIN)text.append("\nДо обучения Ridge ещё ").append(MinuteRidge.MIN_TRAIN-trained).append(", затем калибровка");
+        else if(cal<AutoScalp.MIN_CAL)text.append("\nДо калибровки Ridge ещё ").append(AutoScalp.MIN_CAL-cal);
+        else text.append("\nКалибровка Ridge · ").append(cal).append(" исходов");
+        if(last!=null){
+            text.append("\n\nПоследний расчёт · ").append(regimeName(last.optString("regime")));
+            long age=now-last.optLong("origin");
+            if(age>=0)text.append(" · ").append(age/1000).append(" с назад");
+            text.append("\n").append(comparison(last.optString("state"),last.optString("selected")));
+            if(last.optInt("prior_n")>0)text.append("\nСравнимых исходов в памяти ").append(last.optInt("matched_n"))
+                .append(" · нужно ").append(MinuteContest.REQUIRED);
+        }
+        JSONObject byRegime=row.optJSONObject("by_regime");
+        if(byRegime!=null&&count>0){
+            text.append("\n\nПо режимам · основная / в фоне / без сдвига");
+            for(MinuteContest.Regime r:MinuteContest.Regime.values()){
+                JSONObject part=byRegime.optJSONObject(r.name());
+                if(part==null||part.optLong("adaptive_n")==0)continue;
+                text.append("\n").append(regimeName(r.name())).append(" · ").append(part.optLong("adaptive_n"))
+                    .append(String.format(Locale.US,"\n%.3f / %.3f / %.3f",part.getDouble("adaptive_matched_current_mae_bps"),
+                        part.getDouble("adaptive_mae_bps"),part.getDouble("adaptive_matched_flat_mae_bps")));
+            }
+        }
+        long missed=row.optLong("no_input");
+        text.append("\n\nБез входа · ").append(missed).append(" из ").append(row.optLong("samples")).append(" снимков");
+        JSONObject reasons=row.optJSONObject("no_input_reasons");
+        if(reasons!=null)for(AutoScalpAudit.InputGap reason:AutoScalpAudit.InputGap.values()){
+            long misses=reasons.optLong(reason.name());
+            if(misses>0)text.append("\n").append(reasonName(reason.name())).append(" · ").append(misses);
+        }
+        text.append("\nПропущенные цели после расчёта · ").append(score.optInt("missing"));
+        return text.append("\n\nРежим описывает недавнее движение. Для каждого режима и основной модели берём последние 40 сравнимых минут за сутки. На первых 20 выбираем вариант, на следующих 20 проверяем. Если проверка не пройдена, в фоне остаётся основная оценка. Линия на графике от этого эксперимента не меняется.").toString();
+    }
+    public static String contextNote(Engine.View view,long now){
+        if(view.flowContext==null||!view.flowContext.fresh(now)||!view.analysisPause.isEmpty()
+                ||view.quote==null||view.quote.publishedAt>now||view.quote.age(now,android.os.SystemClock.elapsedRealtime())>2000)
+            return "Ждём свежий снимок потока";
+        return view.flowContext.brief();
     }
     public static String readyScore(AutoScalp.Score score){
         String count="Проверено "+score.n+" · из них готовых "+score.rangeN+" · пропусков "+score.missing;
@@ -241,7 +336,7 @@ public final class MarketPresentation{
         if(frame.recentIntervalN>0)out.append("\nНедавнее покрытие контрольных интервалов: ").append(frame.recentHits).append("/").append(frame.recentIntervalN);
         if(f!=null)out.append("\n").append(flowHistory(f.outlook))
             .append("\nИсходы одного режима за прошлые минуты развёрнуты по знаку дельты. Граница — спред в момент оценки. Это частоты наблюдений.");
-        if(f!=null&&!f.guard.supported)out.append("\nСдвиг от начальной цены уменьшен в 4 раза. Устойчивого преимущества не видно.");
+        if(f!=null&&f.guard.weight<1)out.append("\nСдвиг от начальной цены уменьшен в 4 раза. Устойчивого преимущества не видно.");
         if(f!=null)out.append("\nКалибровка: ").append(f.intervalScope.equals("FLOW_KIND")?"по состоянию потока":"общая").append(" · n=").append(f.calibrationN);
         out.append("\nОбучение M1: ").append(score.ridgeTrainN).append("/").append(MinuteRidge.MIN_TRAIN).append(" · калибровка ").append(score.ridgeCalN).append("/").append(AutoScalp.MIN_CAL);
         out.append("\n").append(readyScore(score));

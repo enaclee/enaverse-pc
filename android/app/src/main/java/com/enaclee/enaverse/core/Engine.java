@@ -28,7 +28,7 @@ public final class Engine implements AutoCloseable {
     private final ChartTape chartTape=new ChartTape();
     private final MarketSampling marketSampling=new MarketSampling();private volatile String livePressureStatus="NOT_OBSERVED";
     // Learning is owned by the single live lane, immutable frames published under Engine monitor.
-    private static final class Learner { final AutoScalp model;long generation=-1;Learner(AutoScalp m){model=m;} }
+    private static final class Learner { final AutoScalp model;final FlowContext context=new FlowContext();long generation=-1;Learner(AutoScalp m){model=m;} }
     private final Map<String,Learner> autoLearners=new HashMap<>();
     private long automaticFeatureBucket=-1;private volatile String automaticFeatureStatus="NOT_OBSERVED";
     private long observationMinute=-1;private volatile String observationStatus="Rolling observations: waiting";
@@ -37,7 +37,7 @@ public final class Engine implements AutoCloseable {
         final ArrayDeque<DepthImpact.Result> impacts=new ArrayDeque<>();
         MinuteLab.Result minuteResult;
         final MinuteLab.Ledger minuteAudit=new MinuteLab.Ledger();
-        long autoGeneration;AutoScalp.Frame autoFrame;final NavigableSet<Long> disputed=new TreeSet<>();
+        long autoGeneration;AutoScalp.Frame autoFrame;FlowContext.Snapshot flowContext;final NavigableSet<Long> disputed=new TreeSet<>();
         final Market market;final ScenarioGuard.Latch scalpInvalidation=new ScenarioGuard.Latch();final LiveMarketState live=new LiveMarketState();final ChartSeries chartSeries=new ChartSeries();final OrderFlow flow=new OrderFlow();final Book book=new Book();final TopBook topBook=new TopBook();final VolumeProfile profile=new VolumeProfile();final Liquidations liquidations=new Liquidations();final NavigableMap<Long,Bar> bars;
         Quote quote,top;Bar forming;String error="Ожидание данных",rest="Ожидание REST",ack="Ожидание подписки",liqAck="Ожидание liquidation";final DerivativeState derivatives=new DerivativeState();final FeedTelemetry telemetry;final InstrumentRegistry instrument=new InstrumentRegistry();final FlowCoverageLedger flowCoverage=new FlowCoverageLedger(System.currentTimeMillis());HistoryProgress historyProgress;String historyProgressStatus="WAITING";
         // Reuse a single immutable display projection per feed until its inputs change.
@@ -58,6 +58,7 @@ public final class Engine implements AutoCloseable {
     public static final class View {
         public final MinuteLab.Result minuteLab;
         public final Set<Long> disputedBars;
+        public final FlowContext.Snapshot flowContext;
         public final DepthImpact.Result impact;
         public final List<DepthImpact.Result> impactHistory;
         public final LiveMarketState.Snapshot observed;public final ChartTape.Snapshot tape;public final LivePressure.Result livePressure;public final AutoScalp.Frame autoScalp;
@@ -71,6 +72,7 @@ public final class Engine implements AutoCloseable {
             long elapsed=SystemClock.elapsedRealtime();
             disputedBars=bars.isEmpty()||f.disputed.isEmpty()?Collections.emptySet():
                 Collections.unmodifiableSet(new HashSet<>(f.disputed.subSet(bars.get(0).t,true,bars.get(bars.size()-1).t,true)));
+            flowContext=f.flowContext;
             impactHistory=Collections.unmodifiableList(new ArrayList<>(f.impacts));
             impact=f.book.impact(now,elapsed,visibleQuote,analysisPause.isEmpty()&&DepthImpact.supported(instrument,now,elapsed));
             feedHealth=f.telemetry.snapshot(SystemClock.elapsedRealtime());derivatives=f.derivatives.snapshot(now);mark=derivatives.get(DerivativeState.Field.MARK).value;index=derivatives.get(DerivativeState.Field.INDEX).value;funding=derivatives.get(DerivativeState.Field.FUNDING).value;oi=derivatives.get(DerivativeState.Field.OPEN_INTEREST).value;derivTime=derivatives.lastPublishedAt;structure=s;profile=f.profile.result(now);forecast=fc;this.cross=cross;this.score=score;levelStudy=ls;liquidations=f.liquidations.result(now);priceActivity=pa;this.frames=frames;this.retest=retest;this.flowLinks=flowLinks;this.flowAt=flowAt;}
@@ -192,14 +194,14 @@ public final class Engine implements AutoCloseable {
         // All markets pause equally under severe pressure; elapsed gaps remain explicit.
         long clock=SystemClock.elapsedRealtime();
         if(clock>=nextStorageCheck){
-            storagePaused=!DeviceBudget.canArchive(qualityContext.getFilesDir().getUsableSpace(),storagePaused);
+            storagePaused=!DeviceBudget.canArchive(DeviceBudget.usableBytes(qualityContext.getFilesDir()),storagePaused);
             nextStorageCheck=clock+(storagePaused?10000:1000);
         }
         resourcePaused=deviceBudget.sample()>=2;
         if(storagePaused||resourcePaused){
             livePressureStatus=storagePaused?"PAUSED_STORAGE":"PAUSED_RESOURCE_PRESSURE";
             Learner learner=autoLearners.get(id);if(learner!=null)learner.model.breakContinuity();
-            synchronized(this){Feed f=feeds.get(id);if(f!=null)f.autoFrame=null;}
+            synchronized(this){Feed f=feeds.get(id);if(f!=null){f.autoFrame=null;f.flowContext=null;}}
             autoAudit.pause(id,storagePaused);return;
         }
         long captureStart=System.nanoTime();autoAudit.attempt(id,prepareAt);String phase="WARM_START";
@@ -241,14 +243,16 @@ public final class Engine implements AutoCloseable {
             double labelMid=instrumentReady&&q!=null&&observed.freshQuote&&q.publishedAt<=now&&q.age(now,elapsed)<=2000?q.mid():Double.NaN;
             AutoScalp.Sample sample=instrumentReady?AutoScalp.Sample.from(result,q,observed,cross):null;
             phase="DECISION";AutoScalp.Frame frame=learner.step(now,sample,labelMid,false,liquidity);
+            AutoScalpAudit.InputGap gap=sample==null?AutoScalpAudit.inputGap(instrumentReady,blocked,uncertain,result):null;
+            phase="FLOW_CONTEXT";
+            FlowContext.Snapshot context=state.context.observe(now,generation,result,observed,cross,liquidity,instrumentReady&&!blocked&&!uncertain);
             phase="ARCHIVE";
-            boolean retained=com.enaclee.enaverse.data.LivePressureArchive.append(qualityContext,scenarioSession,id,result,q,l1,observed,frame,generation,cross,labelMid,link!=null&&link.fresh(now)?link:null,impact);
-            autoAudit.saved(id,generation,frame,System.nanoTime()-captureStart,!retained,
-                sample==null?AutoScalpAudit.inputGap(instrumentReady,blocked,uncertain,result):null);
+            boolean retained=com.enaclee.enaverse.data.LivePressureArchive.append(qualityContext,scenarioSession,id,result,q,l1,observed,frame,generation,cross,labelMid,link!=null&&link.fresh(now)?link:null,impact,gap,context);
+            autoAudit.saved(id,generation,frame,System.nanoTime()-captureStart,!retained,gap);
             phase="POST_ARCHIVE";
             state.generation=generation;
             synchronized(this){Feed f=feeds.get(id);if(!closed&&f!=null&&generation==f.autoGeneration&&System.currentTimeMillis()-now<=AutoScalp.MAX_GAP){
-                f.autoFrame=frame;
+                f.autoFrame=frame;f.flowContext=context;
                 if(!f.impacts.isEmpty()&&now<=f.impacts.peekLast().evaluatedAt)f.impacts.clear();
                 f.impacts.addLast(impact);
                 while(f.impacts.size()>64||now-f.impacts.peekFirst().evaluatedAt>5*MIN)f.impacts.removeFirst();
@@ -260,8 +264,8 @@ public final class Engine implements AutoCloseable {
                 catch(Exception ex){livePressureStatus+=" · memory write failed "+ex.getClass().getSimpleName();autoAudit.failure(now,id,generation,"MEMORY",ex);}
             }
         }catch(Exception ex){
-            if(!DeviceBudget.canArchive(qualityContext.getFilesDir().getUsableSpace(),false)){storagePaused=true;nextStorageCheck=SystemClock.elapsedRealtime()+10000;}
-            autoAudit.failure(System.currentTimeMillis(),id,generation,phase,ex);autoLearners.remove(id);synchronized(this){Feed f=feeds.get(id);if(f!=null)f.autoFrame=null;}livePressureStatus="FAILED "+ex.getClass().getSimpleName();}
+            if(!DeviceBudget.canArchive(DeviceBudget.usableBytes(qualityContext.getFilesDir()),false)){storagePaused=true;nextStorageCheck=SystemClock.elapsedRealtime()+10000;}
+            autoAudit.failure(System.currentTimeMillis(),id,generation,phase,ex);autoLearners.remove(id);synchronized(this){Feed f=feeds.get(id);if(f!=null){f.autoFrame=null;f.flowContext=null;}}livePressureStatus="FAILED "+ex.getClass().getSimpleName();}
     }
     private int minuteCursor;
     private final LatencyWindow minuteCost=new LatencyWindow(128);
@@ -572,7 +576,7 @@ public final class Engine implements AutoCloseable {
         if(f.market.id.equals(scalpId)&&scalpResult!=null)latchScenario(f,scalpResult,now,q);
     }
     private void invalidateSelected(Feed f){
-        f.autoGeneration++;f.autoFrame=null;f.impacts.clear();
+        f.autoGeneration++;f.autoFrame=null;f.flowContext=null;f.impacts.clear();
         if(!f.bars.isEmpty()){
             long origin=f.bars.lastKey()+MIN;boolean first=f.scalpInvalidation.apply(origin,ScenarioGuard.State.CURRENT)==ScenarioGuard.State.CURRENT;
             f.scalpInvalidation.invalidate(origin,ScenarioGuard.State.SESSION_RESET);
@@ -727,7 +731,7 @@ public final class Engine implements AutoCloseable {
     }
     private LiveCrossContext.Snapshot crossObserved(Feed selected,long now,long elapsed){
         Map<String,LiveCrossContext.Input> input=new LinkedHashMap<>();
-        for(Feed f:feeds.values())input.put(f.market.id,new LiveCrossContext.Input(f.market,freshQuote(f,now),f.instrument.view(),LiveCrossContext.return3(f.bars,now),ingressBlocked(f)));
+        for(Feed f:feeds.values())input.put(f.market.id,new LiveCrossContext.Input(f.market,freshQuote(f,now),f.instrument.view(),LiveCrossContext.return3(f.bars,f.disputed,now),ingressBlocked(f)));
         return LiveCrossContext.capture(selected.market,input,now,elapsed);
     }
     public synchronized View view(String id,long now){return view(id,now,60);}
@@ -807,6 +811,7 @@ public final class Engine implements AutoCloseable {
                 .put("minute_lab",f.minuteAudit.json(f.trainedRevision==f.historyRevision?f.minuteResult:null))
                 .put("m1_disputed_cached",f.disputed.size()).put("ambiguous_trade_drops",f.flow.ambiguousDrops())
                 .put("trade_window_uncertain",f.flow.tradesUncertain(now)).put("rest_status",f.rest).put("history_archive_status",f.historyProgressStatus)
+                .put("flow_context",f.flowContext==null?org.json.JSONObject.NULL:f.flowContext.json())
                 .put("autoscalp_generation",f.autoGeneration).put("autoscalp_frame_at",f.autoFrame==null?org.json.JSONObject.NULL:f.autoFrame.at)
                 .put("autoscalp_quality",f.autoFrame==null?"NOT_SAMPLED":f.autoFrame.qualityState)
                 .put("autoscalp_scope","same 5s desired cadence for all subscribed markets; actual gaps remain explicit");

@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
@@ -28,7 +29,7 @@ public final class EventRecorder implements AutoCloseable {
         if(entries.length>=512)throw new IOException("Capture file count limit reached");
         long used=0;for(File f:entries)if(f.isFile()){used+=f.length();if(used>=TOTAL_BYTES)throw new IOException("Capture total quota reached");}
         long cap=Math.min(SESSION_BYTES,TOTAL_BYTES-used);
-        if(cap<65536||dir.getUsableSpace()<FREE_BYTES+cap)throw new IOException("Capture space unavailable");
+        if(cap<65536||!DeviceBudget.hasSpace(dir,FREE_BYTES,cap))throw new IOException("Capture space unavailable");
         previous=new EventRecorder(dir,market,cap,true);return previous;
     }
     // Package-private test constructor uses the same writer and bounded file protocol.
@@ -74,7 +75,7 @@ public final class EventRecorder implements AutoCloseable {
             synchronized(this){bytes=4+2+market.length()+8+8;}
             for(Entry e;(e=next())!=null;){
                 inFlight=true;byte[] record=encode(e);
-                if(bytes+record.length+FOOTER_RESERVE>limit||spaceCheck&&written%64==0&&file.getUsableSpace()<FREE_BYTES){
+                if(bytes+record.length+FOOTER_RESERVE>limit||spaceCheck&&written%64==0&&!DeviceBudget.hasSpace(file,FREE_BYTES,record.length+FOOTER_RESERVE)){
                     synchronized(this){dropped++;inFlight=false;stop("LIMIT",true);}break;
                 }
                 d.write(record);synchronized(this){bytes+=record.length;written++;inFlight=false;}

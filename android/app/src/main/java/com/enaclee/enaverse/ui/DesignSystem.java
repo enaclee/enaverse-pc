@@ -7,24 +7,24 @@ import android.graphics.Typeface;
 import android.graphics.drawable.*;
 import android.widget.Button;
 import android.widget.TextView;
-/** Native design tokens. Night mode uses luminance, symbols and geometry for all states. */
+/** Native design tokens. Neutral shell. Execution colours are distinct from chart directions. */
 public final class DesignSystem {
     private DesignSystem(){}
-    public static final int XS=4,S=8,M=12,L=16,XL=24,TOUCH=48,CONTROL_RADIUS=16,CARD_RADIUS=20;
-    public static final int CAPTION=12,BODY=14,TITLE=16,BRAND=24,PRICE=28,CONTROL=13;
+    public static final int XS=4,S=8,M=12,L=16,XL=24,TOUCH=48,CONTROL_RADIUS=5,CARD_RADIUS=8;
+    public static final int CAPTION=12,BODY=14,TITLE=16,BRAND=21,PRICE=28,CONTROL=13;
     public static int dp(Context c,float n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
-    public static int background(boolean dark){return dark?0xff000000:0xfff5f7fb;}
+    public static int background(boolean dark){return dark?0xff000000:0xfffafafa;}
     public static int surface(boolean dark){return dark?0xff111111:0xffffffff;}
-    public static int ink(boolean dark){return dark?0xfffafafa:0xff1b1c20;}
-    public static int muted(boolean dark){return dark?0xffbdbdbd:0xff535965;}
-    public static int border(boolean dark){return dark?0xff333333:0xffdce0e8;}
-    public static int grid(boolean dark){return dark?0xff2b2b2b:0xffe6e9ef;}
+    public static int ink(boolean dark){return dark?0xfffafafa:0xff111111;}
+    public static int muted(boolean dark){return dark?0xffbdbdbd:0xff575757;}
+    public static int border(boolean dark){return dark?0xff333333:0xffdddddd;}
+    public static int grid(boolean dark){return dark?0xff2b2b2b:0xffe5e5e5;}
     public static int buy(boolean dark){return dark?0xffffffff:0xff08754f;}
     public static int sell(boolean dark){return dark?0xff999999:0xffb72e3c;}
-    public static int accent(boolean dark){return dark?0xffe5e5e5:0xff245cab;}
-    public static int amber(boolean dark){return dark?0xffcccccc:0xff8a5909;}
-    public static int selectedFill(boolean dark){return dark?accent(true):0xffd3e3fd;}
-    public static int selectedInk(boolean dark){return dark?background(true):0xff173b70;}
+    public static int accent(boolean dark){return dark?0xffe5e5e5:0xff181818;}
+    public static int amber(boolean dark){return dark?0xffcccccc:0xff454545;}
+    public static int selectedFill(boolean dark){return dark?accent(true):0xff151515;}
+    public static int selectedInk(boolean dark){return dark?background(true):0xffffffff;}
     /** Preserve transparency of legacy overlays when converting to the neutral night palette. */
     public static int neutral(int color,boolean dark){
         if(!dark)return color;
@@ -62,13 +62,41 @@ public final class DesignSystem {
         v.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
         v.setFontFeatureSettings("tnum");v.setLineSpacing(dp(v.getContext(),XS),1f);v.setIncludeFontPadding(true);
     }
+    public static int execution(boolean dark,boolean buy){
+        return buy?(dark?0xff33e798:0xff006c41):(dark?0xffff696e:0xffbc1931);
+    }
+    public static int candleEdge(boolean dark){return dark?0xffffffff:0xff000000;}
+    public static int candleBody(boolean dark){return dark?0xff000000:0xffffffff;}
+    public enum Role { BUTTON, QUIET, TOOL, SWITCH, NAV, PRIMARY }
     public static void control(Button b,boolean dark,boolean selected){
+        Role role=b.getTag() instanceof Role?(Role)b.getTag():Role.BUTTON;
         Context c=b.getContext();
-        b.setSelected(selected);b.setTextColor(selected?selectedInk(dark):ink(dark));
-        GradientDrawable fill=shape(c,selected?selectedFill(dark):surface(dark),selected?accent(dark):border(dark),CONTROL_RADIUS);
-        RippleDrawable ripple=new RippleDrawable(ColorStateList.valueOf(selected?0x30000000:dark?0x28ffffff:0x20000000),fill,null);
-        b.setBackground(new InsetDrawable(ripple,0,dp(c,XS),0,dp(c,XS)));
-        b.setBackgroundTintList(null);b.setMinHeight(dp(c,TOUCH));b.setMinimumHeight(dp(c,TOUCH));
-        b.setMinWidth(dp(c,TOUCH));b.setMinimumWidth(dp(c,TOUCH));b.setPadding(dp(c,S),0,dp(c,S),0);
+        boolean tab=role==Role.SWITCH||role==Role.NAV;
+        boolean solid=role==Role.PRIMARY||selected&&!tab;
+        int fill=solid?selectedFill(dark):role==Role.BUTTON?surface(dark):0x00000000;
+        int fg=solid?selectedInk(dark):selected||!tab?ink(dark):muted(dark);
+        b.setSelected(selected);b.setTextColor(fg);
+        b.setStateListAnimator(null);b.setElevation(0);
+        GradientDrawable base=new GradientDrawable();
+        base.setCornerRadius(dp(c,CONTROL_RADIUS));base.setColor(fill);
+        if(!solid&&role==Role.BUTTON)base.setStroke(Math.max(1,dp(c,1)),border(dark));
+        Drawable background=new InsetDrawable(base,dp(c,role==Role.BUTTON?0:XS/2),dp(c,role==Role.PRIMARY?7:6),
+                dp(c,role==Role.BUTTON?0:XS/2),dp(c,role==Role.PRIMARY?7:6));
+        if(tab){
+            GradientDrawable strip=new GradientDrawable();
+            strip.setColor(selected?ink(dark):border(dark));
+            LayerDrawable layer=new LayerDrawable(new Drawable[]{background,strip});
+            layer.setLayerGravity(1,(role==Role.NAV?android.view.Gravity.TOP:android.view.Gravity.BOTTOM)|android.view.Gravity.FILL_HORIZONTAL);
+            layer.setLayerHeight(1,selected?dp(c,2):Math.max(1,dp(c,.5f)));
+            background=layer;
+        }
+        GradientDrawable mask=new GradientDrawable();mask.setColor(0xffffffff);mask.setCornerRadius(dp(c,CONTROL_RADIUS));
+        int wave=solid?dark?0x30000000:0x35ffffff:dark?0x28ffffff:0x18000000;
+        b.setBackgroundTintList(null);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(wave),background,mask));
+        b.setMinHeight(dp(c,TOUCH));b.setMinimumHeight(dp(c,TOUCH));
+        b.setMinWidth(dp(c,TOUCH));b.setMinimumWidth(dp(c,TOUCH));
+        int pad=dp(c,role==Role.BUTTON||role==Role.PRIMARY?S:XS);
+        b.setPadding(pad,0,pad,0);
     }
 }

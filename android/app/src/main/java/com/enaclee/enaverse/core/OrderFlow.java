@@ -3,7 +3,8 @@ import java.util.*;
 import static com.enaclee.enaverse.core.Market.*;
 /** Executed trades only. One instance per category:symbol. Bounded in-memory footprint. */
 public final class OrderFlow {
-    private static final int CANDLES=120,LEVELS=128,IDS=16384,SAMPLE=512,MARKERS=6;
+    private static final int CANDLES=120,LEVELS=128,IDS=16384,SAMPLE=512;
+    public static final int MARKERS=128;
     public static final double LOG_PRICE_STEP=.0005;
     private static final double STEP=LOG_PRICE_STEP;
     private final NavigableMap<Long,Minute> minutes=new TreeMap<>();
@@ -21,6 +22,24 @@ public final class OrderFlow {
         double buy,sell,block,base;int n;boolean partial,footprintPartial;
         final TreeMap<Integer,Cell> levels=new TreeMap<>();
         final List<Marker> markers=new ArrayList<>();
+        int markerDrops;
+        // Bound memory independently of the trade rate. Protect up to 16 prints from
+        // each side so one busy side cannot evict the other one from the display.
+        void addMarker(Marker incoming){
+            if(markers.size()<MARKERS){markers.add(incoming);return;}
+            markerDrops++;
+            int same=0;
+            for(Marker old:markers)if(old.buy==incoming.buy)same++;
+            int smallest=-1;
+            for(int i=0;i<markers.size();i++){
+                Marker old=markers.get(i);
+                if(old.buy!=incoming.buy&&MARKERS-same<=16)continue;
+                if(old.buy==incoming.buy&&same<16)continue;
+                if(smallest==-1||old.notional<markers.get(smallest).notional)smallest=i;
+            }
+            if(smallest>=0&&(same<16||incoming.notional>markers.get(smallest).notional))
+                markers.set(smallest,incoming);
+        }
     }
     public static final class Marker{
         public final long time;public final double price,notional,threshold;public final boolean buy;
@@ -28,10 +47,10 @@ public final class OrderFlow {
     }
     public static final class Candle{
         public final long t;public final double buy,sell,block,base;public final int count;public final boolean partial,aggregatePartial,footprintPartial;
-        public final List<Marker> markers;public final double[] prices,buys,sells;
+        public final List<Marker> markers;public final int markerDrops;public final double[] prices,buys,sells;
         Candle(long t,Minute m,boolean partial){
             this.t=t;buy=m.buy;sell=m.sell;block=m.block;base=m.base;count=m.n;this.aggregatePartial=partial;this.footprintPartial=partial||m.footprintPartial;this.partial=aggregatePartial||footprintPartial;
-            markers=Collections.unmodifiableList(new ArrayList<>(m.markers));
+            markerDrops=m.markerDrops;markers=Collections.unmodifiableList(new ArrayList<>(m.markers));
             prices=new double[m.levels.size()];buys=new double[prices.length];sells=new double[prices.length];
             int i=0;for(Map.Entry<Integer,Cell> e:m.levels.entrySet()){prices[i]=Math.exp((e.getKey()+.5)*STEP);buys[i]=e.getValue().buy;sells[i]=e.getValue().sell;i++;}
         }
@@ -67,8 +86,7 @@ public final class OrderFlow {
             if(cell!=null){if(buy)cell.buy+=v;else cell.sell+=v;}else m.footprintPartial=true;
             // Classification uses only previous observations. Threshold refreshed every 32 accepted regular trades.
             if(Double.isFinite(threshold)&&v>threshold){
-                m.markers.add(new Marker(t,price,v,threshold,buy));
-                m.markers.sort((a,b)->Double.compare(b.notional,a.notional));if(m.markers.size()>MARKERS)m.markers.remove(MARKERS);
+                m.addMarker(new Marker(t,price,v,threshold,buy));
             }
             sample[cursor++%SAMPLE]=v;if(count<SAMPLE)count++;
             if(count>=128&&(count==128||cursor%32==0)){double[] a=Arrays.copyOf(sample,count);Arrays.sort(a);threshold=a[(int)Math.ceil(.99*count)-1];}

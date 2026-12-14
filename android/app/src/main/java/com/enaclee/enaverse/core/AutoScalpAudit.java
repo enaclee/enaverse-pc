@@ -187,7 +187,9 @@ public final class AutoScalpAudit {
         if(metrics==null)return;
         try{
             JSONObject row=new JSONObject();
-            for(String key:new String[]{"captured_ms","market","auto_draw_market","auto_draw_at","auto_draw_origin","auto_draw_state","auto_event_markers","interval_seconds","scalp_enabled","scenario_layer","live_viewport","expanded","dark","visible_bars","width_px","height_px","p95_ns"})if(metrics.has(key))row.put(key,metrics.get(key));
+            for(String key:new String[]{"captured_ms","market","auto_draw_market","auto_draw_at","auto_draw_origin","auto_draw_state","auto_event_markers","interval_seconds","scalp_enabled","scenario_layer","live_viewport","expanded",
+                    "active_plot","price_plot_visible","order_flow","large_filter","displayed_prints","large_visible_groups","large_visible_fills",
+                    "large_visible_labels","large_groups_in_window","large_fills_in_window","large_dropped_in_minutes","large_sum_usdt","dark","visible_bars","width_px","height_px","p95_ns"})if(metrics.has(key))row.put(key,metrics.get(key));
             chartSamples.addLast(row);if(chartSamples.size()>120)chartSamples.removeFirst();
         }catch(JSONException impossible){throw new IllegalStateException(impossible);}
     }

@@ -10,6 +10,29 @@ import org.junit.runner.RunWith;
 import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public class ProjectionDeviceTest {
+    @Test public void candleBodiesAreOpaqueAndTicksShowDirectionInBothThemes(){
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+            MarketChart chart=new MarketChart(context);
+            Bitmap bmp=Bitmap.createBitmap(90,80,Bitmap.Config.ARGB_8888);
+            try{
+                Canvas c=new Canvas(bmp);
+                for(boolean dark:new boolean[]{true,false}){
+                    chart.update(null,dark);bmp.eraseColor(Color.GRAY);
+                    int body=dark?Color.BLACK:Color.WHITE,edge=dark?Color.WHITE:Color.BLACK;
+                    chart.drawPriceBar(c,22,6,74,60,20,20,2,false,false);
+                    chart.drawPriceBar(c,67,6,74,20,60,20,2,false,false);
+                    for(int x:new int[]{22,67}){
+                        assertEquals(body,bmp.getPixel(x,40));assertEquals(body,bmp.getPixel(x+6,30));
+                        assertEquals(edge,bmp.getPixel(x-9,40));assertEquals(edge,bmp.getPixel(x+8,40));
+                    }
+                    assertEquals(edge,bmp.getPixel(10,60));assertEquals(edge,bmp.getPixel(34,20));
+                    assertEquals(edge,bmp.getPixel(55,20));assertEquals(edge,bmp.getPixel(79,60));
+                    assertEquals(Color.GRAY,bmp.getPixel(10,20));assertEquals(Color.GRAY,bmp.getPixel(79,20));
+                }
+            }finally{bmp.recycle();}
+        });
+    }
     @Test public void readyEstimatePaintsPortraitFutureAreaAndStaleInputRemovesIt() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         long now=System.currentTimeMillis();AutoScalp model=new AutoScalp();AutoScalp.Frame frame=null;

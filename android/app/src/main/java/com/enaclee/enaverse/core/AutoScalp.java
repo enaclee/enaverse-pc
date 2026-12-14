@@ -5,7 +5,7 @@ import java.io.*;
  * Nonoverlap training lanes plus rolling display evidence; cancelled forecasts remain scored. */
 public final class AutoScalp {
     public static final String VERSION="autoscalp-minute-memory-v3";
-    public static final String POLICY="matched-live-v3";
+    public static final String POLICY="matched-live-v4";
     public static final int PRIMARY=60;
     public static final int[] HORIZONS={15,30,PRIMARY};
     public static final long MAX_GAP=7500,MAX_LATE=6500;
@@ -46,11 +46,13 @@ public final class AutoScalp {
         public final long at,target;public final Kind kind;
         public final double anchor,estimateBps,pooledBps,radiusBps,categoryBps,ridgeBps,rawEstimateBps;
         public final FlowGuard guard;
+        public final FlowOutlook outlook;
         public final int ridgeN;public final String model,qualityState,intervalScope;public final boolean rolling;private final double[] features,contributions;
         public double[] contributions(){return contributions.clone();}
         public double[] features(){return features.clone();}
         Forecast(int h,Sample s,Mean category,Mean pooled,ArrayDeque<Double> residuals,MinuteRidge ridge,ArrayDeque<Double> ridgeResiduals,MinuteQuality quality,boolean rolling){
             this.rolling=rolling;horizon=h;at=s.at;target=at+h*1000L;kind=s.kind;sign=s.sign;anchor=s.mid();
+            outlook=FlowOutlook.learn(category.window,sign,(s.ask-s.bid)/anchor*10000);
             features=s.features();categoryN=category.n();categoryBps=category.value()*sign;pooledBps=pooled.value()*sign;
             ridgeN=ridge==null?0:ridge.n();ridgeBps=ridge!=null&&ridge.ready()?ridge.predict(features):Double.NaN;
             qualityState=quality==null?"AUXILIARY":quality.state(kind);
@@ -68,6 +70,9 @@ public final class AutoScalp {
                 radiusBps=a[Math.min(a.length-1,rank-1)]+Math.abs(rawEstimateBps-estimateBps);}
         }
         public boolean ready(){return !qualityState.equals("DEGRADED_PAUSE")&&Double.isFinite(radiusBps)&&Market.positive(center())&&Market.positive(low())&&Market.positive(high());}
+        public int direction(){
+            return ready()&&guard.supported?outlook.side(estimateBps):0;
+        }
         boolean conflicts(Sample s){if(s==null)return true;if(horizon!=PRIMARY)return s.kind!=kind||s.sign!=sign;
             if(!ready())return false;double spread=s.ask-s.bid;
             if(s.bid>Math.max(anchor,high())+spread||s.ask<Math.min(anchor,low())-spread)return true;

@@ -9,6 +9,8 @@ public final class AutoScalpAudit {
     private static final class Results{
         long n,missing,ready,hits,closer,worse;
         double abs,base,signed,raw;long reduced;
+        long shadowN,up,down,neutral,matchedDirection;
+        double shadowAbs,shadowFlat,shadowCurrent;
         final Map<String,Integer> reasons=new TreeMap<>();
         void observe(AutoScalp.Outcome o){
             if(!"MATURED".equals(o.status)||!Double.isFinite(o.actualBps)){
@@ -19,12 +21,27 @@ public final class AutoScalpAudit {
             ready++;double diff=o.forecast.estimateBps-o.actualBps,err=Math.abs(diff),zero=Math.abs(o.actualBps);
             abs+=err;base+=zero;signed+=diff;raw+=Math.abs(o.forecast.rawEstimateBps-o.actualBps);
             if(o.forecast.guard.weight<1)reduced++;
+            int direction=o.forecast.direction();
+            if(direction==0)neutral++;
+            else{
+                if(direction>0)up++;else down++;
+                if(direction==o.forecast.outlook.side(o.actualBps))matchedDirection++;
+            }
+            double median=o.forecast.outlook.medianBps;
+            if(Double.isFinite(median)){
+                shadowN++;shadowAbs+=Math.abs(median-o.actualBps);shadowFlat+=zero;shadowCurrent+=err;
+            }
             if(err<=o.forecast.radiusBps)hits++;
             if(err<zero)closer++;else if(err>zero)worse++;
         }
         JSONObject json()throws JSONException{
             return new JSONObject().put("matured",n).put("missing",missing).put("missing_reasons",new JSONObject(reasons))
                 .put("eligible",ready).put("interval_hits",hits).put("closer_than_flat",closer).put("worse_than_flat",worse)
+                .put("direction_up",up).put("direction_down",down).put("no_direction",neutral)
+                .put("direction_correct_beyond_origin_spread",matchedDirection)
+                .put("median_shadow_n",shadowN).put("median_shadow_mae_bps",shadowN==0?JSONObject.NULL:shadowAbs/shadowN)
+                .put("median_matched_flat_mae_bps",shadowN==0?JSONObject.NULL:shadowFlat/shadowN)
+                .put("median_matched_current_mae_bps",shadowN==0?JSONObject.NULL:shadowCurrent/shadowN)
                 .put("reduced_weight",reduced).put("raw_mae_bps",ready==0?JSONObject.NULL:raw/ready)
                 .put("mae_bps",ready==0?JSONObject.NULL:abs/ready).put("flat_mae_bps",ready==0?JSONObject.NULL:base/ready)
                 .put("bias_estimate_minus_actual_bps",ready==0?JSONObject.NULL:signed/ready);
@@ -44,6 +61,7 @@ public final class AutoScalpAudit {
     private static final class Stats{
         long rows,noInput,storage,resources,gaps,maxGap,prior=-1,failed,checkpoints,drawCount;
         final Results drawn=new Results();
+        final ArrayDeque<Long> origins=new ArrayDeque<>();
         final LinkedHashSet<Long> awaiting=new LinkedHashSet<>();
         String state="NO_DATA",memory="NOT_LOADED",lastReason="STARTING";
         int trained,calibrated;
@@ -83,7 +101,8 @@ public final class AutoScalpAudit {
                 .put("quality",state).put("memory_start",memory).put("memory_saved",checkpoints)
                 .put("ridge_train_n",trained).put("ridge_calibration_n",calibrated)
                 .put("nonoverlap_15s",short15.json()).put("nonoverlap_30s",short30.json()).put("nonoverlap_60s",independent.json()).put("by_flow_kind",groups).put("rolling_60s",rolling.json())
-                .put("drawn_60s",drawn.json().put("unique_draws",drawCount).put("pending",awaiting.size())
+                .put("drawn_60s",drawn.json().put("unique_draws",drawCount)
+                    .put("recent_origins_ms",new JSONArray(origins)).put("truncated_origins",drawCount-origins.size()).put("pending",awaiting.size())
                     .put("scope","CPU endpoint inside visible rectangle, deduplicated rolling forecasts. Does not verify GPU, user attention or independent samples."));
         }
     }
@@ -117,7 +136,7 @@ public final class AutoScalpAudit {
         if(!pending.containsKey(market+":"+AutoScalp.PRIMARY+":"+origin+":true"))return;
         Stats s=stats(market);
         if(s.awaiting.add(origin)){
-            s.drawCount++;
+            s.drawCount++;s.origins.addLast(origin);if(s.origins.size()>512)s.origins.removeFirst();
             if(s.awaiting.size()>128)s.awaiting.remove(s.awaiting.iterator().next());
         }
     }

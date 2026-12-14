@@ -68,7 +68,9 @@ def key(row, f):
     h = f["horizon_s"]
     at = f["at"]
     track = f.get("track", "NONOVERLAP_TRAIN")
-    if not isinstance(h,int) or h not in (15,30,60) or not isinstance(at,int) or at <= 0 or f["target"] != at+h*1000 or track not in TRACKS:
+    if (type(h) is not int or h not in (15,30,60) or type(at) is not int or at <= 0
+            or f["target"] != at+h*1000 or track not in TRACKS
+            or not isinstance(row["market"],str) or not row["market"]):
         raise ValueError("Invalid forecast identity")
     return (row["session"], row["market"], h, at, track)
 
@@ -100,8 +102,92 @@ def pressure_lines(z):
                     raise ValueError("Cold segment checksum: "+identity)
                 yield from io.BytesIO(raw)
 
+def drawn_snapshot(z, manifest):
+    """Only join CPU draw origins from the same stopped session and build."""
+    path = "01_snapshot/session-review.json"
+    if path not in z.namelist():
+        return {"status":"NO_REVIEW"}, {}
+    if z.getinfo(path).file_size > MANIFEST_LIMIT:
+        return {"status":"REVIEW_TOO_LARGE"}, {}
+    try:
+        review = json.loads(z.read(path))
+        if (review.get("schema") != "session-review-v1" or review.get("scope") != "CURRENT_STOPPED"
+                or review.get("verified_stop") is not True or manifest.get("session_scope") != "CURRENT_STOPPED"
+                or review.get("source_sha") != manifest.get("source_sha")
+                or not all(isinstance(review.get(k),str) and review[k] for k in ("session","source_sha","policy"))):
+            return {"status":"UNVERIFIED_SESSION"}, {}
+        meta = {k:review[k] for k in ("session","source_sha","policy")}
+        markets = {}
+        for item in review["markets"]:
+            learning = item.get("learning") or {}
+            row = learning.get("drawn_60s") or {}
+            if "recent_origins_ms" not in row:
+                continue  # Older exports have aggregate counts only.
+            market = item["market"]
+            times, truncated = row["recent_origins_ms"], row["truncated_origins"]
+            if (not isinstance(market,str) or not market or market in markets or learning["market"] != market
+                    or not isinstance(times,list) or len(times)>512 or any(type(t) is not int or t<=0 for t in times)
+                    or len(set(times))!=len(times) or type(truncated) is not int or truncated<0
+                    or type(row["unique_draws"]) is not int or len(times)+truncated != row["unique_draws"]):
+                raise ValueError("Invalid visible origins")
+            markets[market] = row
+        meta["status"] = "ORIGINS_RECORDED" if markets else "NO_ORIGINS_RECORDED"
+        return meta, markets
+    except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
+        return {"status":"INVALID_REVIEW"}, {}
+
+def drawn_scores(snapshot, records):
+    """Recompute over validated eligible outcomes. Never compare a tail to full-session means."""
+    result = []
+    for market,row in sorted(snapshot.items()):
+        values = [records.get((market,t)) for t in row["recent_origins_ms"]]
+        pairs = [v for v in values if isinstance(v,tuple)]
+        n = len(pairs)
+        out = {"market":market, "retained_origins":len(values), "truncated_origins":row["truncated_origins"],
+               "unmatched":values.count(None), "pending":values.count("pending"), "missing":values.count("missing"),
+               "eligible":n, "mae_bps":sum(p[0] for p in pairs)/n if n else None,
+               "flat_mae_bps":sum(p[1] for p in pairs)/n if n else None}
+        if out["unmatched"]:
+            out["status"] = "INCOMPLETE_EVIDENCE"
+        elif out["truncated_origins"]:
+            out["status"] = "RETAINED_TAIL_ONLY"
+        else:
+            same = all(row.get(k)==out[k] for k in ("eligible","pending","missing"))
+            for k in ("mae_bps","flat_mae_bps"):
+                same &= (finite(row.get(k)) and math.isclose(row[k],out[k],abs_tol=1e-8)) if n else row.get(k) is None
+            out["status"] = "MATCH" if same else "SUMMARY_MISMATCH"
+        result.append(out)
+    return result
+
+def score_outlook(stats, forecast, actual, error):
+    """Keep the original estimate-sign statistic separate from confirmed directions."""
+    outlook = forecast.get("flow_outlook")
+    if not isinstance(outlook,dict) or outlook.get("version")!="flow-mirror-v1":
+        return
+    spread = outlook.get("spread_bps")
+    if not finite(spread) or spread<0:
+        stats["invalid_outlook"] += 1
+        return
+    def side(value):
+        return 1 if value>spread else -1 if value < -spread else 0
+    direction = side(forecast["estimate_bps"]) if forecast.get("prior_supported") is True else 0
+    if type(forecast.get("direction")) is not int or forecast["direction"]!=direction:
+        stats["direction_mismatch"] += 1
+    stats[{1:"direction_up", -1:"direction_down", 0:"no_direction"}[direction]] += 1
+    stats["direction_correct_beyond_origin_spread"] += int(direction!=0 and side(actual)==direction)
+    median = outlook.get("shadow_median_bps")
+    if finite(median):
+        stats["median_shadow_n"] += 1
+        stats["median_shadow_sum"] += abs(median-actual)
+        stats["median_matched_current_sum"] += error
+        stats["median_matched_flat_sum"] += abs(actual)
+
 def evaluate(z, max_bytes=LIMIT):
     manifest = verify(z, max_bytes)
+    drawn, snapshot = drawn_snapshot(z, manifest)
+    origins = {(market,t) for market,row in snapshot.items() for t in row["recent_origins_ms"]}
+    exposed = {}
+    session_rows = collections.Counter()
     decisions, outcomes = {}, {}
     duplicates = conflicts = malformed = raw_rows = 0
     bad_keys = set()
@@ -109,14 +195,18 @@ def evaluate(z, max_bytes=LIMIT):
         raw_rows += 1
         try:
             row = json.loads(line)
+            if not isinstance(row["session"],str) or not row["session"] or type(row["at"]) is not int:
+                raise ValueError("Invalid pressure row")
+            session_rows[row["session"]] += 1
             auto = row.get("auto_scalp")
             if not auto:
                 continue
+            context = (str(auto["version"]),str(auto.get("policy","legacy")),str(row.get("build","unknown")))
             for f in auto["decisions"]:
                 k = key(row,f)
                 if f["at"] != row["at"] or not finite(f["anchor"]) or f["anchor"] <= 0 or not finite(f["estimate_bps"]):
                     raise ValueError("Decision invalid")
-                value = (f,str(auto["version"]),str(auto.get("policy","legacy")),str(row.get("build","unknown")))
+                value = (f,*context)
                 if k in decisions:
                     duplicates += 1
                     if decisions[k] != value:
@@ -126,7 +216,7 @@ def evaluate(z, max_bytes=LIMIT):
                     decisions[k] = value
             for o in auto["outcomes"]:
                 k = key(row,o["forecast"])
-                value = (o,row.get("label_mid"),row["at"],row.get("generation"))
+                value = (o,row.get("label_mid"),row["at"],row.get("generation"),context)
                 if k in outcomes:
                     duplicates += 1
                     if outcomes[k] != value:
@@ -141,12 +231,19 @@ def evaluate(z, max_bytes=LIMIT):
     overlaps = 0
     for k,(f,version,policy,build) in sorted(decisions.items()):
         session,market,h,at,track = k
-        group = (market, h, track, version, policy, build)
+        # A ZIP may retain several runs of exactly the same APK, including cold segments.
+        group = (market, h, track, version, policy, build, session)
         s = stats[group]
         s["decisions"] += 1
+        if k in outcomes and outcomes[k][-1]!=(version,policy,build):
+            bad_keys.add(k)
+            conflicts += 1
         if k in bad_keys:
             s["identity_conflict"] += 1
             continue
+        visible = (h==60 and track=="ROLLING_DISPLAY" and f.get("ready") is True
+                   and (market,at) in origins and session==drawn["session"]
+                   and build==drawn["source_sha"] and policy==drawn["policy"])
         if track == "NONOVERLAP_TRAIN":
             lane = session,market,h
             if at < previous.get(lane,0):
@@ -158,7 +255,7 @@ def evaluate(z, max_bytes=LIMIT):
             # Only a matching, timestamped cancellation can shorten this window.
             end_at = f["target"]
             if k in outcomes:
-                event, _, observed_at, _ = outcomes[k]
+                event, _, observed_at, _, _ = outcomes[k]
                 if (event.get("status") == "GAP_OR_INVALID" and event.get("forecast") == f
                         and event.get("observed_at") == observed_at and type(observed_at) is int
                         and at < observed_at < end_at and event.get("actual_bps") is None):
@@ -166,13 +263,17 @@ def evaluate(z, max_bytes=LIMIT):
             previous[lane] = end_at
         if k not in outcomes:
             s["unresolved"] += 1
+            if visible:
+                exposed[market,at] = "pending"
             continue
-        o,label_mid,observed_at,generation = outcomes[k]
+        o,label_mid,observed_at,generation,_ = outcomes[k]
         if o["forecast"] != f or o["observed_at"] != observed_at:
             s["identity_conflict"] += 1
             continue
         if o["status"] != "MATURED":
             s["missing"] += 1
+            if visible:
+                exposed[market,at] = "missing"
             continue
         y = o.get("actual_bps")
         if not finite(y) or observed_at < f["target"] or observed_at-f["target"]>6500:
@@ -191,6 +292,9 @@ def evaluate(z, max_bytes=LIMIT):
         s["direction_matches"] += int((y>0 and f["estimate_bps"]>0) or (y<0 and f["estimate_bps"]<0))
         if finite(f.get("radius_bps")) and f["radius_bps"]>=0 and f.get("quality_state")!="DEGRADED_PAUSE":
             if f.get("ready") is True and finite(label_mid) and label_mid > 0:
+                if visible:
+                    exposed[market,at] = (err,abs(y))
+                score_outlook(s,f,y,err)
                 s["eligible"] += 1
                 s["eligible_error_sum"] += err
                 s["eligible_zero_sum"] += abs(y)
@@ -210,7 +314,7 @@ def evaluate(z, max_bytes=LIMIT):
     result=[]
     for group,s in sorted(stats.items()):
         n=s["matured"]; m=s["matched_n"]
-        result.append(dict(zip(("market","horizon_s","track","version","policy","build"),group)) | {
+        result.append(dict(zip(("market","horizon_s","track","version","policy","build","session"),group)) | {
             "counts": {k:v for k,v in s.items() if not k.endswith("_sum")},
             "eligible_raw_mae_bps": s["guard_raw_sum"]/s["guard_n"] if s["guard_n"] else None,
             "eligible_mae_bps": s["eligible_error_sum"]/s["eligible"] if s["eligible"] else None,
@@ -223,7 +327,12 @@ def evaluate(z, max_bytes=LIMIT):
             "matched_category_mae": s["category_sum"]/m if m else None,
             "matched_zero_mae": s["matched_zero_sum"]/m if m else None,
         })
+        if s["median_shadow_n"]:
+            for name in ("median_shadow","median_matched_current","median_matched_flat"):
+                result[-1][name+"_mae_bps"] = s[name+"_sum"]/s["median_shadow_n"]
+    drawn["markets"] = drawn_scores(snapshot,exposed)
     return {"source_sha":manifest.get("source_sha"),"verified_entries":len(manifest["entries"]),
+            "session_rows":dict(sorted(session_rows.items())), "drawn_60s":drawn,
             "raw_rows":raw_rows,"malformed_rows":malformed,"duplicate_records":duplicates,
             "identity_conflicts":conflicts,"nonoverlap_conflicts":overlaps,
             "orphan_outcomes":len(set(outcomes)-set(decisions)),"groups":result,
@@ -246,6 +355,50 @@ def self_test():
         assert r["groups"][0]["eligible_raw_mae_bps"]==4 and not r["groups"][0]["counts"]["guard_mismatch"]
         assert r["groups"][0]["eligible_mae_bps"]==1 and r["groups"][0]["eligible_bias_bps"]==1
         assert r["groups"][0]["mae_bps"]==1 and r["groups"][0]["zero_mae_bps"]==0 and r["groups"][0]["counts"]["matured"]==1
+        assert r["drawn_60s"]["status"]=="NO_REVIEW"
+    # One APK, two sessions, identical market and origin. Only the second was on screen.
+    def session_fixture(draws, *, verified=True, end_build="build"):
+        rows = []
+        for session, estimate in (("older",2),("newer",1)):
+            forecast = dict(f, track="ROLLING_DISPLAY", estimate_bps=estimate, raw_estimate_bps=4*estimate,
+                            direction=0, prior_supported=False, flow_outlook=dict(
+                                version="flow-mirror-v1",spread_bps=.2,shadow_median_bps=-.3))
+            auto = dict(version="fixture", policy="matched-live-v4")
+            rows.append(dict(row, session=session, build="build", auto_scalp=dict(auto, decisions=[forecast], outcomes=[])))
+            label = dict(end["auto_scalp"]["outcomes"][0], forecast=forecast)
+            rows.append(dict(end, session=session, build=end_build, auto_scalp=dict(auto, decisions=[], outcomes=[label])))
+        review = dict(schema="session-review-v1", scope="CURRENT_STOPPED", verified_stop=verified,
+                      source_sha="build", session="newer", policy="matched-live-v4",
+                      markets=[dict(market=row["market"], learning=dict(market=row["market"],drawn_60s=draws))])
+        files = {path:("\n".join(map(json.dumps,rows))+"\n").encode(),
+                 "01_snapshot/session-review.json":json.dumps(review).encode()}
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as archive:
+            for name,data in files.items():
+                archive.writestr(name,data)
+            entries = [dict(path=n,bytes=len(b),sha256=hashlib.sha256(b).hexdigest()) for n,b in files.items()]
+            archive.writestr("manifest.json",json.dumps(dict(entries=entries,source_sha="build",session_scope="CURRENT_STOPPED")))
+        with zipfile.ZipFile(buf) as archive:
+            return evaluate(archive)
+    draws = dict(eligible=1, unique_draws=1, pending=0, missing=0, mae_bps=1, flat_mae_bps=0,
+                 recent_origins_ms=[100000], truncated_origins=0)
+    check = session_fixture(draws)
+    assert check["session_rows"]=={"older":2,"newer":2}
+    assert {g["session"]:g["eligible_mae_bps"] for g in check["groups"]}=={"older":2,"newer":1}
+    for g in check["groups"]:
+        assert g["counts"]["no_direction"]==1 and g["counts"]["direction_correct_beyond_origin_spread"]==0
+        assert g["median_shadow_mae_bps"]==.3 and g["median_matched_current_mae_bps"]==g["eligible_mae_bps"]
+        assert g["median_matched_flat_mae_bps"]==0
+    matched = check["drawn_60s"]["markets"][0]
+    assert matched["status"]=="MATCH" and matched["mae_bps"]==1
+    assert session_fixture({})["drawn_60s"]["status"]=="NO_ORIGINS_RECORDED"
+    assert session_fixture(draws,verified=False)["drawn_60s"]["status"]=="UNVERIFIED_SESSION"
+    assert session_fixture(draws,end_build="other")["drawn_60s"]["markets"][0]["status"]=="INCOMPLETE_EVIDENCE"
+    assert session_fixture(dict(draws,mae_bps=2))["drawn_60s"]["markets"][0]["status"]=="SUMMARY_MISMATCH"
+    tail = dict(draws,unique_draws=2,truncated_origins=1,mae_bps=2)
+    assert session_fixture(tail)["drawn_60s"]["markets"][0]["status"]=="RETAINED_TAIL_ONLY"
+    dup = dict(draws,unique_draws=2,recent_origins_ms=[100000,100000])
+    assert session_fixture(dup)["drawn_60s"]["status"]=="INVALID_REVIEW"
     # Early abandonment releases its lane, an unconfirmed overlap does not.
     next_f = dict(f, at=120000, target=180000)
     for abandoned in (True, False):

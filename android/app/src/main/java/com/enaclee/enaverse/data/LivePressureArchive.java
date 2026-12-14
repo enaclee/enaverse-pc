@@ -58,7 +58,7 @@ public final class LivePressureArchive {
                             boolean admitted=!j.getJSONObject("auto_scalp").isNull("kind");
                             j.remove("auto_scalp");j.put("admitted",admitted);
                         }
-                        j.remove("btc_link");j.remove("quote_meta");j.remove("l1_meta");j.remove("pair_context");
+                        j.remove("depth_impact");j.remove("btc_link");j.remove("quote_meta");j.remove("l1_meta");j.remove("pair_context");
                         if(data.get(market).putIfAbsent(at,j)!=null)duplicateTimes.get(market).add(at);
                     }catch(JSONException malformed){for(AutoScalp m:models.values())m.memoryReplayIncomplete();}
                 }
@@ -102,6 +102,7 @@ public final class LivePressureArchive {
     private static JSONObject forecast(AutoScalp.Forecast f)throws JSONException{
         JSONArray vector=new JSONArray(),terms=new JSONArray();for(double x:f.features())vector.put(x);for(double x:f.contributions())terms.put(x);
         return new JSONObject().put("ready",f.ready()).put("raw_estimate_bps",f.rawEstimateBps)
+            .put("flow_outlook",f.outlook.json()).put("direction",f.direction())
             .put("weight",f.guard.weight).put("prior_matched_n",f.guard.count).put("prior_raw_mae",finite(f.guard.error))
             .put("prior_flat_mae",finite(f.guard.flat)).put("prior_supported",f.guard.supported).put("track",f.rolling?"ROLLING_DISPLAY":"NONOVERLAP_TRAIN").put("model",f.model).put("quality_state",f.qualityState).put("interval_scope",f.intervalScope).put("ridge_n",f.ridgeN).put("ridge_bps",finite(f.ridgeBps)).put("category_bps",f.categoryBps).put("features",vector).put("contribution_bps",terms).put("horizon_s",f.horizon).put("at",f.at).put("target",f.target).put("kind",f.kind.name()).put("sign",f.sign).put("anchor",f.anchor).put("estimate_bps",f.estimateBps).put("pooled_bps",f.pooledBps).put("radius_bps",finite(f.radiusBps)).put("category_n",f.categoryN).put("calibration_n",f.calibrationN);
     }
@@ -130,10 +131,14 @@ public final class LivePressureArchive {
         return append(c,session,market,r,q,l1,s,frame,generation,cross,labelMid,null);
     }
     public static boolean append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation,LiveCrossContext.Snapshot cross,double labelMid,MarketLinkStudy.Result btcLink)throws Exception{
+        return append(c,session,market,r,q,l1,s,frame,generation,cross,labelMid,btcLink,null);
+    }
+    public static boolean append(Context c,String session,String market,LivePressure.Result r,Market.Quote q,Market.Quote l1,LiveMarketState.Snapshot s,AutoScalp.Frame frame,long generation,LiveCrossContext.Snapshot cross,double labelMid,MarketLinkStudy.Result btcLink,DepthImpact.Result impact)throws Exception{
         if(!Market.validId(market)||!session.matches("[a-f0-9-]{36}")||r.at<=0||Thread.currentThread().isInterrupted())throw new IOException("Invalid or interrupted capture");
         File dir=new File(c.getFilesDir(),DIR);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create pressure archive");
         if(!DeviceBudget.canArchive(dir.getUsableSpace(),false))throw new IOException("Low free storage");
         JSONObject data=row(session,market,r,q,l1,s);
+        if(impact!=null)data.put("depth_impact",impact.json());
         data.put("btc_link",btcLink==null?JSONObject.NULL:btcLink.json());
         data.put("quote_meta",quoteMeta(q)).put("l1_meta",quoteMeta(l1));
         if(frame!=null){LiveCrossContext.Pair pair=cross!=null&&cross.at==r.at&&cross.pair!=null&&cross.pair.status==LiveCrossContext.PairStatus.AVAILABLE?cross.pair:null;

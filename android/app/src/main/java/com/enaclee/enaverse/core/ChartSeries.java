@@ -7,22 +7,37 @@ public final class ChartSeries {
     public static boolean valid(int sec){for(int i:INTERVALS)if(i==sec)return true;return false;}
     public static final class Candle{
         public final long t;public final double o,h,l,c;public final boolean partial,conflict;
+        /** Regular trade notional for sub-minute candles only. Missing sides must not be inferred from OHLC. */
+        public final double buyNotional,sellNotional;
         Candle(long t,double o,double h,double l,double c,boolean partial){this(t,o,h,l,c,partial,false);}
-        Candle(long t,double o,double h,double l,double c,boolean partial,boolean conflict){this.conflict=conflict;this.t=t;this.o=o;this.h=h;this.l=l;this.c=c;this.partial=partial;}
+        Candle(long t,double o,double h,double l,double c,boolean partial,boolean conflict){
+            this(t,o,h,l,c,partial,conflict,Double.NaN,Double.NaN);
+        }
+        private Candle(long t,double o,double h,double l,double c,boolean partial,boolean conflict,double buy,double sell){
+            this.conflict=conflict;this.t=t;this.o=o;this.h=h;this.l=l;this.c=c;this.partial=partial;
+            buyNotional=buy;sellNotional=sell;
+        }
     }
     private static class Bucket{
-        long first,last;double o,h,l,c;int n;boolean partial;
+        long first,last;double o,h,l,c,buy,sell;int n;boolean partial;
         Bucket(long t,double o,double h,double l,double c){first=last=t;this.o=o;this.h=h;this.l=l;this.c=c;n=1;}
         void add(long t,double o,double h,double l,double c){if(t<first){first=t;this.o=o;}if(t>=last){last=t;this.c=c;}this.h=Math.max(this.h,h);this.l=Math.min(this.l,l);n++;}
     }
     private final NavigableMap<Long,Bucket> seconds=new TreeMap<>();
     private long observedSince=0;
     public void reset(){seconds.clear();observedSince=0;}
-    public void trade(long t,double price,long now){
+    public void trade(long t,double price,long now){record(t,price,Double.NaN,false,now);}
+    /** Called after OrderFlow accepted an ID and excluded blocks in Engine. */
+    public void trade(long t,double price,double size,boolean buy,long now){
+        double notional=price*size;
+        if(positive(notional))record(t,price,notional,buy,now);
+    }
+    private void record(long t,double price,double notional,boolean buy,long now){
         if(t<=0||t>now+2000||now-t>120000||!positive(price))return;
         if(observedSince==0)observedSince=now;
         long key=t-t%1000;Bucket b=seconds.get(key);
-        if(b==null)seconds.put(key,new Bucket(t,price,price,price,price));else b.add(t,price,price,price,price);
+        if(b==null){b=new Bucket(t,price,price,price,price);seconds.put(key,b);}else b.add(t,price,price,price,price);
+        if(buy)b.buy+=notional;else b.sell+=notional;
         seconds.headMap(now-1800000,false).clear();while(seconds.size()>1800)seconds.pollFirstEntry();
     }
     public List<Candle> seconds(int sec,long now){
@@ -31,9 +46,10 @@ public final class ChartSeries {
         for(Map.Entry<Long,Bucket> e:seconds.tailMap(now-1800000,true).entrySet()){
             Bucket b=e.getValue();long t=e.getKey()-e.getKey()%width;Bucket a=out.get(t);
             if(a==null){a=new Bucket(e.getKey(),b.o,b.h,b.l,b.c);out.put(t,a);}else a.add(e.getKey(),b.o,b.h,b.l,b.c);
+            a.buy+=b.buy;a.sell+=b.sell;
         }
         List<Candle> result=new ArrayList<>();for(Map.Entry<Long,Bucket> e:out.entrySet()){
-            long t=e.getKey();Bucket b=e.getValue();result.add(new Candle(t,b.o,b.h,b.l,b.c,t<Math.max(observedSince,now-1800000)||t+width>now));
+            long t=e.getKey();Bucket b=e.getValue();result.add(new Candle(t,b.o,b.h,b.l,b.c,t<Math.max(observedSince,now-1800000)||t+width>now,false,b.buy,b.sell));
         }return bounded(result,1200);
     }
     public static List<Candle> minutes(NavigableMap<Long,Bar> bars,Bar forming,int sec,long now){

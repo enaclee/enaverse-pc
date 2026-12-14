@@ -116,7 +116,7 @@ public final class ResearchZip{
             if(feed!=null)for(int i=0;i<feed.length();i++){
                 JSONObject source=feed.getJSONObject(i);if(!m.id.equals(source.optString("market")))continue;
                 JSONObject f=new JSONObject();
-                for(String key:new String[]{"minute_lab","bars_60m","last_closed_bar_ms","m1_disputed_cached","accepted_trade_rows","duplicate_trade_rows","ambiguous_trade_drops","trade_window_uncertain","fresh_quote","history_archive_status","autoscalp_quality","last_quote_published_ms"})
+                for(String key:new String[]{"depth_impact","minute_lab","bars_60m","last_closed_bar_ms","m1_disputed_cached","accepted_trade_rows","duplicate_trade_rows","ambiguous_trade_drops","trade_window_uncertain","fresh_quote","history_archive_status","autoscalp_quality","last_quote_published_ms"})
                     if(source.has(key))f.put(key,source.get(key));
                 row.put("feed",f);break;
             }

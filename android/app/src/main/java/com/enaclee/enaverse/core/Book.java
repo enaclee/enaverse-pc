@@ -57,6 +57,10 @@ public final class Book {
     public Levels levels(long now,long elapsed){
         return ready&&lastQuote!=null&&lastQuote.fresh(now,elapsed)?new Levels(lastQuote,copyLevels(bids),copyLevels(asks)):null;
     }
+    /** The Engine owner reads this under its monitor. Only scalar results escape. */
+    public DepthImpact.Result impact(long now,long elapsed,Market.Quote visible,boolean enabled){
+        return DepthImpact.assess(ready?lastQuote:null,visible,bids,asks,now,elapsed,enabled);
+    }
     public static final class Depth {
         public final double bidSize,askSize,change;public final int bids,asks;public final long received,published;
         Depth(double b,double a,int bn,int an,double c,long r,long p){bidSize=b;askSize=a;bids=bn;asks=an;change=c;received=r;published=p;}

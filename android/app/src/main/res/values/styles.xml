@@ -1,0 +1,11 @@
+<resources>
+    <style name="NightDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FAFAFA</item>
+        <item name="android:colorControlActivated">#FAFAFA</item>
+        <item name="android:colorControlHighlight">#55FFFFFF</item>
+        <item name="android:colorBackground">#111111</item>
+        <item name="android:colorBackgroundFloating">#161616</item>
+        <item name="android:textColorPrimary">#FAFAFA</item>
+        <item name="android:textColorSecondary">#BDBDBD</item>
+    </style>
+</resources>

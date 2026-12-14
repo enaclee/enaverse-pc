@@ -20,6 +20,10 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class WorkspaceDeviceTest{
+    private static android.content.SharedPreferences prefs(Context c){
+        String cls=MainActivity.class.getName(),prefix=c.getPackageName()+".";
+        return c.getSharedPreferences(cls.startsWith(prefix)?cls.substring(prefix.length()):cls,Context.MODE_PRIVATE);
+    }
     private static View find(View v,String label){
         if(label.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View x=find(g.getChildAt(i),label);if(x!=null)return x;}}
@@ -63,6 +67,7 @@ public class WorkspaceDeviceTest{
     }
     @Test public void actualWorkspacesKeepChartAndOfflineStates()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
+        assertTrue(prefs(c).edit().putString("workspace","SETTINGS").putString("primaryGraph","PRICE").commit());
         MainActivity activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try{
             View root=activity.findViewById(android.R.id.content),chart=root.findViewWithTag("market-chart");
@@ -71,7 +76,15 @@ public class WorkspaceDeviceTest{
                 assertNull(findText(root,"Ассистент"));assertNull(findText(root,"Чат"));
                 assertNull(findText(root,"OpenAI"));assertNull(findText(root,"OAuth"));
                 assertNull(findTextExact(root,"Панель"));
-                for(String tag:new String[]{"market-footprint-chart","market-heatmap-chart","market-flow-panel","market-analytics-OI","market-analytics-BASIS","market-analytics-MOMENTUM","market-analytics-FORECAST"})assertTrue(tag,root.findViewWithTag(tag).isShown());
+                assertNull(find(root,"Настройки"));assertNull(root.findViewWithTag("panel-SETTINGS"));
+                assertTrue(chart.isShown());assertFalse(root.findViewWithTag("market-footprint-chart").isShown());
+                find(root,"Следующий график").performClick();
+                assertFalse(chart.isShown());assertTrue(root.findViewWithTag("market-footprint-chart").isShown());
+                find(root,"Следующий график").performClick();
+                assertTrue(root.findViewWithTag("market-heatmap-chart").isShown());
+                find(root,"Предыдущий график").performClick();
+                find(root,"Предыдущий график").performClick();
+                assertTrue(chart.isShown());
             });
             assertEquals(com.enaclee.enaverse.ui.Workspace.MARKET,com.enaclee.enaverse.ui.Workspace.restore("ASSISTANT"));
             try{c.getPackageManager().getActivityInfo(new android.content.ComponentName(c.getPackageName(),c.getPackageName()+".AssistantActivity"),0);fail("Retired activity still registered");}catch(android.content.pm.PackageManager.NameNotFoundException expected){}
@@ -90,7 +103,14 @@ public class WorkspaceDeviceTest{
             // Real Android Back returns to market.
             inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
             inst.runOnMainSync(()->{assertFalse(activity.isFinishing());assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-EXPORT").isShown());});
-            inst.runOnMainSync(()->{find(root,"Настройки").performClick();assertTrue(root.findViewWithTag("panel-SETTINGS").isShown());});screenshot(inst,"settings");
+            inst.runOnMainSync(()->{
+                find(root,"Графики").performClick();
+                for(String tag:new String[]{"market-chart","market-footprint-chart","market-heatmap-chart","market-flow-panel","market-impact-chart","market-analytics-OI","market-analytics-BASIS","market-analytics-MOMENTUM","market-analytics-PRESSURE","market-analytics-FORECAST"})
+                    assertTrue(tag,root.findViewWithTag(tag).isShown());
+            });
+            inst.waitForIdleSync();
+            inst.runOnMainSync(()->revealChart(root.findViewWithTag("market-footprint-chart")));
+            screenshot(inst,"charts");
             inst.runOnMainSync(()->{find(root,"Рынок").performClick();assertSame(chart,root.findViewWithTag("market-chart"));assertTrue(chart.isShown());});
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
         assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));
@@ -132,7 +152,7 @@ public class WorkspaceDeviceTest{
     }
     @Test public void designSystemTargetsAndTheme()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
-        android.content.SharedPreferences pref=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);
+        android.content.SharedPreferences pref=prefs(c);
         boolean previous=pref.getBoolean("dark",true);String old=pref.getString("workspace","MARKET");
         pref.edit().putBoolean("dark",true).putString("workspace","MARKET").commit();
         MainActivity activity=null;
@@ -144,20 +164,21 @@ public class WorkspaceDeviceTest{
             if(android.os.Build.VERSION.SDK_INT>=26)assertTrue("Adaptive launcher icon",launcher instanceof android.graphics.drawable.AdaptiveIconDrawable);
             inst.waitForIdleSync();inst.runOnMainSync(()->assertTouchTargets(actual.findViewById(android.R.id.content),min));
             screenshot(inst,"design-dark");
-            inst.runOnMainSync(()->find(actual.findViewById(android.R.id.content),"Настройки").performClick());inst.waitForIdleSync();
-            inst.runOnMainSync(()->{View v=findTextExact(actual.findViewById(android.R.id.content),"Светлая тема");assertNotNull(v);v.performClick();});inst.waitForIdleSync();
-            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);assertNotNull(findTextExact(root,"Тёмная тема"));assertTouchTargets(root,min);find(root,"Рынок").performClick();});inst.waitForIdleSync();
+            inst.runOnMainSync(()->{View v=find(actual.findViewById(android.R.id.content),"Светлая тема");assertNotNull(v);v.performClick();});inst.waitForIdleSync();
+            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);assertNotNull(find(root,"Тёмная тема"));assertTouchTargets(root,min);find(root,"Рынок").performClick();});inst.waitForIdleSync();
             inst.runOnMainSync(()->assertTouchTargets(actual.findViewById(android.R.id.content),min));screenshot(inst,"design-light");
             inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);View button=findTextExact(root,"На весь экран");assertNotNull(button);button.performClick();});
             for(int i=0;i<50&&actual.getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;i++){Thread.sleep(100);inst.waitForIdleSync();}
             inst.waitForIdleSync();
-            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);View chart=root.findViewWithTag("market-chart");assertNotNull(chart);assertTrue(chart.getWidth()>0&&chart.getHeight()>0);assertNotNull(findTextExact(root,"Расчёты ↓"));assertNotNull(find(root,"Heatmap на весь экран"));});
+            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);View chart=root.findViewWithTag("market-chart");assertNotNull(chart);assertTrue(chart.getWidth()>0&&chart.getHeight()>0);assertNotNull(findTextExact(root,"Расчёты ↓"));assertNotNull(find(root,"Heatmap на весь экран"));
+                find(root,"Следующий график").performClick();assertTrue(root.findViewWithTag("market-footprint-chart").isShown());
+                find(root,"Предыдущий график").performClick();assertTrue(chart.isShown());});
             screenshot(inst,"design-fullscreen");
         }finally{if(activity!=null){MainActivity actual=activity;inst.runOnMainSync(actual::finish);inst.waitForIdleSync();}pref.edit().putBoolean("dark",previous).putString("workspace",old).commit();}
     }
     @Test public void scalpWorkspaceOfflineAndLocalNotes()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
-        android.content.SharedPreferences pref=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);String old=pref.getString("workspace","MARKET");boolean oldScalp=pref.getBoolean("cscalp",false);int oldInterval=pref.getInt("interval",60);
+        android.content.SharedPreferences pref=prefs(c);String old=pref.getString("workspace","MARKET");boolean oldScalp=pref.getBoolean("cscalp",false);int oldInterval=pref.getInt("interval",60);
         pref.edit().putString("workspace","SCALP").putBoolean("cscalp",true).putInt("interval",60).commit();
         MainActivity activity=null;
         try{
@@ -241,7 +262,7 @@ public class WorkspaceDeviceTest{
             assertTrue(prints.flow.get(0).markers.stream().anyMatch(m->m.notional==80&&!m.buy&&m.threshold*5>m.notional));
             inst.runOnMainSync(()->{
                 com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(c);chart.interval(60);chart.mode(true);
-                com.enaclee.enaverse.ui.MarketPulse panel=new com.enaclee.enaverse.ui.MarketPulse(c);chart.onPanelFrame(panel::update);chart.update(view,true);
+                com.enaclee.enaverse.ui.MarketPulse panel=new com.enaclee.enaverse.ui.MarketPulse(c);chart.onPanelFrame(panel::update);chart.update(view,false);
                 drawChartFixture(chart,480,640);
                 com.enaclee.enaverse.ui.ChartViewport.Time time=chart.timeViewport();assertNotNull(time);assertEquals(id,chart.viewportMarket());
                 assertEquals(55*MIN,time.span);assertSame(time,panel.displayedTime());assertEquals(id,panel.displayedMarket());assertExecutionColors(panel,480,180);

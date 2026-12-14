@@ -38,7 +38,7 @@ public final class AutoScalpDisplay {
         if(now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return new AutoScalpDisplay(null,"STALE_FRAME","Расчёт устарел; линия скрыта");
         if("DEGRADED_PAUSE".equals(frame.qualityState))return new AutoScalpDisplay(null,"QUALITY_PAUSE","Пауза: ошибка модели выше базовой");
         AutoScalp.Forecast f=frame.compatible(AutoScalp.PRIMARY,now,sample);
-        if(f!=null)return new AutoScalpDisplay(f,"ESTIMATE_DRAWN",f.guard.supported?MarketPresentation.autoDirection(f)+" · эксперимент":"Направление не подтверждено");
+        if(f!=null)return new AutoScalpDisplay(f,"ESTIMATE_DRAWN",MarketPresentation.autoDirection(f));
         for(AutoScalp.Forecast candidate:frame.active)if(candidate.rolling&&candidate.horizon==AutoScalp.PRIMARY){
             if(candidate.ready())return new AutoScalpDisplay(null,"CONFLICT","Рынок изменился; оценка снята");
             return new AutoScalpDisplay(null,"CALIBRATING",progress(candidate));

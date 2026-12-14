@@ -58,10 +58,11 @@ public final class MarketPresentation{
             if(liq.bid!=null)out+="\nL50 макс. bid "+price(liq.bid.price)+" · qty "+String.format(Locale.US,"%.4g",liq.bid.quantity);
             if(liq.ask!=null)out+="\nL50 макс. ask "+price(liq.ask.price)+" · qty "+String.format(Locale.US,"%.4g",liq.ask.quantity);
         }
-        if(v.quote!=null&&v.barsFresh(now)&&v.structure!=null){
-            double sup=v.structure.support,res=v.structure.resistance;
-            if(Market.positive(sup))out+="\nИст. поддержка "+price(sup)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),sup))+(v.quote.ask<sup?" · цена ниже":"");
-            if(Market.positive(res))out+="\nИст. сопротивление "+price(res)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),res))+(v.quote.bid>res?" · цена выше":"");
+        ChartLevels levels=ChartLevels.confirmed(v,now);
+        if(levels!=null){
+            double sup=levels.support,res=levels.resistance;
+            if(Market.positive(sup))out+="\n"+(levels.floor30?"Минимум 30 м ":"Поддержка ")+price(sup)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),sup));
+            if(Market.positive(res))out+="\n"+(levels.ceiling30?"Максимум 30 м ":"Сопротивление ")+price(res)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),res));
         }
         return out+"\nВозраст котировки "+r.quoteAgeMs+" мс · прогнозная сила не проверена";
     }
@@ -76,10 +77,46 @@ public final class MarketPresentation{
             default:return "Смешанный поток";
         }
     }
+    private static String signed(double value){
+        if(value==0)return "0";
+        double abs=Math.abs(value);
+        return (value>0?"+":"−")+String.format(Locale.US,abs>=.01?"%.2f":abs>=.0001?"%.4f":"%.3g",abs);
+    }
     public static String autoDirection(AutoScalp.Forecast f){
+        double move=f.center()-f.anchor;
+        String size=signed(move)+" USDT";
+        if(f.outlook.side(f.estimateBps)==0)return "В спреде · "+size;
+        String side=f.estimateBps>0?"вверх":"вниз";
+        return (f.direction()==0?"Слабый уклон ":"Оценка ")+side+" · "+size;
+    }
+    public static String forecastNote(AutoScalp.Forecast f){
         if(!f.guard.supported)return "Направление не подтверждено";
-        double spread=f.features()[3]*5;
-        return Math.abs(f.estimateBps)<=spread?"В пределах спреда":f.estimateBps>0?"Сценарий вверх":"Сценарий вниз";
+        return f.direction()==0?"Сдвиг меньше спреда":f.low()<=f.anchor&&f.high()>=f.anchor?
+            "Диапазон допускает обе стороны":"Экспериментальная оценка";
+    }
+    public static String impactSide(DepthImpact.Side side){
+        if(!side.complete)return Double.isFinite(side.covered)?
+            String.format(Locale.US,"видно %.0f USDT · мало глубины",Math.floor(side.covered)):"нет оценки";
+        return (side.bps>0&&side.bps<.01?"<0.01":String.format(Locale.US,"%.2f",side.bps))+
+            " б.п. · "+side.levels+" ур. · "+price(side.vwap);
+    }
+    public static String impactStatus(DepthImpact.Result r){
+        switch(r.state){
+            case CONFLICT:return "Лучшие цены L1 и L50 расходятся";
+            case BLOCKED:return "Проверка рынка или разрыв данных";
+            case MISSING:return "Ожидаем обе стороны L50";
+            case INVALID:return "Нет целостного стакана L50";
+            default:return "Стакан устарел · ждём обновления";
+        }
+    }
+    public static String impactBrief(DepthImpact.Result r,long now,long elapsed){
+        if(r==null||!r.current(now,elapsed))return r==null?"Нет свежего стакана":impactStatus(r);
+        return (r.state==DepthImpact.State.PARTIAL?"Часть глубины недоступна\n":"")+
+            "Покупка   "+impactSide(r.buy)+"\nПродажа   "+impactSide(r.sell);
+    }
+    private static String flowHistory(FlowOutlook o){
+        if(o.n<AutoScalp.MIN_CATEGORY)return "Похожих наблюдений "+o.n+" / "+AutoScalp.MIN_CATEGORY;
+        return "Похожие случаи с учётом стороны · "+o.n+"\nВыше "+o.up+"   В спреде "+o.inside+"   Ниже "+o.down;
     }
     public static String autoFactors(AutoScalp.Forecast f,int count){
         double[] terms=f.contributions();
@@ -93,7 +130,7 @@ public final class MarketPresentation{
         switch(e.type){
             case CONFLICT:return e.reason.equals("BOOK_TRADE_CONFLICT")?"Сделки ↔ стакан":"Сделки ↔ цена";
             case FLOW:return e.reason.equals("ALIGNED")?(e.side>0?"Согласованные покупки":"Согласованные продажи"):e.reason.equals("BUILDING")?"Цена в спреде":"Смешанный поток";
-            case REVISION:return e.reason.equals("DIRECTION_CHANGED")?"Пересмотр направления":e.reason.equals("MODEL_CHANGED")?"Смена модели":"Пересмотр оценки";
+            case REVISION:return e.reason.equals("DIRECTION_STATUS")?"Смена статуса направления":e.reason.equals("DIRECTION_CHANGED")?"Пересмотр направления":e.reason.equals("MODEL_CHANGED")?"Смена модели":"Пересмотр оценки";
             case PAUSE:return e.reason.equals("DEGRADED_PAUSE")?"Пауза: качество":e.reason.equals("CONFLICT")?"Пауза: конфликт":e.reason.equals("NO_INPUT")?"Пауза: данные":"Набор истории";
             case RESUME:return "Эксп. оценка доступна";
             case LIQUIDITY:return e.side>0?"Макс. bid L50":"Макс. ask L50";
@@ -164,7 +201,10 @@ public final class MarketPresentation{
         AutoScalpDisplay display=AutoScalpDisplay.from(v,now,elapsed);
         AutoScalp.Frame frame=v.autoScalp;AutoScalp.Forecast f=display.forecast;
         MinuteLab.Result ref=AutoScalpDisplay.reference(v,now,elapsed);
-        String title=f==null?display.detail:display.detail+"\nЧерез "+Math.max(1,(f.target-now+999)/1000)+" с · "+price(f.low())+" — "+price(f.high());
+        String title=f==null?display.detail:display.detail+"\n"+forecastNote(f)
+            +"\nОт "+price(f.anchor)+" до "+price(f.center())+" за 60 с"
+            +"\nОсталось "+Math.max(1,(f.target-now+999)/1000)+" с · "+price(f.low())+" — "+price(f.high())
+            +"\n"+flowHistory(f.outlook);
         if(f==null&&ref!=null){
             boolean outside=v.quote.mid()<ref.low()||v.quote.mid()>ref.high();
             title+="\nИсторический разброс к закрытию M1\n"+price(ref.low())+" — "+price(ref.high())
@@ -194,12 +234,14 @@ public final class MarketPresentation{
         out.append(researchBrief(AutoScalpDisplay.reference(v,now,android.os.SystemClock.elapsedRealtime()))).append("\n");
         if(frame==null||now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return out.append("\n").append(display.detail).toString();
         int i=AutoScalp.HORIZONS.length-1;AutoScalp.Forecast f=display.forecast;AutoScalp.Score score=frame.scores.get(i);
-        if(f!=null)out.append("\n").append(autoDirection(f)).append(" · цель: ").append(price(f.center())).append(" · ").append(price(f.low())).append("–").append(price(f.high())).append(" · ").append(f.model).append("\nВклад в оценку: ").append(autoFactors(f,7)).append("\nВклады модели не доказывают причинность.");
+        if(f!=null)out.append("\n").append(autoDirection(f)).append(" · центр ").append(price(f.center())).append(" · ").append(price(f.low())).append("–").append(price(f.high())).append(" · ").append(f.model).append("\nВклад в оценку: ").append(autoFactors(f,7)).append("\nВклады модели не доказывают причинность.");
         else out.append("\n").append(display.detail);
         out.append("\nКонтроль: ").append(autoQuality(frame.qualityState)).append(" · n=").append(frame.recentN).append(" · текущий режим n=").append(frame.recentKindN);
         if(frame.recentN>0)out.append(String.format(Locale.US,"\nНедавние ошибки Ridge / категории / ноль: %.2f / %.2f / %.2f б.п.",frame.recentRidgeMae,frame.recentCategoryMae,frame.recentZeroMae));
         if(frame.recentIntervalN>0)out.append("\nНедавнее покрытие контрольных интервалов: ").append(frame.recentHits).append("/").append(frame.recentIntervalN);
-        if(f!=null&&!f.guard.supported)out.append("\nСдвиг от текущей цены уменьшен в 4 раза. Устойчивого преимущества не видно.");
+        if(f!=null)out.append("\n").append(flowHistory(f.outlook))
+            .append("\nИсходы одного режима за прошлые минуты развёрнуты по знаку дельты. Граница — спред в момент оценки. Это частоты наблюдений.");
+        if(f!=null&&!f.guard.supported)out.append("\nСдвиг от начальной цены уменьшен в 4 раза. Устойчивого преимущества не видно.");
         if(f!=null)out.append("\nКалибровка: ").append(f.intervalScope.equals("FLOW_KIND")?"по состоянию потока":"общая").append(" · n=").append(f.calibrationN);
         out.append("\nОбучение M1: ").append(score.ridgeTrainN).append("/").append(MinuteRidge.MIN_TRAIN).append(" · калибровка ").append(score.ridgeCalN).append("/").append(AutoScalp.MIN_CAL);
         out.append("\n").append(readyScore(score));

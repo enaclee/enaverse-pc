@@ -50,5 +50,5 @@ public class ProjectionDeviceTest {
             }catch(Exception e){throw new AssertionError(e);}finally{image.recycle();}
         });
     }
-    private static int accentPixels(Bitmap image,int left,int right){int n=0,color=DesignSystem.accent(true);for(int y=80;y<430;y++)for(int x=left;x<right;x++)if(image.getPixel(x,y)==color)n++;return n;}
+    private static int accentPixels(Bitmap image,int left,int right){int n=0,color=DesignSystem.accent(true);for(int y=239;y<251;y++)for(int x=right-14;x<right-2;x++)if(image.getPixel(x,y)==color)n++;return n;}
 }

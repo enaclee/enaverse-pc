@@ -121,5 +121,26 @@ public class MinuteContestTest {
         assertEquals(1,row.getInt("no_input"));assertEquals(0,whole.getInt("missing"));
         String report=MarketPresentation.modelReview(log.progress(),MARKET,time);
         assertTrue(report.contains("Мало сделок за 5 с · 1"));assertTrue(report.contains("Без явного тренда"));
+        assertTrue(report.contains("Не хватило данных · 1 из 602"));
+        assertTrue(report.contains("Не удалось проверить прогноз в срок · 0"));
+        assertTrue(report.contains("Ошибка в фоне совпадает с основной"));
+        assertTrue(report.contains("Минутных примеров в памяти · 50"));
+    }
+
+    @Test public void reviewDistinguishesSelectionFromNumericTies()throws Exception{
+        JSONObject scores=new JSONObject().put("adaptive_n",4).put("adaptive_matched_current_mae_bps",1.25)
+            .put("adaptive_matched_flat_mae_bps",1.25).put("adaptive_mae_bps",1.25)
+            .put("adaptive_selected",new JSONObject().put("CURRENT",3).put("MEDIAN",1));
+        JSONArray rows=new JSONArray().put(new JSONObject().put("market",MARKET).put("samples",94)
+            .put("no_input",6).put("ridge_train_n",53).put("nonoverlap_60s",scores));
+        String text=MarketPresentation.modelReview(rows,MARKET,T);
+        assertTrue(text.contains("Другой вариант выбран в фоне · 1 из 4"));
+        assertTrue(text.contains("Разница с неизменной ценой меньше"));
+        assertFalse(text.contains("совпадает с основной"));
+        assertFalse(text.contains("точнее"));
+        scores.put("adaptive_matched_flat_mae_bps",1.1);
+        assertTrue(MarketPresentation.modelReview(rows,MARKET,T).contains("точнее вариант без изменения цены"));
+        scores.put("adaptive_matched_flat_mae_bps",1.5);
+        assertTrue(MarketPresentation.modelReview(rows,MARKET,T).contains("точнее основная модель"));
     }
 }

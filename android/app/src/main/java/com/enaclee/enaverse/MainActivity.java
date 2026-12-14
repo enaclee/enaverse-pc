@@ -556,7 +556,7 @@ public final class MainActivity extends Activity {
             catch(org.json.JSONException|RuntimeException ex){result="Не удалось прочитать сводку этого сеанса";}
             String report=result;
             ui.post(()->{if(visible&&!isDestroyed()&&source==engine()&&market.equals(selected))
-                dialog().setTitle("Проверка · "+market.substring(market.indexOf(':')+1))
+                dialog().setTitle(market.substring(market.indexOf(':')+1)+(market.startsWith("spot:")?" · спот":" · бессрочный"))
                     .setMessage(report).setNeutralButton("Все рынки",(d,which)->showAllLearning())
                     .setPositiveButton("Закрыть",null).show();});
         });

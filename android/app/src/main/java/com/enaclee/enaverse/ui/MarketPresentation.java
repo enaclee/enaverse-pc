@@ -186,7 +186,7 @@ public final class MarketPresentation{
                 default:state="Ждём полное окно";
             }
             text.append("\n").append(state).append(" · в памяти ").append(row.getInt("ridge_train_n"));
-            if(row.optLong("samples")>0)text.append("\nБез входа ").append(row.optLong("no_input")).append(" из ").append(row.optLong("samples"));
+            if(row.optLong("samples")>0)text.append("\nНе хватило данных · ").append(row.optLong("no_input")).append(" из ").append(row.optLong("samples"));
             text.append("\n");
         }
         return text.toString();
@@ -236,26 +236,32 @@ public final class MarketPresentation{
         }
         if(row==null||row.optLong("samples")==0)return "Ожидаем первую выборку рынка";
         JSONObject score=row.getJSONObject("nonoverlap_60s"),last=row.optJSONObject("last_adaptive");
-        StringBuilder text=new StringBuilder("Сеанс · неперекрывающиеся минуты\n");
+        StringBuilder text=new StringBuilder("Прогноз на 60 с · за этот сеанс\n");
         long count=score.optLong("adaptive_n"),trained=row.optLong("ridge_train_n"),cal=row.optLong("ridge_calibration_n");
         if(count>0){
-            text.append("Проверено ").append(count).append(" готовых оценок\nСредняя ошибка, б.п. · меньше лучше\n");
-            text.append(String.format(Locale.US,"Основная    %.3f\nВ фоне        %.3f\nБез сдвига   %.3f",
-                score.getDouble("adaptive_matched_current_mae_bps"),score.getDouble("adaptive_mae_bps"),score.getDouble("adaptive_matched_flat_mae_bps")));
-            JSONObject choices=score.getJSONObject("adaptive_selected");
-            text.append("\nИз них с заменой в фоне — ").append(count-choices.optLong("CURRENT"));
+            text.append("Проверено оценок · ").append(count).append("\n\nСредняя ошибка в б.п. Чем меньше, тем лучше.\n");
+            double primary=score.getDouble("adaptive_matched_current_mae_bps"),flat=score.getDouble("adaptive_matched_flat_mae_bps");
+            text.append(String.format(Locale.US,"Основная модель · %.3f\nВ фоне · %.3f\nЕсли цена не меняется · %.3f",primary,score.getDouble("adaptive_mae_bps"),flat));
+            if(Math.abs(primary-flat)<.001)text.append("\nРазница с неизменной ценой меньше 0,001 б.п.");
+            else text.append(primary<flat?"\nНа этих минутах точнее основная модель.":"\nНа этих минутах точнее вариант без изменения цены.");
+            long changes=count-score.getJSONObject("adaptive_selected").optLong("CURRENT");
+            if(changes==0)text.append("\nОшибка в фоне совпадает с основной. Во всех проверенных случаях осталась основная оценка.");
+            else text.append("\nДругой вариант выбран в фоне · ").append(changes).append(" из ").append(count);
         }else text.append("Ждём первую готовую оценку и её исход.");
-        text.append("\n\nПамять рынка · ").append(trained).append(" минут");
-        if(trained<MinuteRidge.MIN_TRAIN)text.append("\nДо обучения Ridge ещё ").append(MinuteRidge.MIN_TRAIN-trained).append(", затем калибровка");
-        else if(cal<AutoScalp.MIN_CAL)text.append("\nДо калибровки Ridge ещё ").append(AutoScalp.MIN_CAL-cal);
-        else text.append("\nКалибровка Ridge · ").append(cal).append(" исходов");
+        text.append("\n\nМинутных примеров в памяти · ").append(trained);
+        if(trained<MinuteRidge.MIN_TRAIN)text.append("\nДля модели Ridge нужно ").append(MinuteRidge.MIN_TRAIN).append(", затем калибровка.");
+        else if(cal<AutoScalp.MIN_CAL)text.append("\nКалибровка Ridge · ").append(cal).append(" из ").append(AutoScalp.MIN_CAL);
+        else text.append("\nДля калибровки Ridge учтено исходов · ").append(cal);
         if(last!=null){
             text.append("\n\nПоследний расчёт · ").append(regimeName(last.optString("regime")));
             long age=now-last.optLong("origin");
             if(age>=0)text.append(" · ").append(age/1000).append(" с назад");
             text.append("\n").append(comparison(last.optString("state"),last.optString("selected")));
-            if(last.optInt("prior_n")>0)text.append("\nСравнимых исходов в памяти ").append(last.optInt("matched_n"))
-                .append(" · нужно ").append(MinuteContest.REQUIRED);
+            if(last.optInt("prior_n")>0||"COLLECTING".equals(last.optString("state"))){
+                text.append("\nПримеров в этом режиме · ").append(last.optInt("prior_n"));
+                text.append("\nДля сравнения всех вариантов · ").append(last.optInt("matched_n"))
+                    .append(" · нужно ").append(MinuteContest.REQUIRED);
+            }
         }
         JSONObject byRegime=row.optJSONObject("by_regime");
         if(byRegime!=null&&count>0){
@@ -269,14 +275,14 @@ public final class MarketPresentation{
             }
         }
         long missed=row.optLong("no_input");
-        text.append("\n\nБез входа · ").append(missed).append(" из ").append(row.optLong("samples")).append(" снимков");
+        text.append("\n\nСнимки примерно каждые 5 с\nНе хватило данных · ").append(missed).append(" из ").append(row.optLong("samples"));
         JSONObject reasons=row.optJSONObject("no_input_reasons");
         if(reasons!=null)for(AutoScalpAudit.InputGap reason:AutoScalpAudit.InputGap.values()){
             long misses=reasons.optLong(reason.name());
             if(misses>0)text.append("\n").append(reasonName(reason.name())).append(" · ").append(misses);
         }
-        text.append("\nПропущенные цели после расчёта · ").append(score.optInt("missing"));
-        return text.append("\n\nРежим описывает недавнее движение. Для каждого режима и основной модели берём последние 40 сравнимых минут за сутки. На первых 20 выбираем вариант, на следующих 20 проверяем. Если проверка не пройдена, в фоне остаётся основная оценка. Линия на графике от этого эксперимента не меняется.").toString();
+        text.append("\n\nНе удалось проверить прогноз в срок · ").append(score.optInt("missing"));
+        return text.append("\n\nДля нового расчёта нужны сделки и стакан. Для проверки прошлого прогноза может хватить свежей цены.\n\nМинуты не перекрываются. Для каждого режима и модели берём последние 40 сравнимых минут за сутки. На первых 20 выбираем вариант, на следующих 20 проверяем. Фоновая проверка не меняет линию на графике.").toString();
     }
     public static String contextNote(Engine.View view,long now){
         if(view.flowContext==null||!view.flowContext.fresh(now)||!view.analysisPause.isEmpty()

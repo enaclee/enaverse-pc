@@ -18,7 +18,14 @@ public final class Book {
             long restart=resetAt<0?published:resetAt;
             if(ready&&(u<update||seq>0&&lastSequence>0&&seq<lastSequence))restart=published;
             reset();resetAt=restart;
-        }else if(!ready||u<=update||published<lastPublished||seq>0&&lastSequence>0&&seq<lastSequence)return null;
+        }else{
+            if(!ready||u<=update)return null;
+            // A newer change cannot be discarded and followed by more deltas on that book.
+            if(published<lastPublished||seq>0&&lastSequence>0&&seq<lastSequence){
+                resetForRepair();
+                throw new IllegalArgumentException("L50 ordering lost; snapshot required");
+            }
+        }
         long event=matching>0?matching:published;boolean usesMatching=matching>0;
         Depth previousDepth=depth;
         double pb=ready?bids.firstKey():0,pa=ready?asks.firstKey():0,qb=ready?bids.firstEntry().getValue():0,qa=ready?asks.firstEntry().getValue():0;
@@ -49,6 +56,10 @@ public final class Book {
     }
     public Levels levels(long now,long elapsed){
         return ready&&lastQuote!=null&&lastQuote.fresh(now,elapsed)?new Levels(lastQuote,copyLevels(bids),copyLevels(asks)):null;
+    }
+    /** The Engine owner reads this under its monitor. Only scalar results escape. */
+    public DepthImpact.Result impact(long now,long elapsed,Market.Quote visible,boolean enabled){
+        return DepthImpact.assess(ready?lastQuote:null,visible,bids,asks,now,elapsed,enabled);
     }
     public static final class Depth {
         public final double bidSize,askSize,change;public final int bids,asks;public final long received,published;

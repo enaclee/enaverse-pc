@@ -18,7 +18,7 @@ public final class ScalpTimeline {
     private String previousState="";private long last=-1;private double bid=Double.NaN,ask=Double.NaN;
     private void add(List<Event> delta,Event e){events.addLast(e);delta.add(e);while(events.size()>CAP)events.removeFirst();}
     private static boolean conflict(AutoScalp.Kind k){return k==AutoScalp.Kind.BOOK_TRADE_CONFLICT||k==AutoScalp.Kind.PRICE_CONFLICT;}
-    private static int direction(AutoScalp.Forecast f){double dead=f.features()[3]*5;return Math.abs(f.estimateBps)<=dead?0:f.estimateBps>0?1:-1;}
+    private static int direction(AutoScalp.Forecast f){return f.direction();}
     private void resetInputs(){kind=null;sign=0;previous=null;previousState="";bid=ask=Double.NaN;}
     public void clear(){events.clear();last=-1;resetInputs();}
     public List<Event> capture(long at,AutoScalp.Sample sample,double mid,AutoScalp.Forecast next,String quality,boolean continuous,LivePressure.Liquidity liquidity){
@@ -38,7 +38,7 @@ public final class ScalpTimeline {
             if(current!=null)add(out,new Event(at,Type.RESUME,mid,"ESTIMATE_AVAILABLE",direction(current),Double.NaN,current.estimateBps,0,Double.NaN));
             else if(previous!=null||previousState.isEmpty()||!previousState.equals(state))add(out,new Event(at,Type.PAUSE,mid,state,0,previous==null?Double.NaN:previous.estimateBps,Double.NaN,previous==null?0:previous.at,Double.NaN));
         }else if(previous!=null&&current!=null){
-            String reason=!previous.model.equals(current.model)?"MODEL_CHANGED":direction(previous)!=direction(current)?"DIRECTION_CHANGED":Math.abs(current.estimateBps-previous.estimateBps)>=Math.max(1,Math.abs(previous.estimateBps)*.5)?"ESTIMATE_CHANGED":null;
+            String reason=!previous.model.equals(current.model)?"MODEL_CHANGED":direction(previous)*direction(current)<0?"DIRECTION_CHANGED":direction(previous)!=direction(current)?"DIRECTION_STATUS":Math.abs(current.estimateBps-previous.estimateBps)>=Math.max(1,Math.abs(previous.estimateBps)*.5)?"ESTIMATE_CHANGED":null;
             if(reason!=null)add(out,new Event(at,Type.REVISION,mid,reason,direction(current),previous.estimateBps,current.estimateBps,previous.at,Double.NaN));
         }
         previous=current;previousState=state;

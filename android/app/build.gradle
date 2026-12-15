@@ -14,11 +14,12 @@ android {
         def sourceSha = System.getenv('ENA_SOURCE_SHA') ?: 'UNKNOWN'
         if (!(sourceSha == 'UNKNOWN' || sourceSha ==~ /[0-9a-f]{40}/)) throw new GradleException('Invalid ENA_SOURCE_SHA')
         buildConfigField 'String', 'SOURCE_SHA', '"' + sourceSha + '"'
-        versionCode 70035
-        versionName '7.0.0-alpha35-live'
+        versionCode 70048
+        versionName '7.0.0-alpha48-stream'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     if (System.getenv('ENA_SIDE_BY_SIDE') == '1') {
+        sourceSets { debug { manifest.srcFile 'src/studio/AndroidManifest.xml' } }
         buildTypes { debug { applicationIdSuffix '.studio'; manifestPlaceholders = [enaAppLabel:'ENAVERSE'] } }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

@@ -20,6 +20,10 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static com.enaclee.enaverse.core.Market.MIN;
 public class WorkspaceDeviceTest{
+    private static android.content.SharedPreferences prefs(Context c){
+        String cls=MainActivity.class.getName(),prefix=c.getPackageName()+".";
+        return c.getSharedPreferences(cls.startsWith(prefix)?cls.substring(prefix.length()):cls,Context.MODE_PRIVATE);
+    }
     private static View find(View v,String label){
         if(label.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View x=find(g.getChildAt(i),label);if(x!=null)return x;}}
@@ -63,6 +67,7 @@ public class WorkspaceDeviceTest{
     }
     @Test public void actualWorkspacesKeepChartAndOfflineStates()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
+        assertTrue(prefs(c).edit().putString("workspace","SETTINGS").putString("primaryGraph","PRICE").commit());
         MainActivity activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try{
             View root=activity.findViewById(android.R.id.content),chart=root.findViewWithTag("market-chart");
@@ -71,7 +76,15 @@ public class WorkspaceDeviceTest{
                 assertNull(findText(root,"Ассистент"));assertNull(findText(root,"Чат"));
                 assertNull(findText(root,"OpenAI"));assertNull(findText(root,"OAuth"));
                 assertNull(findTextExact(root,"Панель"));
-                for(String tag:new String[]{"market-footprint-chart","market-heatmap-chart","market-flow-panel","market-analytics-OI","market-analytics-BASIS","market-analytics-MOMENTUM","market-analytics-FORECAST"})assertTrue(tag,root.findViewWithTag(tag).isShown());
+                assertNull(find(root,"Настройки"));assertNull(root.findViewWithTag("panel-SETTINGS"));
+                assertTrue(chart.isShown());assertFalse(root.findViewWithTag("market-footprint-chart").isShown());
+                find(root,"Следующий график").performClick();
+                assertFalse(chart.isShown());assertTrue(root.findViewWithTag("market-footprint-chart").isShown());
+                find(root,"Следующий график").performClick();
+                assertTrue(root.findViewWithTag("market-heatmap-chart").isShown());
+                find(root,"Предыдущий график").performClick();
+                find(root,"Предыдущий график").performClick();
+                assertTrue(chart.isShown());
             });
             assertEquals(com.enaclee.enaverse.ui.Workspace.MARKET,com.enaclee.enaverse.ui.Workspace.restore("ASSISTANT"));
             try{c.getPackageManager().getActivityInfo(new android.content.ComponentName(c.getPackageName(),c.getPackageName()+".AssistantActivity"),0);fail("Retired activity still registered");}catch(android.content.pm.PackageManager.NameNotFoundException expected){}
@@ -90,30 +103,49 @@ public class WorkspaceDeviceTest{
             // Real Android Back returns to market.
             inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();
             inst.runOnMainSync(()->{assertFalse(activity.isFinishing());assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-EXPORT").isShown());});
-            inst.runOnMainSync(()->{find(root,"Настройки").performClick();assertTrue(root.findViewWithTag("panel-SETTINGS").isShown());});screenshot(inst,"settings");
+            inst.runOnMainSync(()->{
+                find(root,"Графики").performClick();
+                for(String tag:new String[]{"market-chart","market-footprint-chart","market-heatmap-chart","market-flow-panel","market-impact-chart","market-analytics-OI","market-analytics-BASIS","market-analytics-MOMENTUM","market-analytics-PRESSURE","market-analytics-FORECAST"})
+                    assertTrue(tag,root.findViewWithTag(tag).isShown());
+            });
+            inst.waitForIdleSync();
+            inst.runOnMainSync(()->revealChart(root.findViewWithTag("market-footprint-chart")));
+            screenshot(inst,"charts");
             inst.runOnMainSync(()->{find(root,"Рынок").performClick();assertSame(chart,root.findViewWithTag("market-chart"));assertTrue(chart.isShown());});
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
         assertEquals("Нет данных",MarketPresentation.freshness(false,false,false));assertTrue(MarketPresentation.freshness(false,true,false).contains("последнее закрытие"));assertTrue(MarketPresentation.freshness(true,true,false).contains("устарела"));assertTrue(MarketPresentation.evidence(true,false).contains("не опубликованный"));assertTrue(MarketPresentation.evidence(true,true).contains("не подтверждена"));
     }
-    @Test public void goldCfdNeverShowsProxyChartAndSessionsWorkOffline()throws Exception{
+    @Test public void sixCryptoAssetsOnlyAndRetiredSelectionMigrates()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
-        MainActivity activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        // Activity.getPreferences() uses getLocalClassName(), which is the fully qualified
+        // class name when the preview applicationId has a .studio suffix.
+        String cls=MainActivity.class.getName(),prefix=c.getPackageName()+".";
+        String preferenceName=cls.startsWith(prefix)?cls.substring(prefix.length()):cls;
+        android.content.SharedPreferences prefs=c.getSharedPreferences(preferenceName,Context.MODE_PRIVATE);
+        assertTrue(prefs.edit().putString("market","linear:XAUUSDT").putBoolean("cfdMode",true).putString("workspace","MARKET").commit());
+        assertTrue(c.getSharedPreferences("cfd_firebase_config",Context.MODE_PRIVATE).edit().putString("url","retired-test").commit());
+        MainActivity activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
         try{
             View root=activity.findViewById(android.R.id.content),chart=root.findViewWithTag("market-chart");
             inst.runOnMainSync(()->{
                 assertNotNull(find(root,"Торговые сессии и ликвидность"));
-                findTextExact(root,"GOLD").performClick();
-                View cfd=find(root,"XAUUSD.s CFD");assertNotNull(cfd);cfd.performClick();
-                assertTrue(root.findViewWithTag("panel-CFD").isShown());assertFalse(chart.isShown());
-                assertTrue(findText(root,"прямой источник CFD пока недоступен").isShown());
-                assertTrue(findTextExact(root,"Открыть Bybit CFD").isShown());
+                assertEquals(preferenceName,activity.getLocalClassName());
+                assertTrue(chart.isShown());assertEquals("linear:BTCUSDT",activity.getPreferences(Context.MODE_PRIVATE).getString("market",""));assertFalse(activity.getPreferences(Context.MODE_PRIVATE).contains("cfdMode"));
+                assertFalse(c.getSharedPreferences("cfd_firebase_config",Context.MODE_PRIVATE).contains("url"));
+                assertNull(findTextExact(root,"GOLD"));assertNull(root.findViewWithTag("panel-CFD"));assertNull(findText(root,"Firebase"));
+                for(String asset:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE")){
+                    View picker=find(root,"Выбрать актив");assertNotNull(picker);picker.performClick();
+                    View btn=findTextExact(root,asset);assertNotNull(asset,btn);assertTrue(btn.isShown());btn.performClick();
+                    assertFalse(btn.isShown());
+                    assertTrue(chart.isShown());assertEquals("linear:"+asset+"USDT",prefs.getString("market",""));
+                    View spot=find(root,asset+"USDT · спот"),linear=find(root,asset+"USDT · фьючерс");assertNotNull(spot);assertNotNull(linear);
+                    assertTrue(spot.isShown());assertTrue(linear.isShown());
+                    spot.performClick();assertEquals("spot:"+asset+"USDT",activity.getPreferences(Context.MODE_PRIVATE).getString("market",""));assertTrue(chart.isShown());
+                    linear.performClick();assertEquals("linear:"+asset+"USDT",activity.getPreferences(Context.MODE_PRIVATE).getString("market",""));
+                }
+                find(root,"Выбрать актив").performClick();findTextExact(root,"BTC").performClick();assertNotNull(findText(root,"Связи рынков"));
             });
-            screenshot(inst,"gold-cfd");
-            inst.runOnMainSync(()->{
-                findTextExact(root,"ETH").performClick();assertTrue(chart.isShown());assertFalse(root.findViewWithTag("panel-CFD").isShown());
-                assertNotNull(findText(root,"Связи рынков"));
-                findTextExact(root,"BTC").performClick();
-            });
+            screenshot(inst,"crypto-only");
         }finally{inst.runOnMainSync(activity::finish);inst.waitForIdleSync();}
     }
     private static void assertTouchTargets(View view,int min){
@@ -123,7 +155,7 @@ public class WorkspaceDeviceTest{
     }
     @Test public void designSystemTargetsAndTheme()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
-        android.content.SharedPreferences pref=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);
+        android.content.SharedPreferences pref=prefs(c);
         boolean previous=pref.getBoolean("dark",true);String old=pref.getString("workspace","MARKET");
         pref.edit().putBoolean("dark",true).putString("workspace","MARKET").commit();
         MainActivity activity=null;
@@ -135,20 +167,31 @@ public class WorkspaceDeviceTest{
             if(android.os.Build.VERSION.SDK_INT>=26)assertTrue("Adaptive launcher icon",launcher instanceof android.graphics.drawable.AdaptiveIconDrawable);
             inst.waitForIdleSync();inst.runOnMainSync(()->assertTouchTargets(actual.findViewById(android.R.id.content),min));
             screenshot(inst,"design-dark");
-            inst.runOnMainSync(()->find(actual.findViewById(android.R.id.content),"Настройки").performClick());inst.waitForIdleSync();
-            inst.runOnMainSync(()->{View v=findTextExact(actual.findViewById(android.R.id.content),"Светлая тема");assertNotNull(v);v.performClick();});inst.waitForIdleSync();
-            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);assertNotNull(findTextExact(root,"Тёмная тема"));assertTouchTargets(root,min);find(root,"Рынок").performClick();});inst.waitForIdleSync();
+            inst.runOnMainSync(()->find(actual.findViewById(android.R.id.content),"Выбрать актив").performClick());inst.waitForIdleSync();
+            inst.runOnMainSync(()->{
+                View root=actual.findViewById(android.R.id.content);assertTouchTargets(root,min);
+                for(String symbol:Arrays.asList("BTC","ETH","SOL","XRP","DOGE","HYPE")){
+                    View btn=findTextExact(root,symbol);Rect r=new Rect();
+                    assertTrue(symbol,btn.getGlobalVisibleRect(r));assertEquals(symbol,btn.getWidth(),r.width());
+                }
+            });
+            screenshot(inst,"asset-picker");
+            inst.runOnMainSync(()->find(actual.findViewById(android.R.id.content),"Скрыть активы").performClick());inst.waitForIdleSync();
+            inst.runOnMainSync(()->{View v=find(actual.findViewById(android.R.id.content),"Светлая тема");assertNotNull(v);v.performClick();});inst.waitForIdleSync();
+            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);assertNotNull(find(root,"Тёмная тема"));assertTouchTargets(root,min);find(root,"Рынок").performClick();});inst.waitForIdleSync();
             inst.runOnMainSync(()->assertTouchTargets(actual.findViewById(android.R.id.content),min));screenshot(inst,"design-light");
             inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);View button=findTextExact(root,"На весь экран");assertNotNull(button);button.performClick();});
             for(int i=0;i<50&&actual.getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;i++){Thread.sleep(100);inst.waitForIdleSync();}
             inst.waitForIdleSync();
-            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);View chart=root.findViewWithTag("market-chart");assertNotNull(chart);assertTrue(chart.getWidth()>0&&chart.getHeight()>0);assertNotNull(findTextExact(root,"Расчёты ↓"));assertNotNull(find(root,"Heatmap на весь экран"));});
+            inst.runOnMainSync(()->{View root=actual.findViewById(android.R.id.content);View chart=root.findViewWithTag("market-chart");assertNotNull(chart);assertTrue(chart.getWidth()>0&&chart.getHeight()>0);assertNotNull(findTextExact(root,"Расчёты ↓"));assertNotNull(find(root,"Heatmap на весь экран"));
+                find(root,"Следующий график").performClick();assertTrue(root.findViewWithTag("market-footprint-chart").isShown());
+                find(root,"Предыдущий график").performClick();assertTrue(chart.isShown());});
             screenshot(inst,"design-fullscreen");
         }finally{if(activity!=null){MainActivity actual=activity;inst.runOnMainSync(actual::finish);inst.waitForIdleSync();}pref.edit().putBoolean("dark",previous).putString("workspace",old).commit();}
     }
     @Test public void scalpWorkspaceOfflineAndLocalNotes()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
-        android.content.SharedPreferences pref=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);String old=pref.getString("workspace","MARKET");boolean oldScalp=pref.getBoolean("cscalp",false);int oldInterval=pref.getInt("interval",60);
+        android.content.SharedPreferences pref=prefs(c);String old=pref.getString("workspace","MARKET");boolean oldScalp=pref.getBoolean("cscalp",false);int oldInterval=pref.getInt("interval",60);
         pref.edit().putString("workspace","SCALP").putBoolean("cscalp",true).putInt("interval",60).commit();
         MainActivity activity=null;
         try{
@@ -176,6 +219,37 @@ public class WorkspaceDeviceTest{
         try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(x),"Проверка заметки");JSONArray rows=com.enaclee.enaverse.data.ObservationNotes.read(isolated);assertEquals(1,rows.length());assertEquals("USER_NOTE_NOT_MODEL_EVIDENCE",rows.getJSONObject(0).getString("role"));assertEquals("linear:BTCUSDT",rows.getJSONObject(0).getJSONObject("observation").getString("market"));try{com.enaclee.enaverse.data.ObservationNotes.save(isolated,MarketPresentation.observation(y),"");fail();}catch(IllegalArgumentException expected){}}
         finally{c.deleteSharedPreferences("workspace-observations-v1-"+suffix);}
     }
+    @Test public void closedMinuteAgentPublishesOnceAndRejectsConflictedOrigin()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String db="isolated-m1-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long end=System.currentTimeMillis()/MIN*MIN-MIN,now=end+3000;
+        try(Engine engine=new Engine(c,db,db+".evidence")){
+            engine.quiesceForFinalSnapshot();
+            List<Market.Bar> rows=new ArrayList<>();
+            for(int i=900;i>0;i--){
+                double v=100+Math.cos(i*.13);
+                rows.add(new Market.Bar(end-i*MIN,v,v+.25,v-.25,v,2));
+            }
+            engine.backfill(id,rows,now,0);
+            engine.trainNextMinute(()->now);
+            assertNull(engine.view(id,now).minuteLab);
+            long elapsed=android.os.SystemClock.elapsedRealtime();
+            JSONObject instrument=new JSONObject().put("category","linear").put("list",new org.json.JSONArray().put(new JSONObject().put("symbol","BTCUSDT").put("baseCoin","BTC").put("quoteCoin","USDT").put("settleCoin","USDT").put("status","Trading").put("contractType","LinearPerpetual").put("priceFilter",new JSONObject().put("tickSize","0.1")).put("lotSizeFilter",new JSONObject().put("qtyStep","0.001"))));
+            engine.instrumentResult(id,InstrumentRegistry.parseExact("linear","BTCUSDT",instrument,now,elapsed),InstrumentRegistry.Fetch.FOUND,now);
+            engine.trainNextMinute(()->now);
+            Engine.View view=engine.view(id,now);
+            assertNotNull(view.minuteLab);assertEquals(519,view.minuteLab.training);
+            assertNull(com.enaclee.enaverse.ui.AutoScalpDisplay.reference(view,now,elapsed));
+            engine.trainNextMinute(()->now);
+            assertSame(view.minuteLab,engine.view(id,now).minuteLab);
+            assertTrue(engine.learningProgress().length()>=12);
+            Market.Bar other=new Market.Bar(end-MIN,101,102,100,101,3);
+            assertEquals(FeedTelemetry.Outcome.REJECTED,engine.candle(id,other,true,now,0));
+            assertNull(engine.view(id,now).minuteLab);
+            engine.trainNextMinute(()->now);
+            assertNull(engine.view(id,now).minuteLab);
+        }finally{for(String file:c.databaseList())if(file.startsWith(db))c.deleteDatabase(file);}
+    }
     @Test public void nativeChartDrawAndGesturesOnIsolatedObservedFixture()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
         String db="chart-fixture-"+UUID.randomUUID()+".db",evidence=db+".evidence";String id="linear:BTCUSDT";
@@ -201,7 +275,7 @@ public class WorkspaceDeviceTest{
             assertTrue(prints.flow.get(0).markers.stream().anyMatch(m->m.notional==80&&!m.buy&&m.threshold*5>m.notional));
             inst.runOnMainSync(()->{
                 com.enaclee.enaverse.ui.MarketChart chart=new com.enaclee.enaverse.ui.MarketChart(c);chart.interval(60);chart.mode(true);
-                com.enaclee.enaverse.ui.MarketPulse panel=new com.enaclee.enaverse.ui.MarketPulse(c);chart.onPanelFrame(panel::update);chart.update(view,true);
+                com.enaclee.enaverse.ui.MarketPulse panel=new com.enaclee.enaverse.ui.MarketPulse(c);chart.onPanelFrame(panel::update);chart.update(view,false);
                 drawChartFixture(chart,480,640);
                 com.enaclee.enaverse.ui.ChartViewport.Time time=chart.timeViewport();assertNotNull(time);assertEquals(id,chart.viewportMarket());
                 assertEquals(55*MIN,time.span);assertSame(time,panel.displayedTime());assertEquals(id,panel.displayedMarket());assertExecutionColors(panel,480,180);
@@ -236,12 +310,41 @@ public class WorkspaceDeviceTest{
                 }
                 chart.footprint(false);chart.heatmap(false);chart.resetViewport();chart.expanded(true);chart.layers(true,false,false,false);chart.update(prints,true);
                 chart.indicators(true,true,true,true);drawChartFixture(chart,640,360);assertEquals("Two retained large executions",2,chart.displayedPrints());
+                chart.indicators(false,false,false,false);chart.restoreViewport(Long.MAX_VALUE,8,-1);
+                chart.restoreManualPrice(100,4);saveExecutionFixture(c,chart);
                 chart.printFilter(5);drawChartFixture(chart,640,360);assertEquals("Filter uses recorded adaptive threshold",1,chart.displayedPrints());
                 chart.indicators(false,false,false,false);chart.layers(false,false,false,false);drawChartFixture(chart,640,360);assertEquals(0,chart.displayedPrints());
                 chart.resetViewport();assertTrue(chart.isLive());assertTrue(Double.isNaN(chart.priceCenter()));assertTrue(Double.isNaN(chart.cursorPrice()));assertEquals(-1,chart.selectedMinute());
                 chart.update(null,true);assertNull(panel.displayedMarket());assertNull(panel.displayedTime());
             });
         }finally{for(String name:new String[]{db,evidence,db+".regime",db+".prospective",db+".attempts",db+".scenario-events",db+".actual-cohort"})c.deleteDatabase(name);}
+    }
+    private static void saveExecutionFixture(Context c,com.enaclee.enaverse.ui.MarketChart chart){
+        int w=640,h=360;
+        drawChartFixture(chart,w,h);
+        Bitmap bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        try{
+            chart.draw(new android.graphics.Canvas(bmp));
+            JSONObject counters=chart.renderMetrics();
+            assertEquals(2,counters.getInt("large_visible_groups"));
+            assertEquals(2,counters.getInt("large_visible_fills"));
+            assertEquals(1080,counters.getDouble("large_sum_usdt"),1e-6);
+            int buys=0,sells=0;
+            int green=com.enaclee.enaverse.ui.DesignSystem.execution(true,true);
+            int red=com.enaclee.enaverse.ui.DesignSystem.execution(true,false);
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                int color=bmp.getPixel(x,y);
+                if(color==green)buys++;
+                if(color==red)sells++;
+            }
+            assertTrue("Filled green buy",buys>5);assertTrue("Outlined red sell",sells>3);
+            File dir=new File(c.getFilesDir(),"workspace-screens");
+            assertTrue(dir.isDirectory()||dir.mkdirs());
+            try(FileOutputStream file=new FileOutputStream(new File(dir,"executions-fixture.png"))){
+                assertTrue(bmp.compress(Bitmap.CompressFormat.PNG,100,file));
+            }
+        }catch(IOException|JSONException e){throw new AssertionError(e);}
+        finally{bmp.recycle();}
     }
     private static void assertExecutionColors(com.enaclee.enaverse.ui.MarketPulse panel,int width,int height){
         panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));panel.layout(0,0,width,height);

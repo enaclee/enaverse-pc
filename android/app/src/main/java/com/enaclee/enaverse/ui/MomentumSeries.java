@@ -2,7 +2,7 @@ package com.enaclee.enaverse.ui;
 import java.util.*;
 import com.enaclee.enaverse.core.ChartSeries;
 /** Trailing closed-candle return over 5 intervals and realized RMS log return over 20.
- * No use of forming or missing candles. Values dated at close, not open. */
+ * No use of forming, disputed or missing candles. Values dated at close, not open. */
 public final class MomentumSeries{
     private MomentumSeries(){}
     public static final class Point{
@@ -14,7 +14,7 @@ public final class MomentumSeries{
         List<Point> out=new ArrayList<>();int contiguous=0;long prev=Long.MIN_VALUE;
         for(int i=0;i<candles.size();i++){
             ChartSeries.Candle b=candles.get(i);
-            if(b.partial||b.t>now-width||!Double.isFinite(b.c)||b.c<=0){contiguous=0;prev=Long.MIN_VALUE;continue;}
+            if(b.partial||b.conflict||b.t>now-width||!Double.isFinite(b.c)||b.c<=0){contiguous=0;prev=Long.MIN_VALUE;continue;}
             contiguous=prev!=Long.MIN_VALUE&&b.t==prev+width?contiguous+1:1;prev=b.t;
             long at=b.t+width;if(contiguous<21||at<start||at>end)continue;
             double m=(Math.log(b.c)-Math.log(candles.get(i-5).c))*10000,sum=0,shortSum=0;

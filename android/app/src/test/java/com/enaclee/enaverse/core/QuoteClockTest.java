@@ -24,8 +24,16 @@ public class QuoteClockTest {
     @Test public void depthOrderingAndFlowClock(){
         Book book=new Book();assertNull(book.apply(false,2,2,T,T,T,E,B,A));
         Quote depth=book.apply(true,10,40,T,T-1,T,E,B,A);
-        assertNull(book.apply(false,11,39,T+1,T,T+1,E+1,B,EMPTY));
-        assertNull(book.apply(false,11,41,T-1,T-1,T+1,E+1,B,EMPTY));
+        for(int i=0;i<2;i++){
+            try{
+                book.apply(false,11,i==0?39:41,i==0?T+1:T-1,T-1,T+1,E+1,new double[][]{{100,0}},EMPTY);
+                fail("A newer ambiguous change must invalidate depth");
+            }catch(IllegalArgumentException expected){}
+            assertNull(book.apply(false,12,42,T+2,T,T+2,E+2,EMPTY,A));
+            assertNull(book.levels(T+2,E+2));
+            assertNotNull(book.apply(true,10,40,T,T-1,T,E,B,A));
+            assertNull(book.apply(false,10,40,T,T-1,T,E,B,EMPTY));
+        }
         Quote delta=book.apply(false,11,41,T+1,T,T+1,E+1,new double[][]{{100,4}},EMPTY);
         assertEquals(41,delta.sequence);assertNotNull(book.flow(T+1,E+1));
         book.apply(false,12,42,T+2,0,T+2,E+2,new double[][]{{100,5}},EMPTY);

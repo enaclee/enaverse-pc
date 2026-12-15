@@ -1,82 +1,126 @@
 package com.enaclee.enaverse.ui;
+
 import android.content.Context;
 import android.graphics.*;
 import android.view.View;
+import java.util.List;
+import java.util.Locale;
 import com.enaclee.enaverse.core.*;
-/** Actual observed regular trade price*size. Shared UTC viewport with main price chart.
- * Unobserved minute gaps remain blank; partial totals translucent. No extrapolation. */
+
+/** Regular executions on the candle time axis. CVD starts anew after each incomplete interval. */
 public final class MarketPulse extends View{
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private MarketChart.PanelFrame frame;
     private boolean deltaMode,dark=true;
+    private boolean standalone;
+    public void standalone(boolean enabled){
+        if(standalone!=enabled){standalone=enabled;postInvalidateOnAnimation();}
+    }
     public void theme(boolean dark){this.dark=dark;postInvalidateOnAnimation();}
-    public void deltaMode(boolean enabled){deltaMode=enabled;postInvalidateOnAnimation();}
+    public void deltaMode(boolean enabled){
+        deltaMode=enabled;
+        setContentDescription(enabled?"Разница покупок и продаж за минуту и её накопленная сумма":"Исполненные покупки и продажи за минуту");
+        postInvalidateOnAnimation();
+    }
     public MarketPulse(Context c){super(c);setContentDescription("Наблюдавшиеся исполнения · общий диапазон со свечами");}
     public void update(MarketChart.PanelFrame f){frame=f;postInvalidateOnAnimation();}
     public ChartViewport.Time displayedTime(){return frame==null?null:frame.time;}
     public String displayedMarket(){return frame==null||frame.snapshot==null?null:frame.snapshot.market.id;}
     public long displayedSelection(){return frame==null?-1:frame.selection;}
-    private void text(Canvas c,String label,float x,float y,float size,int color){p.setColor(color);p.setTextSize(size);c.drawText(label,x,y,p);}
+    private void label(Canvas c,String s,float x,float y,float size,int color){
+        DesignSystem.label(c,p,s,x,y,getWidth()-x,size,color);
+    }
+    private static String value(double n){
+        if(!Double.isFinite(n))return "—";
+        double a=Math.abs(n);
+        return a>=1e6?String.format(Locale.US,"%+.2fM",n/1e6):
+            a>=1000?String.format(Locale.US,"%+.1fk",n/1e3):a>0&&a<.01?String.format(Locale.US,"%+.2g",n):String.format(Locale.US,"%+.2f",n);
+    }
+    private int barColor(boolean buy,boolean partial){
+        int color=buy?DesignSystem.buy(frame.dark):DesignSystem.sell(frame.dark);
+        return partial?(color&0xffffff)|0x99000000:color;
+    }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
-        MarketChart.PanelFrame f=frame;float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;
-        boolean night=f==null?dark:f.dark;int ink=DesignSystem.muted(night);c.drawColor(DesignSystem.surface(night));
-        if(f==null||f.snapshot==null||f.time==null||f.width<=0){text(c,"Ожидание общего графика",4*d,16*d,11*d,ink);return;}
-        ChartViewport.Time tv=f.time;float ratio=w/f.width,left=tv.left*ratio,right=tv.right*ratio;
-        float top=24*d,bottom=h-10*d,zero=(top+bottom)/2;
-        if(right<=left||bottom<=top)return;
-        if(deltaMode){drawDelta(c,f,tv,ratio,left,right,top,bottom,d,ink);return;}
-        text(c,"Исполнения M1 · наблюдения",left,14*d,10*d,ink);
-        java.util.List<FlowSeries.Point> rows=FlowSeries.capture(f.snapshot.flow,f.evidence,tv);
-        // Minute aggregates must not be assigned to an individual second or clipped into a false partial minute.
-        double max=0;int observed=0,partial=0;
-        for(FlowSeries.Point row:rows){
-            if(row.t<tv.start||row.t+Market.MIN>tv.end)continue;
-            observed++;if(row.partial)partial++;max=Math.max(max,Math.max(row.buy,row.sell));
+        MarketChart.PanelFrame f=frame;
+        float w=getWidth(),h=getHeight(),d=getResources().getDisplayMetrics().density;
+        boolean night=f==null?dark:f.dark;
+        int ink=DesignSystem.ink(night),soft=DesignSystem.muted(night);
+        c.drawColor(DesignSystem.surface(night));
+        float inset=8*d;
+        label(c,deltaMode?"Дельта и CVD · 1 мин":"Агрессивные сделки · 1 мин",inset,17*d,13*d,ink);
+        if(f==null||f.snapshot==null||f.time==null||(!standalone&&f.width<=0)){
+            label(c,"Ожидание данных рынка",inset,34*d,11*d,soft);return;
         }
-        p.setColor(ink);c.drawLine(left,zero,right,zero,p);
-        if(observed==0||max<=0){text(c,"Нет полных минут с наблюдениями в окне",left,top+14*d,10*d,ink);return;}
+        ChartViewport.Time t=standalone?DesignSystem.panelTime(f.time,w,d,8):f.time;
+        float ratio=standalone?1:w/f.width,left=t.left*ratio,right=t.right*ratio;
+        if(right<=left)return;
+        // A minute total cannot be assigned to an individual second or a truncated interval.
+        List<FlowSeries.Point> rows=FlowSeries.capture(f.snapshot.flow,f.evidence,t);
+        if(rows.isEmpty()){
+            label(c,t.span>360*Market.MIN?"Уменьшите окно до 6 часов":"В окне нет минутных сумм",inset,34*d,11*d,soft);return;
+        }
+        boolean tall=h>=124*d;
+        float top=tall?41*d:23*d,bottom=h-(tall?23*d:6*d);
+        if(bottom<=top)return;
+        if(tall)label(c,deltaMode?"Δ = покупки − продажи · USDT":"Сверху покупки, снизу продажи · USDT",inset,32*d,11*d,soft);
+        double high=0,cvd=0;
+        int partial=0,opposing=0,barIndex=0;
+        FlowSeries.Point choice=null;
+        List<Market.Bar> bars=f.snapshot.bars;
+        for(FlowSeries.Point row:rows){
+            high=Math.max(high,deltaMode?Math.abs(row.delta):Math.max(row.buy,row.sell));
+            if(Double.isFinite(row.cvd))cvd=Math.max(cvd,Math.abs(row.cvd));
+            if(row.partial)partial++;
+            if(f.selection==row.t&&t.width==Market.MIN)choice=row;
+            // Both inputs are ordered by opening time. No per-frame map of the full price history.
+            if(!deltaMode||row.partial||row.delta==0)continue;
+            while(barIndex<bars.size()&&bars.get(barIndex).t<row.t)barIndex++;
+            if(barIndex<bars.size()){
+                Market.Bar bar=bars.get(barIndex);
+                if(bar.t==row.t&&Double.compare(bar.c,bar.o)*Math.signum(row.delta)<0)opposing++;
+            }
+        }
+        if(high==0)high=1;
+        if(cvd==0)cvd=1;
+        float middle=deltaMode?(top+bottom)/2:bottom;
+        float zero=(top+middle)/2,cz=(middle+bottom)/2;
+        p.setColor(DesignSystem.border(night));p.setStrokeWidth(Math.max(1,d));
+        c.drawLine(left,zero,right,zero,p);
+        if(deltaMode)c.drawLine(left,cz,right,cz,p);
         c.save();c.clipRect(left,top,right,bottom);
+        float px=0,py=0;boolean prev=false;
         for(FlowSeries.Point row:rows){
-            if(row.t<tv.start||row.t+Market.MIN>tv.end)continue;
-            float x=tv.x(row.t)*ratio,r=tv.x(row.t+Market.MIN)*ratio;
-            float padding=Math.min(d,(r-x)*.12f);x+=padding;r-=padding;
-            if(r<=x)continue;
-            p.setColor(row.partial?(DesignSystem.buy(f.dark)&0xffffff)|0x77000000:DesignSystem.buy(f.dark));c.drawRect(x,zero-(float)(row.buy/max)*(zero-top),r,zero,p);
-            p.setColor(row.partial?(DesignSystem.sell(f.dark)&0xffffff)|0x77000000:DesignSystem.sell(f.dark));c.drawRect(x,zero,r,zero+(float)(row.sell/max)*(bottom-zero),p);
+            float x=t.x(row.t)*ratio,r=t.x(row.t+Market.MIN)*ratio,center=(x+r)/2;
+            float pad=Math.min(d,(r-x)*.12f),scale=(middle-top)*.43f;
+            if(deltaMode){
+                float dy=(float)(row.delta/high)*scale;
+                p.setColor(barColor(dy>=0,row.partial));
+                if(dy!=0&&r-pad>x+pad)c.drawRect(x+pad,Math.min(zero,zero-dy),r-pad,Math.max(zero,zero-dy),p);
+                if(Double.isFinite(row.cvd)){
+                    float yy=cz-(float)(row.cvd/cvd)*(bottom-middle)*.43f;
+                    p.setColor(DesignSystem.accent(night));p.setStrokeWidth(Math.max(1,1.45f*d));
+                    if(prev&&!row.segmentStart)c.drawLine(px,py,center,yy,p);else c.drawCircle(center,yy,1.8f*d,p);
+                    px=center;py=yy;prev=true;
+                }else prev=false;
+            }else{
+                p.setColor(barColor(true,row.partial));
+                c.drawRect(x+pad,zero-(float)(row.buy/high)*scale,r-pad,zero,p);
+                p.setColor(barColor(false,row.partial));
+                c.drawRect(x+pad,zero,r-pad,zero+(float)(row.sell/high)*scale,p);
+            }
         }
-        if(f.selection>=tv.start&&f.selection<tv.end){float x=tv.x(f.selection+tv.width/2)*ratio;p.setColor(ink);c.drawLine(x,top,x,bottom,p);}
-        c.restore();
-        text(c,observed+" мин. с наблюдениями · "+partial+" неполных",left,h-1*d,9*d,ink);
-    }
-    private void drawDelta(Canvas c,MarketChart.PanelFrame f,ChartViewport.Time tv,float ratio,float left,float right,float top,float bottom,float d,int ink){
-        java.util.List<FlowSeries.Point> rows=FlowSeries.capture(f.snapshot.flow,f.evidence,tv);
-        text(c,"Delta / CVD M1 · price×qty",left,14*d,10*d,ink);
-        if(rows.isEmpty()){text(c,"Нет наблюдений или окно больше 6ч",left,top+14*d,10*d,ink);return;}
-        double md=0,mc=0;int complete=0,segments=0,archived=0;
-        for(FlowSeries.Point row:rows){md=Math.max(md,Math.abs(row.delta));if(Double.isFinite(row.cvd)){mc=Math.max(mc,Math.abs(row.cvd));complete++;if(row.segmentStart)segments++;}if(row.archived)archived++;}
-        md=Math.max(1e-12,md);mc=Math.max(1e-12,mc);
-        float middle=top+(bottom-top)/2,zero=top+(middle-top)/2,cz=middle+(bottom-middle)/2;
-        p.setColor(ink);c.drawLine(left,zero,right,zero,p);c.drawLine(left,cz,right,cz,p);
-        c.save();c.clipRect(left,top,right,bottom);
-        float px=0,py=0;boolean prev=false;FlowSeries.Point chosen=null;int opposing=0;
-        java.util.Map<Long,Market.Bar> bars=new java.util.HashMap<>();for(Market.Bar b:f.snapshot.bars)bars.put(b.t,b);
-        for(FlowSeries.Point row:rows){
-            float x=tv.x(row.t)*ratio,r=tv.x(row.t+Market.MIN)*ratio,center=(x+r)/2;
-            float pad=Math.min(d,(r-x)*.12f),dy=(float)(row.delta/md)*(middle-top)*.43f;
-            p.setColor(row.delta>=0?(row.partial?(DesignSystem.buy(f.dark)&0xffffff)|0x77000000:DesignSystem.buy(f.dark)):(row.partial?(DesignSystem.sell(f.dark)&0xffffff)|0x77000000:DesignSystem.sell(f.dark)));
-            if(dy!=0&&r-pad>x+pad)c.drawRect(x+pad,Math.min(zero,zero-dy),r-pad,Math.max(zero,zero-dy),p);
-            Market.Bar bar=bars.get(row.t);if(!row.partial&&bar!=null&&row.delta!=0&&Double.compare(bar.c,bar.o)*Math.signum(row.delta)<0){opposing++;p.setColor(0xffd5a35b);c.drawCircle(center,zero,1.7f*d,p);}
-            if(f.selection==row.t)chosen=row;
-            if(Double.isFinite(row.cvd)){
-                float yy=cz-(float)(row.cvd/mc)*(bottom-middle)*.43f;
-                p.setColor(f.dark?0xff9bbfee:0xff3261ac);p.setStrokeWidth(Math.max(1,d));
-                if(prev&&!row.segmentStart)c.drawLine(px,py,center,yy,p);else c.drawCircle(center,yy,1.8f*d,p);
-                px=center;py=yy;prev=true;
-            }else prev=false;
+        if(f.selection>=t.start&&f.selection<t.end){
+            float x=t.x(f.selection+t.width/2)*ratio;
+            p.setColor(soft);p.setStrokeWidth(Math.max(1,d));c.drawLine(x,top,x,bottom,p);
         }
-        if(f.selection>=tv.start&&f.selection<tv.end){float x=tv.x(f.selection+tv.width/2)*ratio;p.setColor(ink);c.drawLine(x,top,x,bottom,p);}
         c.restore();
-        text(c,chosen==null?"CVD: "+complete+"/"+rows.size()+" · сегм. "+segments+" · расх. "+opposing:String.format(java.util.Locale.US,"Δ %.3g · CVD %s",chosen.delta,Double.isFinite(chosen.cvd)?String.format(java.util.Locale.US,"%.3g",chosen.cvd):"—"),left,getHeight()-d,9*d,ink);
+        if(!tall)return;
+        String note;
+        if(deltaMode&&choice!=null)note="Δ "+value(choice.delta)+(choice.partial?" · неполная минута":" · CVD "+value(choice.cvd));
+        else if(deltaMode&&f.selection>=0&&t.width==Market.MIN)note="Для выбранной минуты нет сделок в записи";
+        else if(deltaMode)note="Неполных "+partial+" · Δ против цены "+opposing;
+        else note="Записано минут "+rows.size()+" · неполных "+partial;
+        label(c,note,inset,h-7*d,11*d,soft);
     }
 }

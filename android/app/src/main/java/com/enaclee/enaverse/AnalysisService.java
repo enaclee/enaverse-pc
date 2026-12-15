@@ -7,7 +7,7 @@ import com.enaclee.enaverse.data.BybitFeed;
 import com.enaclee.enaverse.data.EventRecorder;
 import java.io.File;
 import java.util.concurrent.*;
-/** User-started foreground market analysis. No automatic reboot/restart, no wake-lock. */
+/** User-started foreground market analysis. CPU lease only while an opted-in session has no bound screen. */
 public final class AnalysisService extends Service {
     private static final String CHANNEL="enacore_analysis";
     public static final String STOP="com.enaclee.enaverse.STOP_ANALYSIS";
@@ -43,22 +43,55 @@ public final class AnalysisService extends Service {
     private volatile int generation=0;
     public final class LocalBinder extends Binder { public AnalysisService service(){return AnalysisService.this;} }
     public Engine engine(){return engine;}
-    public String status(){return status+" · startup="+(startupMs<0?"—":startupMs+"ms")+" · last stop="+lastTermination+" · quality="+qualityStatus;}
+    public String status(){return status+" · background="+background+" · CPU="+lease+" · startup="+(startupMs<0?"—":startupMs+"ms")+" · last stop="+lastTermination+" · quality="+qualityStatus;}
     public boolean active(){return active;}
-    @Override public IBinder onBind(Intent intent){return binder;}
+    public String startProblem(){return !active&&(status.startsWith("Ошибка запуска")||status.startsWith("Не удалось")||status.startsWith("Фоновый запуск"))?status:"";}
+    public static final String BACKGROUND="background_collection";
+    private boolean background,screen;
+    private PowerManager.WakeLock cpu;
+    private Handler handler;
+    private String lease="idle";
+    private final Runnable renew=this::updateCpu;
+    private void updateCpu(){
+        if(handler==null)handler=new Handler(Looper.getMainLooper());
+        handler.removeCallbacks(renew);
+        try{
+            if(!active||!background||screen||destroyed){
+                if(cpu!=null&&cpu.isHeld())cpu.release();
+                lease="idle";return;
+            }
+            if(cpu==null){
+                cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Enaverse:public-feed");
+                cpu.setReferenceCounted(false);
+            }
+            cpu.acquire(20*60_000L);lease="background";
+            handler.postDelayed(renew,15*60_000L);
+        }catch(RuntimeException ex){lease="unavailable";android.util.Log.w("Enaverse","CPU lease unavailable");}
+    }
+    public boolean backgroundEnabled(){return background&&active;}
+    public void resumeMarket(String market){BybitFeed current=feed;if(active&&current!=null)current.resumeMarket(market);}
+    @Override public IBinder onBind(Intent intent){screen=true;updateCpu();return binder;}
+    @Override public void onRebind(Intent intent){screen=true;updateCpu();}
+    @Override public boolean onUnbind(Intent intent){
+        screen=false;
+        if(active&&!background){lastTermination="VISIBLE_SESSION_ENDED";halt();}
+        else updateCpu();
+        return true;
+    }
     private Notification notification(){
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL,"ENACORE: анализ рынка",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,AnalysisService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("ENACORE · анализ рынка").setContentText("Публичные данные · без сделок").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Остановить",stop).build()).build();
+        return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("ENACORE · анализ рынка").setContentText(background?"Фоновый сбор рынка включён":"Сбор до сворачивания экрана").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Остановить",stop).build()).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null||STOP.equals(intent.getAction())){lastTermination="USER_STOP";halt();return START_NOT_STICKY;}
         if(active)return START_NOT_STICKY;
         if(maintenance){status="Выполняется резервное копирование";stopSelf();return START_NOT_STICKY;}
+        background=intent.getBooleanExtra(BACKGROUND,false);
         try{startForeground(701,notification());}catch(RuntimeException e){status="Фоновый запуск недоступен: "+e.getClass().getSimpleName();stopSelf();return START_NOT_STICKY;}
-        active=true;lastTermination="RUNNING_OR_UNKNOWN";status="Загрузка локальной истории…";int g=++generation;final long startup=SystemClock.elapsedRealtime();startupMs=-1;
+        active=true;updateCpu();lastTermination="RUNNING_OR_UNKNOWN";status="Загрузка локальной истории…";int g=++generation;final long startup=SystemClock.elapsedRealtime();startupMs=-1;
         final String captureMarket=intent.getStringExtra(CAPTURE_MARKET),archiveMarket=intent.getStringExtra(ARCHIVE_MARKET);capture=null;captureStatus="Запись событий не запрошена";
         worker.execute(()->{
             Engine local=null;BybitFeed network=null;
@@ -78,12 +111,14 @@ public final class AnalysisService extends Service {
                 synchronized(this){admitted=active&&!destroyed&&g==generation;if(admitted){engine=local;feed=network;startupMs=Math.max(0,SystemClock.elapsedRealtime()-startup);status="LIVE · Аналитическое ядро запущено";}}
                 // Never wait for socket/SQLite shutdown under the service monitor (UI lifecycle).
                 if(!admitted)finishStop(local,network,"START_CANCELLED");
-            }catch(Exception e){if(network!=null||local!=null)finishStop(local,network,"START_FAILED");if(g==generation){String error="Ошибка запуска: "+e.getClass().getSimpleName()+": "+e.getMessage();new Handler(Looper.getMainLooper()).post(()->{if(g==generation){halt();status=error;}});}}
+            }catch(Exception e){if(network!=null||local!=null)finishStop(local,network,"START_FAILED");
+                else if(e instanceof Engine.StartFailure)writersQuiescent=((Engine.StartFailure)e).drained;
+                if(g==generation){String error=writersQuiescent?"Ошибка запуска. Повторите запуск после проверки свободного места.":"Не удалось завершить предыдущий сеанс. Перезапустите приложение.";new Handler(Looper.getMainLooper()).post(()->{if(g==generation){halt();status=error;}});}}
         });
         return START_NOT_STICKY;
     }
     private synchronized void shutdown(){
-        active=false;generation++;Engine old=engine;BybitFeed net=feed;engine=null;feed=null;status="Остановлено";
+        active=false;updateCpu();generation++;Engine old=engine;BybitFeed net=feed;engine=null;feed=null;status="Остановлено";
         final String reason=lastTermination;
         if(old!=null||net!=null)worker.execute(()->finishStop(old,net,reason));
     }
@@ -112,6 +147,9 @@ public final class AnalysisService extends Service {
         catch(Exception ex){qualityStatus="WRITE_FAILED "+ex.getClass().getSimpleName();}
     }
     private void halt(){shutdown();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
-    @Override public void onTimeout(int startId,int fgsType){lastTermination="OS_FGS_TIMEOUT · coverage gap";halt();}
+    @Override public void onTimeout(int startId,int fgsType){
+        lastTermination="OS_FGS_TIMEOUT · coverage gap";halt();
+        status="Фоновый запуск приостановлен системой. Открой приложение и запусти анализ снова.";
+    }
     @Override public void onDestroy(){destroyed=true;if(active)lastTermination="SERVICE_DESTROYED · coverage gap";shutdown();super.onDestroy();}
 }

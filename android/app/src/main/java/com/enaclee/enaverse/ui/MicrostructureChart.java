@@ -24,6 +24,9 @@ public final class MicrostructureChart extends View {
     private float heatTop,heatBottom,downX,downY,lastX,lastY;private boolean heatDrag,heatAxis,heatScaled;
     private final ScaleGestureDetector scale;private final GestureDetector taps;
     private int displayedObservations;
+    private double[] bidCells=new double[0],askCells=new double[0];
+    /** The layout preview and the plain Context constructor show the executions panel. */
+    public MicrostructureChart(Context c){this(c,Mode.FOOTPRINT);}
     public MicrostructureChart(Context c,Mode mode){super(c);this.mode=Objects.requireNonNull(mode);
         setTag(mode==Mode.FOOTPRINT?"market-footprint-chart":"market-heatmap-chart");
         setContentDescription(mode==Mode.FOOTPRINT?"Footprint · отдельный график исполнений":"Heatmap · два пальца: масштаб, горизонтальное движение: история, шкала справа: цена, двойное касание: сброс");
@@ -95,20 +98,59 @@ public final class MicrostructureChart extends View {
     public String displayedMarket(){return snapshot==null?null:snapshot.market.id;}
     private int ink(){return DesignSystem.ink(dark);}
     private int soft(){return DesignSystem.muted(dark);}
-    private void text(Canvas c,String s,float x,float y,float size,int color){p.setColor(color);p.setTextSize(size);p.setStyle(Paint.Style.FILL);c.drawText(s,x,y,p);}
-    private void right(Canvas c,String s,float x,float y,float size,int color){p.setTextSize(size);text(c,s,x-p.measureText(s),y,size,color);}
-    private static String num(double x){return x>=1e9?String.format(Locale.US,"%.1fB",x/1e9):x>=1e6?String.format(Locale.US,"%.1fM",x/1e6):x>=1000?String.format(Locale.US,"%.1fk",x/1000):String.format(Locale.US,x>=10?"%.0f":"%.2f",x);}
-    private static String price(double x){return String.format(Locale.US,x>=100?"%.2f":x>=1?"%.4f":"%.6f",x);}
-    private void grid(Canvas c,ChartViewport.Time t,ChartViewport.Price v,float top,float bottom,float d){
-        for(int i=0;i<=4;i++){float y=top+(bottom-top)*i/4;
+    private void label(Canvas c,String s,float x,float y,float size,int color){
+        DesignSystem.label(c,p,s,x,y,getWidth()-4*getResources().getDisplayMetrics().density,size,color);
+    }
+    private void centered(Canvas c,String s,float center,float y,float size,float maxWidth,int color){
+        if(maxWidth<=0)return;
+        p.setTextSize(size);float width=p.measureText(s);
+        if(width>maxWidth){
+            size*=maxWidth/width;
+            if(size<8*getResources().getDisplayMetrics().density)return;
+            p.setTextSize(size);width=p.measureText(s);
+        }
+        p.setStyle(Paint.Style.FILL);p.setColor(color);c.drawText(s,center-width/2,y,p);
+    }
+    private final java.text.DecimalFormat amount=new java.text.DecimalFormat("0.#",java.text.DecimalFormatSymbols.getInstance(Locale.US));
+    private String num(double x){
+        if(x==0)return "0";
+        if(x<.1)return "<0.1";
+        return x>=1e9?amount.format(x/1e9)+"B":x>=1e6?amount.format(x/1e6)+"M":x>=1000?amount.format(x/1000)+"k":amount.format(x);
+    }
+    private String price(double x,double extent){
+        int digits=Math.max(x>=100?2:x>=1?4:6,(int)Math.ceil(-Math.log10(extent/4)));
+        return String.format(Locale.US,"%."+Math.min(9,digits)+"f",x);
+    }
+    private void axis(Canvas c,ChartViewport.Time t,ChartViewport.Price v,double quote,float y,float d,int color){
+        String value=price(quote,v.extent);
+        centered(c,value,(getWidth()+t.right)/2,y+3*d,10*d,getWidth()-t.right-5*d,color);
+    }
+    private void grid(Canvas c,ChartViewport.Time t,ChartViewport.Price v,float top,float bottom,float d,double mid){
+        float marker=Market.positive(mid)?v.y(mid,top,bottom):Float.NaN;
+        if(marker<top||marker>bottom)marker=Float.NaN;
+        int count=bottom-top>=88*d?4:bottom-top>=42*d?2:1;
+        p.setStrokeWidth(Math.max(1,.75f*d));
+        for(int i=0;i<=count;i++){
+            float y=top+(bottom-top)*i/count;
             p.setColor(DesignSystem.grid(dark));c.drawLine(t.left,y,t.right,y,p);
-            text(c,price(v.floor()+v.extent*(1-i/4d)),t.right+3*d,y+3*d,9*d,soft());
+            if(!Float.isFinite(marker)||Math.abs(y-marker)>15*d)axis(c,t,v,v.value(y,top,bottom),y,d,soft());
+        }
+        if(Float.isFinite(marker)){
+            p.setColor(DesignSystem.border(dark));c.drawRect(t.right,marker-7*d,getWidth(),marker+7*d,p);
+            axis(c,t,v,mid,marker,d,ink());
         }
     }
-    private void timeLabels(Canvas c,ChartViewport.Time t,float bottom,float d,int count,boolean center){
-        for(int i=0;i<count;i++){long ts=t.start+(center?(2*i+1)*t.span/(2*count):i*t.span/(count-1));String label=t.span<=90000?secondsClock.format(new Date(ts)):clock.format(new Date(ts));
-            p.setTextSize(10*d);float x=Math.max(t.left,Math.min(t.right-p.measureText(label),t.x(ts)-p.measureText(label)/2));
-            text(c,label,x,bottom+13*d,10*d,soft());}
+    private void timeLabels(Canvas c,ChartViewport.Time t,float bottom,float d){
+        p.setTextSize(10*d);
+        boolean seconds=t.span<=180000;
+        float slot=p.measureText(seconds?"00:00:00":"00:00")+10*d;
+        int n=Math.min(5,Math.max(1,(int)((t.right-t.left)/slot)));
+        float step=(t.right-t.left)/n;
+        for(int i=0;i<n;i++){
+            long ts=t.start+(2*i+1)*t.span/(2*n);
+            String s=(seconds?secondsClock:clock).format(new Date(ts));
+            centered(c,s,t.x(ts),bottom+16*d,10*d,step-4*d,soft());
+        }
     }
     private ChartViewport.Price range(double lo,double hi){return ChartViewport.Price.auto(lo,hi,1);}
     public org.json.JSONObject renderMetrics()throws org.json.JSONException{
@@ -124,19 +166,24 @@ public final class MicrostructureChart extends View {
         }
     }
     private void drawMicrostructure(Canvas c){
-        float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();c.drawColor(DesignSystem.surface(dark));
-        displayedObservations=0;displayedSpan=0;float left=8*d,right=w-76*d,top=52*d,bottom=h-28*d;
-        boolean old=snapshot!=null&&snapshot.observed!=null&&System.currentTimeMillis()-snapshot.observed.at>2000;
-        String heading=mode==Mode.FOOTPRINT?"M1 · исполненные сделки":"L50 · лимитная ликвидность";
-        text(c,old?heading+" · устарело":heading,left,18*d,old?11*d:13*d,old?soft():ink());
-        if(snapshot==null||snapshot.observed==null){text(c,"Ожидание данных рынка",left,33*d,10*d,soft());return;}
+        float d=getResources().getDisplayMetrics().density,w=getWidth(),h=getHeight();
+        c.drawColor(DesignSystem.surface(dark));
+        displayedObservations=0;displayedSpan=0;
+        float left=8*d,right=w-Math.min(72*d,w*.25f);
+        boolean fp=mode==Mode.FOOTPRINT;
+        float top=62*d,bottom=h-(fp?40:25)*d;
+        long clockNow=System.currentTimeMillis();
+        boolean old=snapshot!=null&&snapshot.observed!=null
+            &&(clockNow<snapshot.observed.at||clockNow-snapshot.observed.at>2000);
+        String heading=fp?"Исполнения · 3 минуты":"Стакан L50 · заявки";
+        label(c,old?heading+" · устарело":heading,left,18*d,13*d,old?soft():ink());
+        if(snapshot==null||snapshot.observed==null){label(c,"Ожидание данных рынка",left,35*d,11*d,soft());return;}
         if(right<=left||bottom<=top)return;
         long now=snapshot.observed.at;
-        if(mode==Mode.FOOTPRINT)footprint(c,now,left,right,top,bottom,d);
+        if(fp)footprint(c,now,left,right,top,bottom,d);
         else heatmap(c,now,left,right,top,bottom,d);
     }
     private void footprint(Canvas c,long now,float left,float right,float top,float bottom,float d){
-        // Three minute columns fit mobile screens; newest is the forming minute.
         long minute=now/Market.MIN*Market.MIN;
         ChartViewport.Time t=new ChartViewport.Time(ChartViewport.LIVE,minute-2*Market.MIN,minute,Market.MIN,3,left,right);
         displayedSpan=t.span;
@@ -144,83 +191,127 @@ public final class MicrostructureChart extends View {
         double lo=Double.POSITIVE_INFINITY,hi=0;
         for(FootprintModel.Cell a:base.cells){lo=Math.min(lo,a.low);hi=Math.max(hi,a.high);}
         if(snapshot.tape!=null)for(ChartTape.Minute m:snapshot.tape.minutes)if(m.t>=t.start&&m.t<t.end)for(ChartTape.Tick k:m.ticks){
-            lo=Math.min(lo,k.index*m.tick);hi=Math.max(hi,k.index*m.tick);}
-        if(!Market.positive(lo)||hi<lo){text(c,"Нет наблюдавшихся исполнений за 3м",left,33*d,10*d,soft());return;}
+            lo=Math.min(lo,k.index*m.tick);hi=Math.max(hi,k.index*m.tick);
+        }
+        if(!Market.positive(lo)||hi<lo){label(c,"За 3 мин нет записанных сделок",left,35*d,11*d,soft());return;}
         ChartViewport.Price v=range(lo,hi);
-        int rowCount=Math.max(4,Math.min(28,(int)((bottom-top)/(15*d))));
-        long group=FootprintModel.groupTicks(snapshot.tape,v.extent,bottom-top,15*d);
+        int rowCount=Math.max(2,Math.min(28,(int)((bottom-top)/(16*d))));
+        long group=FootprintModel.groupTicks(snapshot.tape,v.extent,bottom-top,16*d);
         FootprintModel.Frame f=FootprintModel.capturePro(snapshot.flow,evidence,snapshot.tape,t,group);
-        if(f.cells.isEmpty()){text(c,"Нет сопоставимых исполнений",left,33*d,10*d,soft());return;}
-        // Aggregate whole source bins by center for readable display. Not exact ticks; no diagonal imbalance inference.
-        double[][] buy=new double[3][rowCount],sell=new double[3][rowCount];boolean[][] seen=new boolean[3][rowCount],partial=new boolean[3][rowCount];
+        if(f.cells.isEmpty()){label(c,"Нет сопоставимых исполнений",left,35*d,11*d,soft());return;}
+        // Place each observed bin exactly once by its centre. Minute totals are calculated before rounding.
+        double[][] buy=new double[3][rowCount],sell=new double[3][rowCount];
+        double[] delta=new double[3];boolean[] present=new boolean[3],partial=new boolean[3];
         for(FootprintModel.Cell a:f.cells){
             int col=(int)((a.minute-t.start)/Market.MIN);
             if(col<0||col>=3)continue;
             int row=Math.max(0,Math.min(rowCount-1,(int)((a.center-v.floor())/v.extent*rowCount)));
-            buy[col][row]+=a.buy;sell[col][row]+=a.sell;seen[col][row]=true;partial[col][row]|=a.partial||a.minute==minute;
+            buy[col][row]+=a.buy;sell[col][row]+=a.sell;
+            present[col]=true;partial[col]|=a.partial||a.minute==minute;
+            delta[col]+=a.buy-a.sell;
         }
-        double max=0;for(int col=0;col<3;col++)for(int row=0;row<rowCount;row++)max=Math.max(max,Math.max(buy[col][row],sell[col][row]));
-        if(!(max>0&&Double.isFinite(max))){text(c,"Некорректный объём",left,33*d,10*d,soft());return;}
+        double max=0;
+        for(int col=0;col<3;col++)for(int row=0;row<rowCount;row++)max=Math.max(max,Math.max(buy[col][row],sell[col][row]));
+        if(!(max>0&&Double.isFinite(max))){label(c,"Некорректный объём",left,35*d,11*d,soft());return;}
         displayedObservations=f.observedMinutes;
-        text(c,"Продажи × покупки · price×qty · агр. зон",left,32*d,11*d,soft());
-        text(c,f.observedMinutes+"/3м · бледные = неполные"+(f.tickMinutes>0?" · тики "+f.tickMinutes:" · лог-зоны"),left,44*d,10*d,soft());
-        grid(c,t,v,top,bottom,d);
+        label(c,"Слева продажи, справа покупки · USDT",left,34*d,11*d,soft());
+        label(c,"Зоны цены · Δ внизу · * неполная минута",left,49*d,10*d,soft());
+        grid(c,t,v,top,bottom,d,Double.NaN);
         float ch=(right-left)/3,rh=(bottom-top)/rowCount;
-        c.save();c.clipRect(left,top,right,bottom);
-        for(int col=0;col<3;col++)for(int row=0;row<rowCount;row++)if(seen[col][row]){
-            float x=left+ch*col,mid=x+ch/2,y=bottom-(row+1)*rh;
-            double b=buy[col][row],s=sell[col][row];int cap=partial[col][row]?105:185;
-            p.setColor(((int)(18+cap*Math.sqrt(s/max))<<24)|0x00d45e5e);c.drawRect(x+1,y+1,mid-1,y+rh-1,p);
-            p.setColor(((int)(18+cap*Math.sqrt(b/max))<<24)|0x0022a06b);c.drawRect(mid+1,y+1,x+ch-1,y+rh-1,p);
-            float font=Math.min(10*d,rh*.70f);String ss=num(s),bb=num(b);p.setTextSize(font);
-            if(p.measureText(ss)<ch/2-3*d)right(c,ss,mid-2*d,y+rh*.73f,font,ink());
-            if(p.measureText(bb)<ch/2-3*d)text(c,bb,mid+2*d,y+rh*.73f,font,ink());
+        int buyer=DesignSystem.buy(dark),seller=DesignSystem.sell(dark);
+        for(int col=0;col<3;col++){
+            float x=left+ch*col,mid=x+ch/2;
+            if(col>0){p.setColor(DesignSystem.grid(dark));c.drawLine(x,top,x,bottom,p);}
+            for(int row=0;row<rowCount;row++){
+                double b=buy[col][row],s=sell[col][row];
+                if(b+s<=0)continue;
+                float y=bottom-(row+1)*rh;
+                float cap=partial[col]?.54f:1f;
+                // Limit the fill so foreground digits remain legible on either palette.
+                if(s>0){
+                    p.setColor(((int)(14+cap*(dark?114:83)*Math.sqrt(s/max))<<24)|(seller&0xffffff));
+                    c.drawRect(x+d,y+.5f*d,mid-.5f*d,y+rh-.5f*d,p);
+                    p.setColor(seller);c.drawRect(x+d,y+d,x+2*d,y+rh-d,p);
+                }
+                if(b>0){
+                    p.setColor(((int)(14+cap*(dark?66:76)*Math.sqrt(b/max))<<24)|(buyer&0xffffff));
+                    c.drawRect(mid+.5f*d,y+.5f*d,x+ch-d,y+rh-.5f*d,p);
+                    p.setColor(buyer);c.drawRect(x+ch-2*d,y+d,x+ch-d,y+rh-d,p);
+                }
+                float font=Math.min(10*d,rh*.65f),baseline=y+rh/2+font*.33f;
+                centered(c,num(s),x+ch*.25f+d,baseline,font,ch/2-4*d,ink());
+                centered(c,num(b),mid+ch*.25f-d,baseline,font,ch/2-4*d,ink());
+            }
+            String time=clock.format(new Date(t.start+col*Market.MIN))+(partial[col]?" *":"");
+            centered(c,time,mid,bottom+15*d,10*d,ch-3*d,soft());
+            String total=present[col]?(delta[col]>0?"+":delta[col]<0?"−":"")+num(Math.abs(delta[col])):"—";
+            centered(c,total,mid,bottom+30*d,11*d,ch-3*d,delta[col]>0?buyer:delta[col]<0?seller:soft());
         }
-        c.restore();timeLabels(c,t,bottom,d,3,true);
     }
     private void heatmap(Canvas c,long now,float left,float right,float top,float bottom,float d){
-        long end=now+1;
-        heatNewest=end-2000;heatOldest=Math.max(1,heatNewest-600000);
+        heatNewest=now+1-2000;heatOldest=Math.max(1,heatNewest-600000);
         if(heatAnchor!=ChartViewport.LIVE)heatAnchor=ChartViewport.bound(heatAnchor,heatOldest,heatNewest);
         ChartViewport.Time t=new ChartViewport.Time(heatAnchor,heatOldest,heatNewest,2000,heatBars,left,right);
         heatTime=t;heatTop=top;heatBottom=bottom;
         displayedSpan=t.span;
         HeatmapModel.Frame f=HeatmapModel.capture(evidence,snapshot.tape,t);
-        if(f.samples.isEmpty()){text(c,"Нет наблюдавшихся снимков L50 в окне",left,33*d,10*d,soft());return;}
+        if(f.samples.isEmpty()){label(c,"Нет снимков L50 в этом окне",left,35*d,11*d,soft());return;}
         double lo=Double.POSITIVE_INFINITY,hi=0;
-        for(HeatmapModel.Sample s:f.samples)for(HeatmapModel.Level a:s.levels)if(Market.positive(a.price)&&Market.positive(a.quantity)){lo=Math.min(lo,a.price);hi=Math.max(hi,a.price);}
-        if(!Market.positive(lo)||hi<lo)return;
+        for(HeatmapModel.Sample s:f.samples)for(HeatmapModel.Level a:s.levels)if(Market.positive(a.price)&&Market.positive(a.quantity)){
+            lo=Math.min(lo,a.price);hi=Math.max(hi,a.price);
+        }
+        if(!Market.positive(lo)||hi<lo){label(c,"Нет проверенных уровней L50",left,35*d,11*d,soft());return;}
         ChartViewport.Price v=manualHeatPrice==null?range(lo,hi):manualHeatPrice;
         heatPrice=v;
         int rows=Math.max(8,Math.min(64,(int)((bottom-top)/(3*d))));
-        int n=f.samples.size();double[][] bids=new double[n][rows],asks=new double[n][rows];double max=0;
+        // HeatmapModel keeps at most 160 time slices, with at most 64 rows per slice.
+        int n=f.samples.size(),cells=n*rows;
+        if(bidCells.length<cells){bidCells=new double[cells];askCells=new double[cells];}
+        else{Arrays.fill(bidCells,0,cells,0);Arrays.fill(askCells,0,cells,0);}
+        double max=0;
         for(int i=0;i<n;i++)for(HeatmapModel.Level a:f.samples.get(i).levels){
             if(!Market.positive(a.price)||!Market.positive(a.quantity))continue;
             int row=(int)Math.floor((a.price-v.floor())/v.extent*rows);
             if(row<0||row>=rows)continue;
-            if(a.bid)bids[i][row]+=a.quantity;else asks[i][row]+=a.quantity;
-            max=Math.max(max,Math.max(bids[i][row],asks[i][row]));
+            if(a.bid)bidCells[i*rows+row]+=a.quantity;else askCells[i*rows+row]+=a.quantity;
+            max=Math.max(max,Math.max(bidCells[i*rows+row],askCells[i*rows+row]));
         }
-        if(!(max>0&&Double.isFinite(max))){grid(c,t,v,top,bottom,d);text(c,"Нет ликвидности в выбранной зоне",left,33*d,10*d,soft());timeLabels(c,t,bottom,d,4,false);return;}
+        long system=System.currentTimeMillis();
+        boolean live=heatAnchor==ChartViewport.LIVE;
+        double mid=live&&snapshot.quote!=null&&snapshot.quote.publishedAt<=system
+            &&snapshot.quote.fresh(system,android.os.SystemClock.elapsedRealtime())?snapshot.quote.mid():Double.NaN;
+        grid(c,t,v,top,bottom,d,mid);
+        timeLabels(c,t,bottom,d);
+        if(!(max>0&&Double.isFinite(max))){label(c,"Нет заявок в выбранной зоне",left,35*d,11*d,soft());return;}
         displayedObservations=f.observed;
-        long age=Math.max(0,System.currentTimeMillis()-f.samples.get(n-1).publishedAt);
-        text(c,"Синий bid · красный ask · qty / зона",left,32*d,11*d,soft());
-        text(c,"Снимки "+n+"/"+f.observed+" · "+t.span/1000+"с · "+(heatAnchor==ChartViewport.LIVE?"live":"история")+" · возраст "+age/1000+"с",left,44*d,10*d,soft());
-        grid(c,t,v,top,bottom,d);
-        float rh=(bottom-top)/rows,half=Math.max(.75f,Math.min(3*d,(right-left)*500/t.span));
+        long age=system-f.samples.get(n-1).publishedAt;
+        String status=!live?"История":age<0?"Проверка времени":age>2000?"Данные устарели":"Сейчас";
+        label(c,"Спрос зелёный · предложение красное",left,34*d,11*d,soft());
+        label(c,status+" · "+t.span/1000+" с · "+n+" из "+f.observed+" сним.",left,49*d,10*d,soft());
+        float rh=(bottom-top)/rows,half=Math.max(.85f,Math.min(3*d,(right-left)*500/t.span));
+        int buyer=DesignSystem.buy(dark)&0xffffff,seller=DesignSystem.sell(dark)&0xffffff;
         c.save();c.clipRect(left,top,right,bottom);
         for(int i=0;i<n;i++){
             float x=t.x(f.samples.get(i).publishedAt);
-            for(int j=0;j<rows;j++){float y=bottom-(j+1)*rh;
-                if(bids[i][j]>0){p.setColor(((int)(65+190*Math.pow(bids[i][j]/max,.35))<<24)|(dark?0x0038b7df:0x00136c98));c.drawRect(x-half,y,x,y+rh,p);}
-                if(asks[i][j]>0){p.setColor(((int)(65+190*Math.pow(asks[i][j]/max,.35))<<24)|(dark?0x00dd6e94:0x00a72c57));c.drawRect(x,y,x+half,y+rh,p);}
+            for(int j=0;j<rows;j++){
+                float y=bottom-(j+1)*rh;
+                if(bidCells[i*rows+j]>0){
+                    p.setColor(((int)(65+190*Math.pow(bidCells[i*rows+j]/max,.35))<<24)|buyer);
+                    c.drawRect(x-half,y,x,y+rh,p);
+                }
+                if(askCells[i*rows+j]>0){
+                    p.setColor(((int)(65+190*Math.pow(askCells[i*rows+j]/max,.35))<<24)|seller);
+                    if(dark&&rh>=3){
+                        c.drawRect(x,y,x+half,y+rh*.37f,p);
+                        c.drawRect(x,y+rh*.63f,x+half,y+rh,p);
+                    }else c.drawRect(x,y,x+half,y+rh,p);
+                }
             }
         }
         c.restore();
-        if(heatAnchor==ChartViewport.LIVE&&snapshot.quote!=null&&snapshot.quote.fresh(System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime())){
-            float y=v.y(snapshot.quote.mid(),top,bottom);
-            if(y>=top&&y<=bottom){p.setColor(ink());p.setStrokeWidth(Math.max(1,d));c.drawLine(Math.max(left,right-28*d),y,right,y,p);text(c,price(snapshot.quote.mid()),right+3*d,y+3*d,9*d,ink());}
+        if(Market.positive(mid)){
+            float y=v.y(mid,top,bottom);
+            if(y>=top&&y<=bottom){p.setColor(ink());p.setStrokeWidth(Math.max(1,d));c.drawLine(Math.max(left,right-28*d),y,right,y,p);}
         }
-        timeLabels(c,t,bottom,d,4,false);
     }
 }

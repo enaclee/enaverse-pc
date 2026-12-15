@@ -28,17 +28,25 @@ def main():
     # Full CI checkout includes the audited baseline; fail instead of silently accepting a modified inventory.
     assert tree(data["commit"])==base, "Baseline inventory does not match audited commit"
     current=tree("HEAD")
-    # Modernization starts from the exact field-audited Android tree; preserve every path.
+    # 70045 retires the in-app installer with Settings. Keep the offline release
+    # parser tests, and prevent either privileged runtime path from reappearing.
+    installer = {
+        "android/app/src/main/java/com/enaclee/enaverse/data/AppUpdater.java",
+        "android/app/src/main/res/xml/update_paths.xml",
+    }
+    assert "android/app/src/test/java/com/enaclee/enaverse/data/AppUpdater.java" in current
+    assert "android/app/src/androidTest/java/com/enaclee/enaverse/core/BuildIdentityDeviceTest.java" in current
+    # All other paths from the field audit remain mandatory.
     field_base=tree("a659d3116f618f27d5e5607a674fa1d3d3898757")
     field_missing=sorted(set(field_base)-set(current))
-    assert not field_missing, "Modernization lost audited paths: "+repr(field_missing)
+    assert set(field_missing)==installer, "Unexpected change to field inventory: "+repr(field_missing)
     retired_pc = {"ai_provider.py","analytics_app.py","app.py","codex_bridge.py","codex_context.py","core_host.py","paper.py","start.cmd"}
     if retired_pc & set(current) or any(p.startswith("web/") or p.startswith("tests/") for p in current):
         raise SystemExit("Retired PC application sources/UI/tests reintroduced into Android-only branch.")
     result=compare(base,current)
     print(json.dumps({"baseline":len(base),"current":len(current),**result},indent=2))
     # Owner explicitly retired the Android chat on 2026-12-04; exact paths only.
-    approved_retired = {
+    approved_retired = installer | {
         "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantLayoutDeviceTest.java",
         "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantMemoryDeviceTest.java",
         "android/app/src/androidTest/java/com/enaclee/enaverse/core/AssistantRuntimeDeviceTest.java",

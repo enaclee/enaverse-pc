@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import android.content.Context;
 import android.util.AtomicFile;
 import com.enaclee.enaverse.BuildConfig;
@@ -14,7 +15,7 @@ public final class AutomaticFeatureArchive{
     public static void save(Context c,FeatureFrame frame)throws Exception{
         if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
         File dir=new File(c.getFilesDir(),DIR);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create feature archive");
-        if(dir.getUsableSpace()<256L*1024*1024)throw new IOException("Low free storage");
+        if(!DeviceBudget.hasSpace(dir,256L*1024*1024,0))throw new IOException("Low free storage");
         byte[] data=frame.json().put("source_sha",BuildConfig.SOURCE_SHA).put("archive_scope","DESCRIPTIVE_NOT_PREDICTION").toString().getBytes(StandardCharsets.UTF_8);
         if(data.length>MAX_BYTES)throw new IOException("Feature record too large");
         String name="feature-"+frame.decision+"-"+frame.market.replace(':','-')+".json";

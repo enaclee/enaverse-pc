@@ -28,7 +28,7 @@ public final class HypothesisJournal extends SQLiteOpenHelper{
     private static String hash(String s)throws Exception{return ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}
     private static long scalar(SQLiteDatabase d,String q,String... args){return android.database.DatabaseUtils.longForQuery(d,q,args);}
     private static String scope(HypothesisEngine.Input in){return in.peerId!=null?"MULTI":in.hasFlow()?"FLOW":"SINGLE";}
-    private boolean hasSpace(long extra){return extra>=0&&location.getParentFile()!=null&&location.getParentFile().getUsableSpace()>=128L*1024*1024+extra;}
+    private boolean hasSpace(long extra){return DeviceBudget.hasSpace(location.getParentFile(),128L*1024*1024,extra);}
     private static String safe(Exception e){String m=e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());return m.substring(0,Math.min(300,m.length()));}
     private static final class Job{final String id,parent,request;Job(String id,String parent,String request){this.id=id;this.parent=parent;this.request=request;}}
     private Job register(HypothesisEngine.Input in,JSONObject protocol,long now,boolean retest)throws Exception{

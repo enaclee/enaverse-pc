@@ -24,8 +24,8 @@ public final class MarketObservationArchive extends SQLiteOpenHelper {
     public static final long READ_WINDOW_MS=6*60*60*1000L;
     /** Legacy API name; now query span only. */ @Deprecated public static final long RETAIN_MS=READ_WINDOW_MS;
     private static final int MAX_COMPRESSED=8192,MAX_JSON=65536,MAX_BATCH=192;
-    private final Context app;
-    public MarketObservationArchive(Context c,String name){super(c,name,null,1);app=c;}
+    private final java.io.File databaseDir;
+    public MarketObservationArchive(Context c,String name){super(c,name,null,1);databaseDir=DeviceBudget.databaseDirectory(c,name);}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE observations(m TEXT NOT NULL,kind TEXT NOT NULL,t INTEGER NOT NULL,observed_at INTEGER NOT NULL,archive_attempt_at INTEGER NOT NULL,source_sha TEXT NOT NULL,payload BLOB NOT NULL,CHECK(t<=observed_at AND observed_at<=archive_attempt_at),PRIMARY KEY(m,kind,t)) WITHOUT ROWID");
         d.execSQL("CREATE INDEX observations_retention ON observations(archive_attempt_at)");
@@ -106,7 +106,7 @@ public final class MarketObservationArchive extends SQLiteOpenHelper {
     private static final class Row{final String market,kind;final long t,observed;final byte[] payload;Row(Input i,String kind,long t,JSONObject p)throws IOException{market=i.market;this.kind=kind;this.t=t;observed=i.observed;payload=encode(p);}}
     public synchronized Result append(List<Input> inputs,long attemptAt,String source)throws Exception{
         long started=System.nanoTime();if(inputs.size()>32||attemptAt<=0||source==null||!source.matches("(?:[0-9a-f]{40}|UNKNOWN)"))throw new IllegalArgumentException("Observation batch");
-        if(app.getFilesDir().getUsableSpace()<256L*1024*1024)throw new IOException("Observation storage below 256 MiB");
+        if(!DeviceBudget.hasSpace(databaseDir,256L*1024*1024,0))throw new IOException("Observation storage below 256 MiB");
         List<Row> rows=new ArrayList<>();int dropped=0;
         for(Input i:inputs){
             if(i.observed>attemptAt)throw new IllegalArgumentException("Observation time reversal");

@@ -47,7 +47,7 @@ public final class MultiMarketArchive {
         return new Verified(new MultiMarketStudy.Dataset(id,start,end,frozen,rows),ResearchBackup.hex(stored));
     }
     private static void budget(File dir,long next)throws IOException{
-        File[] list=dir.listFiles();if(list==null||list.length>=128||next>LIMIT||dir.getUsableSpace()<128L*1024*1024+next)throw new IOException("Archive quota");
+        File[] list=dir.listFiles();if(list==null||list.length>=128||next>LIMIT||!DeviceBudget.hasSpace(dir,128L*1024*1024,next))throw new IOException("Archive quota");
         long total=0;for(File f:list)total+=f.length();if(total+next>TOTAL)throw new IOException("Archive quota");
     }
     private static Verified open(File f)throws Exception{if(!f.isFile()||f.length()>LIMIT)throw new IOException("Archive size");try(InputStream in=new FileInputStream(f)){return read(in);}}

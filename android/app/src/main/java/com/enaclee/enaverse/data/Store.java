@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -21,8 +22,8 @@ public final class Store extends SQLiteOpenHelper {
     public Store(Context c){this(c,"enacore7.db");}
     private static final long PUBLICATION_DISK_RESERVE=256L*1024*1024;
     private final java.io.File storageDirectory;
-    public Store(Context c,String name){super(c,name,null,7);java.io.File parent=c.getDatabasePath(name).getAbsoluteFile().getParentFile();storageDirectory=parent!=null&&parent.exists()?parent:c.getFilesDir();setWriteAheadLoggingEnabled(true);}
-    private long publicationFreeBytes(){return Math.max(0,storageDirectory.getUsableSpace()-PUBLICATION_DISK_RESERVE);}
+    public Store(Context c,String name){super(c,name,null,7);storageDirectory=DeviceBudget.databaseDirectory(c,name);setWriteAheadLoggingEnabled(true);}
+    private long publicationFreeBytes(){return Math.max(0,DeviceBudget.usableBytes(storageDirectory)-PUBLICATION_DISK_RESERVE);}
 
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE bars(m TEXT NOT NULL,t INTEGER NOT NULL,o REAL,h REAL,l REAL,c REAL,v REAL,PRIMARY KEY(m,t)) WITHOUT ROWID");
@@ -100,9 +101,17 @@ public final class Store extends SQLiteOpenHelper {
             while(c.moveToNext()){try{Market.Bar b=new Market.Bar(c.getLong(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4),c.getDouble(5));out.put(b.t,b);}catch(IllegalArgumentException ignored){}}
         }return out;
     }
+    public synchronized NavigableSet<Long> conflictTimes(String id,long first,long last){
+        NavigableSet<Long> result=new TreeSet<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT t FROM bar_conflicts WHERE m=? AND t BETWEEN ? AND ?",new String[]{id,Long.toString(first),Long.toString(last)})){
+            while(c.moveToNext())result.add(c.getLong(0));
+        }
+        return result;
+    }
     public enum BarSource { WS_CONFIRMED, REST_HISTORY, REST_RESEARCH }
     public static final class WriteResult {
         public final NavigableMap<Long,Market.Bar> canonical;public final int inserted,conflicts;
+        public final NavigableSet<Long> conflicting=new TreeSet<>();
         WriteResult(NavigableMap<Long,Market.Bar> c,int n,int conflicts){canonical=Collections.unmodifiableNavigableMap(c);inserted=n;this.conflicts=conflicts;}
     }
     /** Compatibility import/test path: unknown lineage is deliberately not synthesized. */
@@ -115,7 +124,7 @@ public final class Store extends SQLiteOpenHelper {
     private static ContentValues barValues(String id,Market.Bar b){ContentValues v=new ContentValues();v.put("m",id);v.put("t",b.t);v.put("o",b.o);v.put("h",b.h);v.put("l",b.l);v.put("c",b.c);v.put("v",b.v);return v;}
     private static boolean sameBar(Market.Bar a,Market.Bar b){return a.o==b.o&&a.h==b.h&&a.l==b.l&&a.c==b.c&&a.v==b.v;}
     private WriteResult writeInternal(String id,Collection<Market.Bar> bars,BarSource source,long received,long published){
-        NavigableMap<Long,Market.Bar> canonical=new TreeMap<>();List<Long> observed=new ArrayList<>();int inserted=0,conflicts=0;
+        NavigableMap<Long,Market.Bar> canonical=new TreeMap<>();List<Long> observed=new ArrayList<>();int inserted=0,conflicts=0;NavigableSet<Long> disputed=new TreeSet<>();
         if(bars.isEmpty())return new WriteResult(canonical,0,0);
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
@@ -129,7 +138,7 @@ public final class Store extends SQLiteOpenHelper {
                     try(Cursor c=d.rawQuery("SELECT o,h,l,c,v FROM bars WHERE m=? AND t=?",new String[]{id,Long.toString(b.t)})){if(!c.moveToFirst())throw new IllegalStateException("Missing canonical bar");saved=new Market.Bar(b.t,c.getDouble(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4));}
                     canonical.put(b.t,saved);
                     if(!sameBar(saved,b)&&source!=null){
-                        conflicts++;
+                        conflicts++;disputed.add(b.t);
                         d.execSQL("INSERT OR IGNORE INTO bar_conflicts(m,t,n,first_seen,last_seen,source,o,h,l,c,v) VALUES(?,?,0,?,?,?,?,?,?,?,?)",new Object[]{id,b.t,received,received,source.name(),b.o,b.h,b.l,b.c,b.v});
                         d.execSQL("UPDATE bar_conflicts SET n=n+1,last_seen=max(last_seen,?),source=CASE WHEN ?>=last_seen THEN ? ELSE source END,o=CASE WHEN ?>=last_seen THEN ? ELSE o END,h=CASE WHEN ?>=last_seen THEN ? ELSE h END,l=CASE WHEN ?>=last_seen THEN ? ELSE l END,c=CASE WHEN ?>=last_seen THEN ? ELSE c END,v=CASE WHEN ?>=last_seen THEN ? ELSE v END WHERE m=? AND t=?",new Object[]{received,received,source.name(),received,b.o,received,b.h,received,b.l,received,b.c,received,b.v,id,b.t});
                     }
@@ -150,7 +159,7 @@ public final class Store extends SQLiteOpenHelper {
             if(available>=received){d.beginTransaction();try{for(long t:observed)d.execSQL("UPDATE bar_lineage SET available_at=? WHERE m=? AND t=? AND available_at IS NULL",new Object[]{available,id,t});d.setTransactionSuccessful();}finally{d.endTransaction();}}
         }
         if(source!=null)resolveObserved(d,id);
-        return new WriteResult(canonical,inserted,conflicts);
+        WriteResult result=new WriteResult(canonical,inserted,conflicts);result.conflicting.addAll(disputed);return result;
     }
     /** Resolve pending points using observed, committed bar lineage only.
      * recorded_at is the local UTC sample inside the resolution transaction, not exact disk commit time.

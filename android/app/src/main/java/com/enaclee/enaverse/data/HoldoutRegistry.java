@@ -1,4 +1,5 @@
 package com.enaclee.enaverse.data;
+import com.enaclee.enaverse.core.DeviceBudget;
 import android.content.*;
 import android.database.Cursor;
 import android.database.sqlite.*;
@@ -116,7 +117,7 @@ public final class HoldoutRegistry extends SQLiteOpenHelper {
             try(Cursor c=d.rawQuery("SELECT 1 FROM trials WHERE m=? AND start<? AND end>? LIMIT 1",new String[]{v.dataset.market,Long.toString(v.dataset.end),Long.toString(v.dataset.validationEnd)})){
                 if(c.moveToFirst())throw new IllegalStateException("Пересекающийся TEST уже использован для этого рынка. Новый подбор запрещён.");
             }
-            if(location.getParentFile()==null||location.getParentFile().getUsableSpace()<128L*1024*1024+2L*MAX+size(manifest))throw new IllegalStateException("Holdout storage reserve; TEST not consumed");
+            if(!DeviceBudget.hasSpace(location.getParentFile(),128L*1024*1024+2L*MAX,size(manifest)))throw new IllegalStateException("Holdout storage reserve; TEST not consumed");
             ContentValues row=new ContentValues();row.put("id",id);row.put("m",v.dataset.market);row.put("start",v.dataset.validationEnd);row.put("end",v.dataset.end);row.put("registered",System.currentTimeMillis());row.put("manifest",manifest);d.insertOrThrow("trials",null,row);
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}

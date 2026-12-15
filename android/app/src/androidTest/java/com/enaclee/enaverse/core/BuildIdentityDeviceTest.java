@@ -4,6 +4,16 @@ import com.enaclee.enaverse.BuildConfig;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class BuildIdentityDeviceTest {
+    @org.junit.Test public void studioDoesNotRequestInstallation(){
+        android.content.Context c=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+
+        android.content.pm.PackageManager pm=c.getPackageManager();
+        try{
+            String[] permissions=pm.getPackageInfo(c.getPackageName(),android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+            assertFalse(java.util.Arrays.asList(permissions).contains("android.permission.REQUEST_INSTALL_PACKAGES"));
+            assertNull(pm.resolveContentProvider(c.getPackageName()+".updates",0));
+        }catch(android.content.pm.PackageManager.NameNotFoundException e){throw new AssertionError(e);}
+    }
     @Test public void upgradeFixtureSurvivesAndMigrates()throws Exception{
         String expected=InstrumentationRegistry.getArguments().getString("upgrade_fixture");
         android.content.Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -25,7 +35,7 @@ public class BuildIdentityDeviceTest {
             try(android.database.Cursor r=store.getReadableDatabase().rawQuery("PRAGMA quick_check",null)){assertTrue(r.moveToFirst());assertEquals("ok",r.getString(0));}
         }
     }
-    @Test public void installedArtifactMatchesRequestedCommit(){
+    @Test public void installedArtifactMatchesRequestedCommit()throws Exception{
         String expected=InstrumentationRegistry.getArguments().getString("expected_sha");
         assertNotNull("CI must provide exact checked-out SHA",expected);
         assertTrue(expected.matches("[0-9a-f]{40}"));
@@ -34,7 +44,7 @@ public class BuildIdentityDeviceTest {
         assertTrue(BuildIdentity.report().contains(expected));
         android.content.Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertEquals(BuildConfig.APPLICATION_ID,c.getPackageName());
-        assertEquals(BuildConfig.VERSION_NAME,com.enaclee.enaverse.data.AppUpdater.installedName(c));
+        assertEquals(BuildConfig.VERSION_NAME,c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName);
         String name="identity-"+java.util.UUID.randomUUID()+".db";
         try(com.enaclee.enaverse.data.Store store=new com.enaclee.enaverse.data.Store(c,name)){
             int version=store.getReadableDatabase().getVersion();

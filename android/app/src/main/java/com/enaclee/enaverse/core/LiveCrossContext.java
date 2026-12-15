@@ -47,6 +47,12 @@ public final class LiveCrossContext{
     }
     private static boolean fresh(Quote q,long now,long elapsed){return q!=null&&q.publishedAt<=now&&q.received<=now&&q.fresh(now,elapsed);}
     public static double return3(NavigableMap<Long,Bar> bars,long now){return CrossMarket.ret(bars,now/MIN*MIN-MIN,3);}
+    /** A disputed close in the four-minute source window invalidates this pair comparison. */
+    public static double return3(NavigableMap<Long,Bar> bars,NavigableSet<Long> disputed,long now){
+        long closed=now/MIN*MIN-MIN;
+        Long t=disputed.ceiling(closed-3*MIN);
+        return t!=null&&t<=closed?Double.NaN:return3(bars,now);
+    }
     public static Snapshot capture(Market selected,Map<String,Input> inputs,long now,long elapsed){
         if(now<=0||elapsed<0||inputs.size()>32)throw new IllegalArgumentException("Cross snapshot bounds");
         Map<String,String> groups=new TreeMap<>();

@@ -5,6 +5,7 @@ import java.io.*;
  * Nonoverlap training lanes plus rolling display evidence; cancelled forecasts remain scored. */
 public final class AutoScalp {
     public static final String VERSION="autoscalp-minute-memory-v3";
+    public static final String POLICY="matched-live-v4";
     public static final int PRIMARY=60;
     public static final int[] HORIZONS={15,30,PRIMARY};
     public static final long MAX_GAP=7500,MAX_LATE=6500;
@@ -14,6 +15,7 @@ public final class AutoScalp {
         public final long at;public final double bid,ask,delta,queue;
         public final LiveMarketState.Direction priceDirection;public final Kind kind;public final int sign;
         private final double[] features;
+        public final MinuteContest.Regime regime;
         public double[] features(){return features.clone();}
         public Sample(long at,double bid,double ask,double delta,double queue,LiveMarketState.Direction direction){this(at,bid,ask,delta,queue,direction,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN);}
         public Sample(long at,double bid,double ask,double delta,double queue,LiveMarketState.Direction direction,double d15,double d30,double ofi,double c5,double c15,double c30,double basis,double peer,double imbalance){
@@ -24,6 +26,7 @@ public final class AutoScalp {
             else if(direction==LiveMarketState.Direction.UP&&delta<0||direction==LiveMarketState.Direction.DOWN&&delta>0)kind=Kind.PRICE_CONFLICT;
             else if(direction==LiveMarketState.Direction.WITHIN_SPREAD)kind=Kind.BUILDING;
             else kind=Kind.ALIGNED;
+            regime=MinuteContest.regime(c5,c15,c30,(ask-bid)/mid()*10000);
             features=MinuteRidge.features(this,d15,d30,ofi,c5,c15,c30,basis,peer,imbalance);
         }
         public double mid(){return bid+(ask-bid)/2;}
@@ -43,24 +46,37 @@ public final class AutoScalp {
     public static final class Forecast {
         public final int horizon,sign,categoryN,calibrationN;
         public final long at,target;public final Kind kind;
-        public final double anchor,estimateBps,pooledBps,radiusBps,categoryBps,ridgeBps;
+        public final double anchor,estimateBps,pooledBps,radiusBps,categoryBps,ridgeBps,rawEstimateBps;
+        public final FlowGuard guard;
+        public final FlowOutlook outlook;
+        public final MinuteContest.Ticket adaptive;
         public final int ridgeN;public final String model,qualityState,intervalScope;public final boolean rolling;private final double[] features,contributions;
         public double[] contributions(){return contributions.clone();}
         public double[] features(){return features.clone();}
-        Forecast(int h,Sample s,Mean category,Mean pooled,ArrayDeque<Double> residuals,MinuteRidge ridge,ArrayDeque<Double> ridgeResiduals,MinuteQuality quality,boolean rolling){
+        Forecast(int h,Sample s,Mean category,Mean pooled,ArrayDeque<Double> residuals,MinuteRidge ridge,ArrayDeque<Double> ridgeResiduals,MinuteQuality quality,boolean rolling,MinuteContest contest){
             this.rolling=rolling;horizon=h;at=s.at;target=at+h*1000L;kind=s.kind;sign=s.sign;anchor=s.mid();
+            outlook=FlowOutlook.learn(category.window,sign,(s.ask-s.bid)/anchor*10000);
             features=s.features();categoryN=category.n();categoryBps=category.value()*sign;pooledBps=pooled.value()*sign;
             ridgeN=ridge==null?0:ridge.n();ridgeBps=ridge!=null&&ridge.ready()?ridge.predict(features):Double.NaN;
             qualityState=quality==null?"AUXILIARY":quality.state(kind);
             boolean useRidge=h==PRIMARY&&Double.isFinite(ridgeBps)&&ridgeResiduals.size()>=MIN_CAL&&!qualityState.equals("CATEGORY_FALLBACK");
-            model=useRidge?MinuteRidge.VERSION:"category-shrink-v1";estimateBps=useRidge?ridgeBps:categoryBps;
-            contributions=useRidge?ridge.contributions(features):new double[0];
+            model=useRidge?MinuteRidge.VERSION:"category-shrink-v1";
             ArrayDeque<Double> global=useRidge?ridgeResiduals:residuals;
+            guard=FlowGuard.assess(global,pooled.window);
+            rawEstimateBps=useRidge?ridgeBps:categoryBps;
+            estimateBps=rawEstimateBps*guard.weight;
+            contributions=useRidge?ridge.contributions(features):new double[0];
+            for(int i=0;i<contributions.length;i++)contributions[i]*=guard.weight;
             ArrayDeque<Double> errors=quality==null?global:quality.interval(kind,useRidge,global);intervalScope=errors==global?"GLOBAL":"FLOW_KIND";calibrationN=errors.size();
             if(calibrationN<MIN_CAL||!useRidge&&categoryN<MIN_CATEGORY)radiusBps=Double.NaN;
-            else{double[] a=new double[calibrationN];int i=0;for(double v:errors)a[i++]=v;Arrays.sort(a);int rank=(int)Math.ceil(.8*(a.length+1));radiusBps=a[Math.min(a.length-1,rank-1)];}
+            else{double[] a=new double[calibrationN];int i=0;for(double v:errors)a[i++]=v;Arrays.sort(a);int rank=(int)Math.ceil(.8*(a.length+1));// Enclose the original calibrated interval after moving the center.
+                radiusBps=a[Math.min(a.length-1,rank-1)]+Math.abs(rawEstimateBps-estimateBps);}
+            adaptive=rolling||contest==null?null:contest.issue(this,s.regime);
         }
         public boolean ready(){return !qualityState.equals("DEGRADED_PAUSE")&&Double.isFinite(radiusBps)&&Market.positive(center())&&Market.positive(low())&&Market.positive(high());}
+        public int direction(){
+            return ready()&&guard.supported?outlook.side(estimateBps):0;
+        }
         boolean conflicts(Sample s){if(s==null)return true;if(horizon!=PRIMARY)return s.kind!=kind||s.sign!=sign;
             if(!ready())return false;double spread=s.ask-s.bid;
             if(s.bid>Math.max(anchor,high())+spread||s.ask<Math.min(anchor,low())-spread)return true;
@@ -75,17 +91,25 @@ public final class AutoScalp {
         Outcome(Forecast f,long at,double actual,String status){forecast=f;this.at=at;actualBps=actual;this.status=status;}
     }
     public static final class Score {
+        public final double eligibleMae,eligibleFlatMae,eligibleRawMae,adaptiveMae;
+        public final int adaptiveChanges;
         public final int n,missing,rangeN,hits,ridgeMatchedN,ridgeTrainN,ridgeCalN;public final double modelMae,zeroMae,pooledMae,ridgeMae,ridgeCategoryMae,ridgeZeroMae;
-        Score(Lane l){n=l.n;missing=l.missing;rangeN=l.rangeN;hits=l.hits;modelMae=n==0?Double.NaN:l.err/n;zeroMae=n==0?Double.NaN:l.zero/n;pooledMae=n==0?Double.NaN:l.poolErr/n;ridgeTrainN=l.ridge==null?0:l.ridge.n();ridgeCalN=l.ridgeResiduals.size();ridgeMatchedN=l.ridgeMatched;ridgeMae=ridgeMatchedN==0?Double.NaN:l.ridgeErr/ridgeMatchedN;ridgeCategoryMae=ridgeMatchedN==0?Double.NaN:l.ridgeCategoryErr/ridgeMatchedN;ridgeZeroMae=ridgeMatchedN==0?Double.NaN:l.ridgeZeroErr/ridgeMatchedN;}
+        Score(Lane l){
+            adaptiveMae=l.h==PRIMARY&&l.rangeN>0?l.adaptiveError/l.rangeN:Double.NaN;
+            adaptiveChanges=l.adaptiveChanges;
+            eligibleMae=l.rangeN==0?Double.NaN:l.readyErr/l.rangeN;
+            eligibleFlatMae=l.rangeN==0?Double.NaN:l.readyFlat/l.rangeN;
+            eligibleRawMae=l.rangeN==0?Double.NaN:l.readyRaw/l.rangeN;
+            n=l.n;missing=l.missing;rangeN=l.rangeN;hits=l.hits;modelMae=n==0?Double.NaN:l.err/n;zeroMae=n==0?Double.NaN:l.zero/n;pooledMae=n==0?Double.NaN:l.poolErr/n;ridgeTrainN=l.ridge==null?0:l.ridge.n();ridgeCalN=l.ridgeResiduals.size();ridgeMatchedN=l.ridgeMatched;ridgeMae=ridgeMatchedN==0?Double.NaN:l.ridgeErr/ridgeMatchedN;ridgeCategoryMae=ridgeMatchedN==0?Double.NaN:l.ridgeCategoryErr/ridgeMatchedN;ridgeZeroMae=ridgeMatchedN==0?Double.NaN:l.ridgeZeroErr/ridgeMatchedN;}
     }
     public static final class Frame {
         public final long at;public final Kind kind;public final int sign;public final boolean replay;
         public final int rollingMatured,rollingMissing;public final double rollingMae;
-        public final String qualityState;public final int recentN,recentKindN,recentIntervalN,recentHits;public final double recentRidgeMae,recentCategoryMae,recentZeroMae;
+        public final String qualityState;public final double kindRidgeMae,kindCategoryMae,kindZeroMae;public final int recentN,recentKindN,recentIntervalN,recentHits;public final double recentRidgeMae,recentCategoryMae,recentZeroMae;
         public final List<Forecast> decisions,active;public final List<Outcome> outcomes;public final List<Score> scores;
         public final List<ScalpTimeline.Event> events,newEvents;
         Frame(long at,Sample s,boolean replay,List<Forecast>d,List<Forecast>a,List<Outcome>o,List<Score>scores,int rollingMatured,int rollingMissing,double rollingError,MinuteQuality quality,List<ScalpTimeline.Event> events,List<ScalpTimeline.Event> newEvents){this.events=events;this.newEvents=newEvents;this.rollingMatured=rollingMatured;this.rollingMissing=rollingMissing;this.rollingMae=rollingMatured==0?Double.NaN:rollingError/rollingMatured;this.at=at;kind=s==null?null:s.kind;sign=s==null?0:s.sign;this.replay=replay;
-            MinuteQuality.Stats q=quality.global(),k=s==null?null:quality.kind(s.kind);qualityState=s==null?"NO_INPUT":quality.state(s.kind);recentN=q.n;recentKindN=k==null?0:k.n;recentRidgeMae=q.ridge;recentCategoryMae=q.category;recentZeroMae=q.zero;recentIntervalN=q.intervalN;recentHits=q.hits;decisions=Collections.unmodifiableList(d);active=Collections.unmodifiableList(a);outcomes=Collections.unmodifiableList(o);this.scores=Collections.unmodifiableList(scores);}
+            MinuteQuality.Stats q=quality.global(),k=s==null?null:quality.kind(s.kind);qualityState=s==null?"NO_INPUT":quality.state(s.kind);kindRidgeMae=k==null?Double.NaN:k.ridge;kindCategoryMae=k==null?Double.NaN:k.category;kindZeroMae=k==null?Double.NaN:k.zero;recentN=q.n;recentKindN=k==null?0:k.n;recentRidgeMae=q.ridge;recentCategoryMae=q.category;recentZeroMae=q.zero;recentIntervalN=q.intervalN;recentHits=q.hits;decisions=Collections.unmodifiableList(d);active=Collections.unmodifiableList(a);outcomes=Collections.unmodifiableList(o);this.scores=Collections.unmodifiableList(scores);}
         public Forecast visible(int h,long now){if(now<at||now-at>MAX_GAP)return null;for(Forecast f:active)if(f.horizon==h&&(h!=PRIMARY||f.rolling)&&now<f.target&&f.ready())return f;return null;}
         public Forecast compatible(int h,long now,Sample current){
             Forecast f=visible(h,now);return f!=null&&current!=null&&current.at<=now&&now-current.at<=2000&&!f.conflicts(current)?f:null;
@@ -93,10 +117,11 @@ public final class AutoScalp {
     }
     private static final class Lane {
         final int h;final EnumMap<Kind,Mean> groups=new EnumMap<>(Kind.class);final Mean pooled=new Mean();final ArrayDeque<Double> residuals=new ArrayDeque<>();
-        final MinuteRidge ridge;final MinuteQuality quality;final ArrayDeque<Double> ridgeResiduals=new ArrayDeque<>();
-        Forecast pending;boolean visible;int n,missing,rangeN,hits,ridgeMatched;double err,zero,poolErr,ridgeErr,ridgeCategoryErr,ridgeZeroErr;
-        Lane(int h){this.h=h;ridge=h==PRIMARY?new MinuteRidge():null;quality=h==PRIMARY?new MinuteQuality():null;for(Kind k:Kind.values())groups.put(k,new Mean());}
-        Forecast forecast(Sample s,boolean rolling){return new Forecast(h,s,groups.get(s.kind),pooled,residuals,ridge,ridgeResiduals,quality,rolling);}
+        final MinuteRidge ridge;final MinuteQuality quality;final MinuteContest contest;final ArrayDeque<Double> ridgeResiduals=new ArrayDeque<>();
+        double adaptiveError;int adaptiveChanges;
+        double readyErr,readyFlat,readyRaw;Forecast pending;boolean visible;int n,missing,rangeN,hits,ridgeMatched;double err,zero,poolErr,ridgeErr,ridgeCategoryErr,ridgeZeroErr;
+        Lane(int h){this.h=h;contest=h==PRIMARY?new MinuteContest():null;ridge=h==PRIMARY?new MinuteRidge():null;quality=h==PRIMARY?new MinuteQuality():null;for(Kind k:Kind.values())groups.put(k,new Mean());}
+        Forecast forecast(Sample s,boolean rolling){return new Forecast(h,s,groups.get(s.kind),pooled,residuals,ridge,ridgeResiduals,quality,rolling,contest);}
         void abandon(long at,List<Outcome> out,boolean replay,String reason){if(pending!=null){out.add(new Outcome(pending,at,Double.NaN,reason));if(!replay)missing++;}pending=null;visible=false;}
         void observe(Sample s,double labelMid,long at,boolean continuous,boolean replay,List<Forecast> decisions,List<Forecast> active,List<Outcome> out){
             if(!continuous||!Market.positive(labelMid))abandon(at,out,replay,"GAP_OR_INVALID");
@@ -110,10 +135,18 @@ public final class AutoScalp {
                         if(!Double.isFinite(actual)){abandon(at,out,replay,"NONFINITE");return;}
                         out.add(new Outcome(f,at,actual,"MATURED"));
                         double error=Math.abs(actual-f.estimateBps);
-                        if(!replay){n++;err+=error;zero+=Math.abs(actual);poolErr+=Math.abs(actual-f.pooledBps);if(f.ready()){rangeN++;if(error<=f.radiusBps)hits++;}if(Double.isFinite(f.ridgeBps)){ridgeMatched++;ridgeErr+=Math.abs(actual-f.ridgeBps);ridgeCategoryErr+=Math.abs(actual-f.categoryBps);ridgeZeroErr+=Math.abs(actual);}}
+                        if(!replay){n++;err+=error;zero+=Math.abs(actual);poolErr+=Math.abs(actual-f.pooledBps);if(f.ready()){
+                            rangeN++;readyErr+=error;readyFlat+=Math.abs(actual);readyRaw+=Math.abs(actual-f.rawEstimateBps);
+                            if(f.adaptive!=null){
+                                adaptiveError+=Math.abs(actual-f.adaptive.estimateBps);
+                                if(f.adaptive.selected!=MinuteContest.Choice.CURRENT)adaptiveChanges++;
+                            }
+                            if(error<=f.radiusBps)hits++;
+                        }if(Double.isFinite(f.ridgeBps)){ridgeMatched++;ridgeErr+=Math.abs(actual-f.ridgeBps);ridgeCategoryErr+=Math.abs(actual-f.categoryBps);ridgeZeroErr+=Math.abs(actual);}}
                         // Update only after the outcome; never alter the frozen forecast.
                         groups.get(f.kind).add(actual*f.sign);pooled.add(actual*f.sign);
                         residuals.addLast(Math.abs(actual-f.categoryBps));if(residuals.size()>CAP)residuals.removeFirst();
+                        if(!replay&&contest!=null)contest.observe(f,at,actual);
                         if(ridge!=null){quality.observe(f,actual,replay);if(Double.isFinite(f.ridgeBps)){ridgeResiduals.addLast(Math.abs(actual-f.ridgeBps));if(ridgeResiduals.size()>CAP)ridgeResiduals.removeFirst();}ridge.learn(f.features,actual);}
                         pending=null;visible=false;
                     }
@@ -161,7 +194,7 @@ public final class AutoScalp {
     public void boundary(){last=-1;interrupted=false;timeline.clear();rollingPending.clear();for(Lane l:lanes){l.pending=null;l.visible=false;}}
     public void breakContinuity(){interrupted=true;}
     // Persist only matured learning state, never pending predictions or session counters.
-    public static final int MEMORY_VERSION=1;
+    public static final int MEMORY_VERSION=2;
     public void writeMemory(DataOutput out,long through)throws IOException{
         if(through<=0||through<restoredThrough||last>through)throw new IOException("Checkpoint clock");
         out.writeInt(MEMORY_VERSION);out.writeUTF(VERSION);out.writeLong(through);
@@ -170,9 +203,11 @@ public final class AutoScalp {
             writeValues(out,lane.pooled.window);writeValues(out,lane.residuals);writeValues(out,lane.ridgeResiduals);
             if(lane.ridge!=null){lane.ridge.write(out);lane.quality.write(out);}
         }
+        lanes[2].contest.write(out);
     }
     public static AutoScalp readMemory(DataInput in,long before)throws IOException{
-        if(in.readInt()!=MEMORY_VERSION||!VERSION.equals(in.readUTF()))throw new IOException("Checkpoint version");
+        int format=in.readInt();
+        if((format!=1&&format!=MEMORY_VERSION)||!VERSION.equals(in.readUTF()))throw new IOException("Checkpoint version");
         long through=in.readLong();if(through<=0||through>=before)throw new IOException("Checkpoint future / clock");
         boolean stale=before-through>7L*24*60*60*1000;
         AutoScalp model=new AutoScalp();model.restoredThrough=through;model.memoryStatus="RESTORED";
@@ -182,6 +217,7 @@ public final class AutoScalp {
             readValues(in,lane.residuals,true);readValues(in,lane.ridgeResiduals,true);
             if(lane.ridge!=null){lane.ridge.read(in);lane.quality.read(in);}
         }
+        if(format==2)model.lanes[2].contest.read(in,through,before);
         if(stale){
             // Old fitted rows are a warm start only. Require new calibration and recent quality evidence.
             for(Lane lane:model.lanes){lane.residuals.clear();lane.ridgeResiduals.clear();if(lane.quality!=null)lane.quality.clear();}

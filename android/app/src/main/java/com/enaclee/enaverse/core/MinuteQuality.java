@@ -13,6 +13,9 @@ final class MinuteQuality {
         final int n,intervalN,hits;final double ridge,category,zero;
         Stats(ArrayDeque<Error> a){n=a.size();double r=0,c=0,z=0;int b=0,h=0;for(Error e:a){r+=e.ridge;c+=e.category;z+=e.zero;if(e.ready){b++;if(e.hit)h++;}}ridge=n==0?Double.NaN:r/n;category=n==0?Double.NaN:c/n;zero=n==0?Double.NaN:z/n;intervalN=b;hits=h;}
         boolean ridgeBad(int min){return n>=min&&ridge>Math.max(.05,zero*1.10)&&ridge>zero+.05;}
+        boolean categoryLeads(int min){
+            return categoryGood(min)&&category+.05<ridge*.90;
+        }
         boolean categoryGood(int min){return n>=min&&category+.05<zero*.95;}
     }
     final ArrayDeque<Error> global=new ArrayDeque<>();
@@ -31,6 +34,9 @@ final class MinuteQuality {
     Stats kind(AutoScalp.Kind k){return new Stats(groups.get(k));}
     String state(AutoScalp.Kind k){Stats a=global(),b=kind(k);boolean badA=a.ridgeBad(MIN_GLOBAL),badB=b.ridgeBad(MIN_KIND);
         if(badA||badB)return (!badA||a.categoryGood(MIN_GLOBAL))&&(!badB||b.categoryGood(MIN_KIND))?"CATEGORY_FALLBACK":"DEGRADED_PAUSE";
+        // Both models are scored on the same matured, non-overlapping live observations.
+        // Prefer the simpler estimator only with corroboration in this flow regime.
+        if(a.categoryLeads(MIN_GLOBAL)&&b.categoryLeads(MIN_KIND))return "CATEGORY_FALLBACK";
         return a.n>=MIN_GLOBAL?"MONITORING":"COLLECTING";
     }
     ArrayDeque<Double> interval(AutoScalp.Kind k,boolean ridge,ArrayDeque<Double> fallback){ArrayDeque<Double> a=(ridge?ridgeErrors:categoryErrors).get(k);return a.size()>=MIN_INTERVAL?a:fallback;}

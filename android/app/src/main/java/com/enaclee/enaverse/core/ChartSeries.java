@@ -26,6 +26,34 @@ public final class ChartSeries {
     private final NavigableMap<Long,Bucket> seconds=new TreeMap<>();
     private long observedSince=0;
     public void reset(){seconds.clear();observedSince=0;}
+    /** Keep completed display buckets on reconnect. Never splice a partial second. */
+    public void interrupt(long now){
+        seconds.tailMap(now-now%1000,true).clear();
+        observedSince=now;
+    }
+    /** Public trades can arrive between kline updates. This overlay is display only.
+     * Exchange-confirmed candles always win. It is never inserted into storage. */
+    public List<Candle> liveMinute(List<Candle> bars,long now,long matched){
+        long start=now-now%MIN;
+        Candle last=bars.isEmpty()?null:bars.get(bars.size()-1);
+        if(last!=null&&(last.t>start||last.t==start&&!last.partial))return bars;
+        Candle current=last!=null&&last.t==start?last:null;
+        double open=current==null?Double.NaN:current.o,high=current==null?0:current.h;
+        double low=current==null?Double.POSITIVE_INFINITY:current.l,close=current==null?Double.NaN:current.c;
+        long at=current==null?0:matched;
+        boolean changed=false;
+        for(Bucket tick:seconds.tailMap(start,true).values()){
+            if(tick.last>now||tick.last<=at)continue;
+            if(!positive(open))open=tick.o;
+            high=Math.max(high,tick.h);low=Math.min(low,tick.l);close=tick.c;at=tick.last;changed=true;
+        }
+        if(!changed)return bars;
+        List<Candle> result=new ArrayList<>(bars);
+        if(current!=null)result.remove(result.size()-1);
+        else if(result.size()>=1200)result.remove(0);
+        result.add(new Candle(start,open,high,low,close,true));
+        return Collections.unmodifiableList(result);
+    }
     public void trade(long t,double price,long now){record(t,price,Double.NaN,false,now);}
     /** Called after OrderFlow accepted an ID and excluded blocks in Engine. */
     public void trade(long t,double price,double size,boolean buy,long now){

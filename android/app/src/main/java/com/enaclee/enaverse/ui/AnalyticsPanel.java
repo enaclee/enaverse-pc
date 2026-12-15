@@ -74,6 +74,10 @@ public final class AnalyticsPanel extends View {
         if(joined)path.lineTo(x,y);
         else{path.moveTo(x,y);p.setColor(color);c.drawCircle(x,y,1.5f*d,p);}
     }
+    private void signedTrace(Canvas c,Path path,float left,float right,float top,float bottom,float zero,float d,boolean night){
+        c.save();c.clipRect(left,top,right,zero);trace(c,path,DesignSystem.buy(night),d,false);c.restore();
+        c.save();c.clipRect(left,zero,right,bottom);trace(c,path,DesignSystem.sell(night),d,false);c.restore();
+    }
     private void guide(Canvas c,float left,float right,float y,int color,float d){
         p.setColor(color);p.setStrokeWidth(Math.max(1,d));c.drawLine(left,y,right,y,p);
     }
@@ -184,7 +188,7 @@ public final class AnalyticsPanel extends View {
                 point(c,third,x,(middle+bottom)/2-(float)row.queue*(bottom-middle)/2,join&&Double.isFinite(prev.queue),book,d);
             prev=row;
         }
-        trace(c,first,soft,d,false);trace(c,second,delta,d,false);trace(c,third,book,d,true);
+        trace(c,first,soft,d,false);signedTrace(c,second,left,right,middle,bottom,(middle+bottom)/2,d,f.dark);trace(c,third,book,d,true);
         c.restore();
         label(c,"Снизу сделки — линия, L1 — пунктир · ±1",left,getHeight()-7*d,10*d,soft);
     }
@@ -266,7 +270,7 @@ public final class AnalyticsPanel extends View {
             if(f.selection>=0&&a.at==f.selection+t.width)selected=a;
             prev=a;
         }
-        trace(c,first,change,d,false);trace(c,second,vol,d,true);c.restore();
+        signedTrace(c,first,left,right,top,bottom,zero,d,f.dark);trace(c,second,vol,d,true);c.restore();
         MomentumSeries.Point last=selected!=null?selected:rows.get(rows.size()-1);
         String regime=!Double.isFinite(last.volatilityRatio)?"—":last.volatilityRatio<.7?"сжатие":last.volatilityRatio>1.3?"расширение":"обычный";
         String footer=f.selection>=0&&selected==null?"Выбранная свеча без расчёта":

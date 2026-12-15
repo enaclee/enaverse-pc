@@ -19,8 +19,8 @@ public final class DesignSystem {
     public static int muted(boolean dark){return dark?0xffbdbdbd:0xff575757;}
     public static int border(boolean dark){return dark?0xff333333:0xffdddddd;}
     public static int grid(boolean dark){return dark?0xff2b2b2b:0xffe5e5e5;}
-    public static int buy(boolean dark){return dark?0xffffffff:0xff08754f;}
-    public static int sell(boolean dark){return dark?0xff999999:0xffb72e3c;}
+    public static int buy(boolean dark){return execution(dark,true);}
+    public static int sell(boolean dark){return execution(dark,false);}
     public static int accent(boolean dark){return dark?0xffe5e5e5:0xff181818;}
     public static int amber(boolean dark){return dark?0xffcccccc:0xff454545;}
     public static int selectedFill(boolean dark){return dark?accent(true):0xff151515;}

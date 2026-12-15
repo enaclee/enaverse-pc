@@ -24,6 +24,41 @@ public final class BybitFeed implements AutoCloseable {
     private final IngressPartitions ingress=new IngressPartitions(1024,8*1024*1024,256*1024);
     private final LatencyWindow queueLatency=new LatencyWindow(1024),applyLatency=new LatencyWindow(1024);
     private boolean started;
+    private volatile long restBlockedUntil;
+    private final ScheduledExecutorService repairRest=Executors.newSingleThreadScheduledExecutor();
+    private final Map<String,Long> repairedAt=new ConcurrentHashMap<>();
+    private final Set<String> scheduled=ConcurrentHashMap.newKeySet();
+    private volatile String priorityMarket;
+    /** One small recent history request per market, coalesced and rate limited.
+     * Never fabricate volume sides or seconds from a recovered M1 candle. */
+    public void resumeMarket(String market){
+        if(closed||market==null)return;
+        priorityMarket=market;
+        try{
+            timer.execute(()->{
+                for(Channel c:channels.values()){
+                    if(c.opened&&SystemClock.elapsedRealtime()-c.last>12000)c.retry(c.generation,"WS stale after resume");
+                }
+                for(Market m:core.markets())if(m.id.equals(market))queueRecent(m,0);
+            });
+        }catch(RejectedExecutionException ignored){}
+    }
+    private void queueRecent(Market m,long delay){
+        if(closed||!scheduled.add(m.id))return;
+        try{repairRest.schedule(()->{
+            try{
+                long clock=SystemClock.elapsedRealtime();
+                if(closed||clock<restBlockedUntil||clock-repairedAt.getOrDefault(m.id,-60000L)<15000)return;
+                repairedAt.put(m.id,clock);
+                Map<String,String> p=new HashMap<>();
+                p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","360");
+                long end=System.currentTimeMillis();p.put("end",Long.toString(end));
+                HistoryPage page=HistoryPage.parseRecent(m.category,m.symbol,end,get("/v5/market/kline",p),System.currentTimeMillis());
+                if(!closed&&!page.bars.isEmpty())core.backfill(m.id,page.bars,page.received,page.published);
+            }catch(Exception e){if(!closed)core.rest(m.id,"Восстановление M1 · "+e.getClass().getSimpleName());}
+            finally{scheduled.remove(m.id);}
+        },delay,TimeUnit.MILLISECONDS);}catch(RejectedExecutionException ex){scheduled.remove(m.id);}
+    }
     public org.json.JSONObject performanceJson()throws org.json.JSONException{org.json.JSONObject parts=new org.json.JSONObject();for(Channel c:channels.values())parts.put(c.category,new org.json.JSONObject().put("queue_wait",c.waitLatency.snapshot().json()).put("apply",c.workLatency.snapshot().json()).put("worker_alive",c.worker!=null&&c.worker.isAlive()));return new org.json.JSONObject().put("captured_ms",System.currentTimeMillis()).put("queue_wait",queueLatency.snapshot().json()).put("apply",applyLatency.snapshot().json()).put("ingress",ingress.json()).put("channel_latency",parts).put("producers_terminated",terminated()).put("rest_terminated",rest.isTerminated()).put("timer_terminated",timer.isTerminated()).put("recorder_terminated",recorder==null||recorder.terminated());}
     public String performanceReport(){return ingress.report()+"\nQueue "+queueLatency.snapshot().report()+"\nApply "+applyLatency.snapshot().report();}
     private final class Channel{
@@ -31,12 +66,18 @@ public final class BybitFeed implements AutoCloseable {
         final IngressQueue queue;final LatencyWindow waitLatency=new LatencyWindow(1024),workLatency=new LatencyWindow(1024);volatile Thread worker;
         Channel(String c){category=c;queue=ingress.queue(c);}
         synchronized boolean current(int g){return !closed&&g==generation;}
+        boolean everOpened;
         synchronized void connect(){
             if(closed||ws!=null)return;pending=false;opened=false;subscriptions.reset();initialRequests.clear();int g=++generation;queue.advance(category,g);last=SystemClock.elapsedRealtime();captureControl("CONNECT");core.connection(category,"Соединение…");
             ws=client.newWebSocket(new Request.Builder().url("wss://stream.bybit.com/v5/public/"+category).build(),new WebSocketListener(){
                 @Override public void onOpen(WebSocket s,Response r){
                     synchronized(Channel.this){if(!current(g)){s.cancel();return;}attempt=0;opened=true;openedAt=SystemClock.elapsedRealtime();repair.reset();captureControl("OPEN");
-                        for(Market m:core.markets())if(m.category.equals(category))subscribe(s,m);
+                        long delay=1100;
+                        for(Market m:core.markets())if(m.category.equals(category)){
+                            subscribe(s,m);
+                            if(everOpened)queueRecent(m,m.id.equals(priorityMarket)?300:(delay+=500));
+                        }
+                        everOpened=true;
                     }
                 }
                 @Override public void onMessage(WebSocket s,String raw){
@@ -161,7 +202,7 @@ public final class BybitFeed implements AutoCloseable {
                     batch.add(core.topBook(id,a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a"))));break;}
                 case L50:{JSONObject a=j.getJSONObject("data");String type=j.getString("type");if(!symbol.equals(a.getString("s"))||!("snapshot".equals(type)||"delta".equals(type)))throw new JSONException("Invalid L50 envelope");
                     batch.add(core.book(id,"snapshot".equals(type),a.getLong("u"),a.optLong("seq",0),j.getLong("ts"),j.optLong("cts",0),now,elapsed,levels(a.getJSONArray("b")),levels(a.getJSONArray("a"))));break;}
-                case M1:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);batch.add(core.candle(id,new Bar(x.getLong("start"),d(x,"open"),d(x,"high"),d(x,"low"),d(x,"close"),d(x,"volume")),x.getBoolean("confirm"),now,published));}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
+                case M1:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);batch.add(core.candle(id,new Bar(x.getLong("start"),d(x,"open"),d(x,"high"),d(x,"low"),d(x,"close"),d(x,"volume")),x.getBoolean("confirm"),now,published,x.optLong("timestamp",published)));}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
                 case TRADES:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);String side=x.getString("S");if(symbol.equals(x.getString("s"))&&("Buy".equals(side)||"Sell".equals(side)))batch.add(core.trades(id,x.getLong("T"),d(x,"p"),d(x,"v"),"Buy".equals(side),x.getString("i"),x.optBoolean("BT",false),now));else batch.add(Outcome.REJECTED);}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
                 case LIQUIDATIONS:{JSONArray a=j.getJSONArray("data");for(int i=0;i<a.length();i++){try{JSONObject x=a.getJSONObject(i);if(symbol.equals(x.getString("s")))batch.add(core.liquidation(id,x.getLong("T"),x.getString("S"),d(x,"v"),d(x,"p"),now));else batch.add(Outcome.REJECTED);}catch(JSONException|IllegalArgumentException ex){batch.add(Outcome.REJECTED);}}break;}
                 case TICKER:{JSONObject x=j.getJSONObject("data");String type=j.getString("type");if(!("snapshot".equals(type)||"delta".equals(type))||("snapshot".equals(type)||x.has("symbol"))&&!symbol.equals(x.optString("symbol")))throw new JSONException("Invalid ticker envelope");
@@ -174,6 +215,14 @@ public final class BybitFeed implements AutoCloseable {
     }
     private static final class HttpError extends Exception{final int code;HttpError(int c){super("HTTP "+c);code=c;}}
     private JSONObject get(String path,Map<String,String> params)throws Exception{
+        if(SystemClock.elapsedRealtime()<restBlockedUntil)throw new HttpError(429);
+        try{return request(path,params);}
+        catch(HttpError ex){
+            if(ex.code==403||ex.code==429)restBlockedUntil=SystemClock.elapsedRealtime()+900000L;
+            throw ex;
+        }
+    }
+    private JSONObject request(String path,Map<String,String> params)throws Exception{
         HttpUrl.Builder u=Objects.requireNonNull(HttpUrl.parse("https://api.bybit.com"+path)).newBuilder();for(Map.Entry<String,String> p:params.entrySet())u.addQueryParameter(p.getKey(),p.getValue());
         try(Response r=client.newCall(new Request.Builder().url(u.build()).build()).execute()){
             if(!r.isSuccessful())throw new HttpError(r.code());if(r.body()==null)throw new IllegalStateException("empty body");
@@ -374,15 +423,15 @@ public final class BybitFeed implements AutoCloseable {
         return checkpoints.edit().putString(key,new JSONObject().put("floor",p.floor).put("end",p.end).put("cursor",p.cursor).toString()).commit();
     }
     /** All producers with possible local writes have actually exited. */
-    public boolean terminated(){if(!closed||!timer.isTerminated()||!rest.isTerminated()||recorder!=null&&!recorder.terminated())return false;for(Channel c:channels.values())if(c.worker!=null&&c.worker.isAlive())return false;return true;}
+    public boolean terminated(){if(!closed||!timer.isTerminated()||!rest.isTerminated()||!repairRest.isTerminated()||recorder!=null&&!recorder.terminated())return false;for(Channel c:channels.values())if(c.worker!=null&&c.worker.isAlive())return false;return true;}
     @Override public void close(){
         synchronized(this){if(closed)return;closed=true;}
-        ingress.close();timer.shutdownNow();rest.shutdownNow();client.dispatcher().cancelAll();
+        ingress.close();timer.shutdownNow();rest.shutdownNow();repairRest.shutdownNow();client.dispatcher().cancelAll();
         for(Channel c:channels.values())if(c.worker!=null)c.worker.interrupt();
         for(Channel c:channels.values())c.stop();
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
         for(Channel c:channels.values()){Thread w=c.worker;if(w==null||w==Thread.currentThread())continue;try{long left=deadline-System.nanoTime();if(left>0)w.join(Math.max(1,TimeUnit.NANOSECONDS.toMillis(left)));}catch(InterruptedException e){Thread.currentThread().interrupt();break;}}
-        try{for(ExecutorService executor:new ExecutorService[]{timer,rest})executor.awaitTermination(Math.max(0,deadline-System.nanoTime()),TimeUnit.NANOSECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        try{for(ExecutorService executor:new ExecutorService[]{timer,rest,repairRest})executor.awaitTermination(Math.max(0,deadline-System.nanoTime()),TimeUnit.NANOSECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
         client.connectionPool().evictAll();client.dispatcher().executorService().shutdown();if(recorder!=null)recorder.close();
     }
 }

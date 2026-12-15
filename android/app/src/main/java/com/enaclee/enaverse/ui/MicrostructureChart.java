@@ -286,7 +286,7 @@ public final class MicrostructureChart extends View {
         displayedObservations=f.observed;
         long age=system-f.samples.get(n-1).publishedAt;
         String status=!live?"История":age<0?"Проверка времени":age>2000?"Данные устарели":"Сейчас";
-        label(c,dark?"Спрос сплошной · предложение штрихами":"Спрос зелёный · предложение красное",left,34*d,11*d,soft());
+        label(c,"Спрос зелёный · предложение красное",left,34*d,11*d,soft());
         label(c,status+" · "+t.span/1000+" с · "+n+" из "+f.observed+" сним.",left,49*d,10*d,soft());
         float rh=(bottom-top)/rows,half=Math.max(.85f,Math.min(3*d,(right-left)*500/t.span));
         int buyer=DesignSystem.buy(dark)&0xffffff,seller=DesignSystem.sell(dark)&0xffffff;

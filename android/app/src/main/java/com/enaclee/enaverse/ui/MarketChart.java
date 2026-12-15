@@ -195,6 +195,9 @@ public final class MarketChart extends View{
                     }lastX=x;lastY=y;
                 }return true;
             case MotionEvent.ACTION_UP:
+                if(!moved&&!scaled&&!isLive()&&downX>getWidth()*.52f&&downY<29*getResources().getDisplayMetrics().density){
+                    live();performClick();finishGesture();return true;
+                }
                 if(!moved&&!scaled&&plotDrag&&chartSpan>0&&snapshot!=null&&ev.getX()>=chartLeft&&ev.getX()<=chartRight){
                     if(!volumeDrag)selectPrint(ev.getX(),ev.getY());
                     if(pendingDetail==null)inspect(ev.getX(),ev.getY());
@@ -282,7 +285,12 @@ public final class MarketChart extends View{
         float autoPane=autoPaneWidth(w,left,axis,d,live);
         boolean showLevels=live&&structureLayer&&interval==60;
         boolean legendEnabled=boll||ema||vwap||range;
-        float header=(auto?38:4)*d;
+        float header=(auto?38:live?4:24)*d;
+        if(!live){
+            fit(c,"История",left,w*.46f,header-7*d,12*d,soft());
+            String back="К рынку →";p.setTextSize(12*d);
+            text(c,back,w-left-p.measureText(back),header-7*d,12*d,ink());
+        }
         final float top=header+(showLevels?15*d:0)+(legendEnabled?15*d:0)+6*d;
         // The time mapping is independent of every volume option. Profile is a separate
         // price histogram below the shared time axis and the taker volume strip.
@@ -353,16 +361,8 @@ public final class MarketChart extends View{
         long groupTicks=FootprintModel.groupTicks(s.tape,pv.extent,bottom-top,13*d);lastGroupTicks=groupTicks;
         FootprintModel.Frame footprints=footprintLayer?FootprintModel.capturePro(s.flow,chartEvidence,s.tape,tv,groupTicks):null;
         if(footprints!=null&&footprints.state==FootprintModel.State.AVAILABLE)drawFootprint(c,footprints,tv,pv,top,bottom,d);
-        float cw=Math.max(1,Math.min(16*d,(split-left)*width/span*.72f));
-        if(footprintLayer)cw=Math.max(1,Math.min(cw,1.5f*d));
-        for(ChartSeries.Candle b:all){
-            float xx=x.apply(b.t+width/2),yo=y.apply(b.o),yc=y.apply(b.c);
-            drawPriceBar(c,xx,y.apply(b.h),y.apply(b.l),yo,yc,cw,d,b.partial,b.conflict);
-            if(flowLayer){
-                float half=cw/2+Math.min(3*d,cw*.25f);
-                overlayLabels.add(new RectF(xx-half,Math.min(yo,yc)-2*d,xx+half,Math.max(yo,yc)+2*d));
-                overlayLabels.add(new RectF(xx-d,y.apply(b.h)-d,xx+d,y.apply(b.l)+d));
-            }
+        if((split-left)*width/span>=42*d)for(ChartSeries.Candle bar:all){
+            float edge=x.apply(bar.t);line(c,edge,top,edge,bottom,DesignSystem.grid(dark),1,false);
         }
         if(selectedMinute>=start&&selectedMinute<end){
             int selected=lowerBound(source,selectedMinute);
@@ -374,6 +374,17 @@ public final class MarketChart extends View{
             }
         }
 
+        float cw=Math.max(1,Math.min(16*d,(split-left)*width/span*.72f));
+        if(footprintLayer)cw=Math.max(1,Math.min(cw,1.5f*d));
+        for(ChartSeries.Candle b:all){
+            float xx=x.apply(b.t+width/2),yo=y.apply(b.o),yc=y.apply(b.c);
+            drawPriceBar(c,xx,y.apply(b.h),y.apply(b.l),yo,yc,cw,d,b.partial,b.conflict);
+            if(flowLayer){
+                float half=cw/2+Math.min(3*d,cw*.25f);
+                overlayLabels.add(new RectF(xx-half,Math.min(yo,yc)-2*d,xx+half,Math.max(yo,yc)+2*d));
+                overlayLabels.add(new RectF(xx-d,y.apply(b.h)-d,xx+d,y.apply(b.l)+d));
+            }
+        }
         // Conflicts and revisions are retained in the journal and candle details.
         // Execution symbols on live candles are exclusively real large trades.
         if(st!=null){int labels=0;float lastLabel=Float.POSITIVE_INFINITY;for(int i=st.events.size()-1;i>=0;i--){ScalpStructure.Event ev=st.events.get(i);if(ev.at<start||ev.at>end)continue;float xx=x.apply(ev.at),yy=y.apply(ev.price);if(yy<top||yy>bottom)continue;int col=ev.direction>0?green:red;p.setColor(col);c.drawCircle(xx,yy,2.4f*d,p);if(labels<5&&lastLabel-xx>48*d){float tx=Math.max(left+2*d,Math.min(split-95*d,xx-25*d));float ty=Math.max(top+11*d,Math.min(bottom-3*d,yy+(ev.direction>0?13:-5)*d));if(overlay(c,ev.label,tx,ty,9*d,col,left,split,top,bottom,d)){lastLabel=xx;labels++;}}}}
@@ -424,8 +435,14 @@ public final class MarketChart extends View{
             c.restore();
         }
         java.text.SimpleDateFormat time=interval<60?secondsClock:clock;
-        int ticks=split-left>280*d?4:3;float previousRight=left-10*d;
-        for(int i=0;i<ticks;i++){long t=start+span*i/(ticks-1);String label=time.format(new Date(t));p.setTextSize(10*d);float tw=p.measureText(label),xx=Math.max(left,Math.min(split-tw,x.apply(t)-tw/2));if(xx>=previousRight+4*d){text(c,label,xx,bottom+13*d,10*d,soft());previousRight=xx+tw;}}
+        int ticks=Math.min(all.size(),split-left>280*d?5:3);
+        float previousRight=left-10*d;
+        for(int i=0;i<ticks;i++){
+            ChartSeries.Candle bar=all.get(Math.round(i*(all.size()-1f)/Math.max(1,ticks-1)));
+            String label=time.format(new Date(bar.t));p.setTextSize(10*d);
+            float tw=p.measureText(label),xx=Math.max(left,Math.min(split-tw,x.apply(bar.t+width/2)-tw/2));
+            if(xx>=previousRight+4*d){text(c,label,xx,bottom+13*d,10*d,soft());previousRight=xx+tw;}
+        }
         if(volume!=null)drawVolume(c,volume,all,tv,volumeTop,volumeBottom,w-left,d,live?(fresh?"":"Нет свежих данных"):"История");
         if(profileHeight>0)drawPriceProfile(c,profile(s,tv),left,w-left,volumeBottom,h,d);
         String legend=(boll?"BOLL(20,2) ":"")+(ema?"EMA20 ":"")+(vwap?"VWAP≈20м ":"")+(range?"Диапазон 10 свечей":"");
@@ -491,7 +508,7 @@ public final class MarketChart extends View{
     void drawPriceBar(Canvas c,float x,float high,float low,float open,float close,float width,float d,
                       boolean partial,boolean conflict){
         float t=Math.min(open,close),b=Math.max(open,close);
-        int edge=DesignSystem.candleEdge(dark),inside=DesignSystem.candleBody(dark);
+        int edge=DesignSystem.candleEdge(dark),inside=close<open?edge:DesignSystem.candleBody(dark);
         float stroke=Math.max(1,Math.min(d*1.1f,width*.23f));
         float half=width*.5f,tip=Math.min(d*2.7f,width*.19f);
         float wick=Math.max(1,d*.78f);
@@ -610,15 +627,24 @@ public final class MarketChart extends View{
         if(selected>=rows.size()||selected<0)return;
         CandleFlow.Column focus=frame.columns[selected];
         boolean captions=bottom-top>=30*d;
+        boolean twoLines=bottom-top>=51*d;
         if(captions||frame.maximum<=0){
-            String amounts=focus==null?"Объём · нет данных о сторонах":
-                    "■ Пок. "+compact(focus.buy)+"    □ Прод. "+compact(focus.sell)+" USDT"+(focus.partial?" · неполн.":"");
-            String note=status.isEmpty()?"":status+" · ";
-            fit(c,note+amounts,tv.left,right,top+12*d,10*d,soft());
+            String stamp=(interval<60?secondsClock:clock).format(new Date(rows.get(selected).t));
+            String note=stamp+" · "+(status.isEmpty()?"":status+" · ");
+            if(focus==null)fit(c,note+"нет данных о сторонах",tv.left,right,top+12*d,10*d,soft());
+            else{
+                String quality=focus.partial?"неполный объём":"объём";
+                if(twoLines){
+                    fit(c,note+quality+" · USDT",tv.left,right,top+12*d,10*d,soft());
+                    float middle=(tv.left+right)*.5f;
+                    fit(c,"Покупки "+compact(focus.buy),tv.left,middle-2*d,top+25*d,10*d,DesignSystem.buy(dark));
+                    fit(c,"Продажи "+compact(focus.sell),middle,right,top+25*d,10*d,DesignSystem.sell(dark));
+                }else fit(c,stamp+(focus.partial?" · неполн.":"")+"  Пок. "+compact(focus.buy)+"  Прод. "+compact(focus.sell),tv.left,right,top+12*d,10*d,soft());
+            }
         }
         if(frame.maximum<=0)return;
         float base=bottom-5*d;
-        float range=base-top-(captions?18:3)*d;
+        float range=base-top-(twoLines?30:captions?18:3)*d;
         if(range<=0)return;
         float half=Math.min(8*d,(tv.right-tv.left)*tv.width/tv.span*.36f);
         int buy=DesignSystem.buy(dark),sell=DesignSystem.sell(dark);
@@ -638,9 +664,7 @@ public final class MarketChart extends View{
             if(row.buy>0){p.setColor((buy&0xffffff)|alpha);c.drawRect(x0,join,x1,base,p);}
             if(row.sell>0){
                 int sellInk=(sell&0xffffff)|alpha;
-                if(dark&&join-high>=2*d&&x1-x0>=2*d){
-                    outline(c,x0,high,x1,join,sellInk,d);
-                }else{p.setColor(sellInk);c.drawRect(x0,high,x1,join,p);}
+                p.setColor(sellInk);c.drawRect(x0,high,x1,join,p);
             }
             if(row.partial){p.setColor(soft());c.drawCircle(xx,base+2.5f*d,Math.min(half,d),p);}
             if(row.time==selectedMinute)line(c,x0,base+3*d,x1,base+3*d,ink(),1.5f*d,false);

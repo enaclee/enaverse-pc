@@ -29,6 +29,7 @@ jobs:
       ENA_SIDE_BY_SIDE: ${{ (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal') && '1' || '0' }}
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
+      preview_only: ${{ steps.signing.outputs.preview_only }}
       version: ${{ steps.signing.outputs.version }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -88,6 +89,14 @@ jobs:
           VERSION="$(sed -nE 's/^[[:space:]]*versionCode ([0-9]+).*/\1/p' android/app/build.gradle)"
           [[ "$VERSION" =~ ^[0-9]+$ ]]
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # One owner-requested, untested Studio build. Only this exact parent on
+          # this PR is eligible. No accepted APK, promotion or release is possible.
+          if [[ "$VERSION" == 70048 && "$GITHUB_REF" == refs/pull/35/merge && "$GITHUB_HEAD_REF" == android-cfd-firebase && "$GITHUB_BASE_REF" == android-field-audit-r09-focused-terminal ]]; then
+            if [[ "$(git rev-parse HEAD^2^1)" == bcdde2e74cc610cfcdd62c40175206b64c3bdba1 ]]; then
+              echo "preview_only=true" >> "$GITHUB_OUTPUT"
+              echo "Studio 70048 · build only. No CI tests or acceptance." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
           echo "signed=false" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" != refs/heads/android-v7 || "$GITHUB_EVENT_NAME" == pull_request ]]; then exit 0; fi
           if [[ -z "$KEY_B64" && -z "$KEY_PASSWORD" && -z "$EXPECTED_CERT" ]]; then
@@ -137,21 +146,31 @@ jobs:
       - name: Inventory sources and lexical dependencies
         run: python3 android/tools/source_inventory.py --output android/app/build/reports/source-inventory.json
       - name: AutoScalp ZIP evaluator fixture
+        if: steps.signing.outputs.preview_only != 'true'
         run: python3 android/tools/evaluate_autoscalp.py --self-test
       - name: Isolated ZIP recovery trial fixture
+        if: steps.signing.outputs.preview_only != 'true'
         run: python3 android/tools/verify_recovery.py --self-test
       - name: Incremental backup and reconstruction fixture
+        if: steps.signing.outputs.preview_only != 'true'
         run: python3 android/tools/incremental_backup.py --self-test
       - name: Check instrumentation result validator
+        if: steps.signing.outputs.preview_only != 'true'
         run: python3 android/tools/check_instrumentation.py --self-test
       - name: Check release metadata generator
+        if: steps.signing.outputs.preview_only != 'true'
         run: python3 android/tools/release_manifest.py --self-test
       - name: Test and build APK
+        if: steps.signing.outputs.preview_only != 'true'
         working-directory: android
         env:
           ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
           ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
         run: bash tools/gradle_ci.sh :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Assemble Studio 70048 for manual testing only
+        if: steps.signing.outputs.preview_only == 'true'
+        working-directory: android
+        run: bash tools/gradle_ci.sh :app:assembleDebug
       - name: Require pinned Studio signer
         if: (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal')
         shell: bash
@@ -206,13 +225,14 @@ jobs:
           python3 android/tools/release_manifest.py "$RUNNER_TEMP/enaverse-release/ENAVERSE-android.apk" "$GITHUB_SHA" "${{ steps.signing.outputs.version }}" "$CERT" > "$RUNNER_TEMP/enaverse-release/release-metadata.json"
           (cd "$RUNNER_TEMP/enaverse-release" && sha256sum ENAVERSE-android.apk release-metadata.json > SHA256SUMS)
       - name: Android static lint
+        if: steps.signing.outputs.preview_only != 'true'
         working-directory: android
         env:
           ENA_STORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
           ENA_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/android-v7' && secrets.ENA_STORE_PASSWORD || '' }}
         run: bash tools/gradle_ci.sh :app:lintDebug
       - name: Archive test reports
-        if: always()
+        if: always() && steps.signing.outputs.preview_only != 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: enaverse-v7-test-reports
@@ -220,8 +240,19 @@ jobs:
             android/app/build/test-results/
             android/app/build/reports/
           if-no-files-found: warn
+      - name: Stage manual preview
+        if: steps.signing.outputs.preview_only == 'true'
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk ENAVERSE-70048-STUDIO.apk
+      - name: Upload manual preview
+        if: steps.signing.outputs.preview_only == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ENAVERSE-70048-STUDIO-MANUAL
+          path: ENAVERSE-70048-STUDIO.apk
+          if-no-files-found: error
+          retention-days: 30
       - name: Publish test APK artifact
-        if: steps.signing.outputs.signed != 'true'
+        if: steps.signing.outputs.signed != 'true' && steps.signing.outputs.preview_only != 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ENAVERSE-${{ steps.signing.outputs.version }}-UNACCEPTED-BUILD
@@ -230,6 +261,7 @@ jobs:
           retention-days: 30
 
       - name: Stage exact APK pair for device tests
+        if: steps.signing.outputs.preview_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -239,6 +271,7 @@ jobs:
           cd "$RUNNER_TEMP/enaverse-device-apks"
           sha256sum app-debug.apk app-debug-androidTest.apk > SHA256SUMS
       - name: Upload exact device-test APK pair
+        if: steps.signing.outputs.preview_only != 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: enaverse-device-test-apks
@@ -285,7 +318,7 @@ jobs:
           gh release create "$TAG" ENAVERSE-android.apk release-metadata.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ENAVERSE Android $VERSION" --notes "Signed Android technical preview, commit $GITHUB_SHA. Debug APK emulator evidence is not a signed-APK upgrade test or proof of predictive quality." --prerelease
 
   device-tests:
-    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.ref == 'refs/heads/android-field-audit-r01' || github.ref == 'refs/heads/android-field-audit-r01-evidence' || github.ref == 'refs/heads/android-field-audit-r01-history' || github.ref == 'refs/heads/android-field-audit-r01-acceptance' || github.ref == 'refs/heads/android-field-audit-r02-live' || github.ref == 'refs/heads/android-field-audit-r02-context' || github.ref == 'refs/heads/android-field-audit-r02-horizons' || github.ref == 'refs/heads/android-field-audit-r02-cross' || github.ref == 'refs/heads/android-field-audit-r03-chart' || github.ref == 'refs/heads/android-field-audit-r03-panels' || github.ref == 'refs/heads/android-field-audit-r04-footprint' || github.ref == 'refs/heads/android-field-audit-r04-evidence' || github.ref == 'refs/heads/android-field-audit-r04-delta' || github.ref == 'refs/heads/android-field-audit-r04-complete' || github.ref == 'refs/heads/android-field-audit-r05-validation' || github.ref == 'refs/heads/android-field-audit-r06-final' || github.ref == 'refs/heads/android-field-audit-r07-pro-charts' || github.ref == 'refs/heads/android-field-audit-r08-field-repair' || (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal') || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
+    if: needs.build.outputs.preview_only != 'true' && (needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.ref == 'refs/heads/android-field-audit-r01' || github.ref == 'refs/heads/android-field-audit-r01-evidence' || github.ref == 'refs/heads/android-field-audit-r01-history' || github.ref == 'refs/heads/android-field-audit-r01-acceptance' || github.ref == 'refs/heads/android-field-audit-r02-live' || github.ref == 'refs/heads/android-field-audit-r02-context' || github.ref == 'refs/heads/android-field-audit-r02-horizons' || github.ref == 'refs/heads/android-field-audit-r02-cross' || github.ref == 'refs/heads/android-field-audit-r03-chart' || github.ref == 'refs/heads/android-field-audit-r03-panels' || github.ref == 'refs/heads/android-field-audit-r04-footprint' || github.ref == 'refs/heads/android-field-audit-r04-evidence' || github.ref == 'refs/heads/android-field-audit-r04-delta' || github.ref == 'refs/heads/android-field-audit-r04-complete' || github.ref == 'refs/heads/android-field-audit-r05-validation' || github.ref == 'refs/heads/android-field-audit-r06-final' || github.ref == 'refs/heads/android-field-audit-r07-pro-charts' || github.ref == 'refs/heads/android-field-audit-r08-field-repair' || (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal') || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -351,7 +384,7 @@ jobs:
           if-no-files-found: warn
 
   device-tests-api26:
-    if: needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.ref == 'refs/heads/android-field-audit-r01' || github.ref == 'refs/heads/android-field-audit-r01-evidence' || github.ref == 'refs/heads/android-field-audit-r01-history' || github.ref == 'refs/heads/android-field-audit-r01-acceptance' || github.ref == 'refs/heads/android-field-audit-r02-live' || github.ref == 'refs/heads/android-field-audit-r02-context' || github.ref == 'refs/heads/android-field-audit-r02-horizons' || github.ref == 'refs/heads/android-field-audit-r02-cross' || github.ref == 'refs/heads/android-field-audit-r03-chart' || github.ref == 'refs/heads/android-field-audit-r03-panels' || github.ref == 'refs/heads/android-field-audit-r04-footprint' || github.ref == 'refs/heads/android-field-audit-r04-evidence' || github.ref == 'refs/heads/android-field-audit-r04-delta' || github.ref == 'refs/heads/android-field-audit-r04-complete' || github.ref == 'refs/heads/android-field-audit-r05-validation' || github.ref == 'refs/heads/android-field-audit-r06-final' || github.ref == 'refs/heads/android-field-audit-r07-pro-charts' || github.ref == 'refs/heads/android-field-audit-r08-field-repair' || (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal') || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests)
+    if: needs.build.outputs.preview_only != 'true' && (needs.build.outputs.signed == 'true' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-v7-native-agents' || github.ref == 'refs/heads/android-field-audit-r01' || github.ref == 'refs/heads/android-field-audit-r01-evidence' || github.ref == 'refs/heads/android-field-audit-r01-history' || github.ref == 'refs/heads/android-field-audit-r01-acceptance' || github.ref == 'refs/heads/android-field-audit-r02-live' || github.ref == 'refs/heads/android-field-audit-r02-context' || github.ref == 'refs/heads/android-field-audit-r02-horizons' || github.ref == 'refs/heads/android-field-audit-r02-cross' || github.ref == 'refs/heads/android-field-audit-r03-chart' || github.ref == 'refs/heads/android-field-audit-r03-panels' || github.ref == 'refs/heads/android-field-audit-r04-footprint' || github.ref == 'refs/heads/android-field-audit-r04-evidence' || github.ref == 'refs/heads/android-field-audit-r04-delta' || github.ref == 'refs/heads/android-field-audit-r04-complete' || github.ref == 'refs/heads/android-field-audit-r05-validation' || github.ref == 'refs/heads/android-field-audit-r06-final' || github.ref == 'refs/heads/android-field-audit-r07-pro-charts' || github.ref == 'refs/heads/android-field-audit-r08-field-repair' || (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal') || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.device_tests))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -497,7 +530,7 @@ jobs:
           retention-days: 30
 
   accepted-focused-preview:
-    if: (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal')
+    if: needs.build.outputs.preview_only != 'true' && ((github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal'))
     needs: [build, device-tests, device-tests-api26]
     runs-on: ubuntu-24.04
     steps:

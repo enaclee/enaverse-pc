@@ -23,7 +23,8 @@ public class ProjectionDeviceTest {
                     chart.drawPriceBar(c,22,6,74,60,20,20,2,false,false);
                     chart.drawPriceBar(c,67,6,74,20,60,20,2,false,false);
                     for(int x:new int[]{22,67}){
-                        assertEquals(body,bmp.getPixel(x,40));assertEquals(body,bmp.getPixel(x+6,30));
+                        int expected=x==22?edge:body;
+                        assertEquals(expected,bmp.getPixel(x,40));assertEquals(expected,bmp.getPixel(x+6,30));
                         assertEquals(edge,bmp.getPixel(x-9,40));assertEquals(edge,bmp.getPixel(x+8,40));
                     }
                     assertEquals(edge,bmp.getPixel(10,60));assertEquals(edge,bmp.getPixel(34,20));

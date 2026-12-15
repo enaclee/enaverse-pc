@@ -86,7 +86,7 @@ public final class MainActivity extends Activity {
     private TextView status,price,quoteNote,forecast,structure,profile,flow,deriv,frames,footprint,cross,diag,research,fullInfo;private Button run,theme,crossToggle,footToggle,researchToggle;private MarketChart chart;
     private final Map<String,Button> assets=new LinkedHashMap<>(),sources=new LinkedHashMap<>();private final Map<Integer,Button> intervals=new LinkedHashMap<>();
     private final ServiceConnection connection=new ServiceConnection(){
-        @Override public void onServiceConnected(ComponentName n,IBinder binder){service=((AnalysisService.LocalBinder)binder).service();render();}
+        @Override public void onServiceConnected(ComponentName n,IBinder binder){service=((AnalysisService.LocalBinder)binder).service();service.resumeMarket(selected);render();}
         @Override public void onServiceDisconnected(ComponentName n){detach();service=null;render();}
     };
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
@@ -369,7 +369,7 @@ public final class MainActivity extends Activity {
                     ExecutionMap.summary(view.flow,chart.selectedMinute(),interval*1000L,System.currentTimeMillis(),printFilter,true);
         }
         dialog().setTitle("Крупные исполнения").setMessage(
-            "Зелёный круг — активная покупка. Красное кольцо — активная продажа. Знак показывает сторону, × — число сделок в группе.\n\n"+
+            "Столбцы включают все наблюдавшиеся обычные сделки. Точки показывают только крупные. Цена может расти даже при меньшей сумме покупок.\n\nЗелёный круг — активная покупка. Красное кольцо — активная продажа. Знак показывает сторону, × — число сделок в группе.\n\n"+
             "Коснись точки или суммы для разбора. Приближение разделяет соседние сделки. Для обзора суммы показаны только там, где есть место.\n\n"+info)
             .setNeutralButton("Порог",(d,w)->showPrintFilter()).setPositiveButton("Закрыть",null).show();
     }
@@ -473,9 +473,9 @@ public final class MainActivity extends Activity {
         dialog().setTitle("Как читать график").setMessage(
             "‹  ›  Переключай графики. Нажми на название, чтобы выбрать любой из списка. Во вкладке «Графики» они идут подряд.\n\n"+
             "Свечи. Два пальца меняют масштаб. Перетаскивай шкалу цен для изменения высоты. Двойное касание возвращает к текущей цене. Коснись свечи или столбца для разбора.\n\n"+
-            "У свечи левый штрих — открытие, правый — закрытие. Утолщён верх — рост, низ — снижение. Под свечой черта означает неполные данные, две — конфликт.\n\n"+
-            "Объём под свечой. В тёмной теме белый столбец — покупки, контур — продажи. Точка под столбцом означает неполное покрытие, черта — нет наблюдений.\n\n"+
-            "Крупные исполнения. Зелёный круг — покупка, красное кольцо — продажа. Коснись точки или суммы. «Слои» меняют порог. «Разбор» под свечами открывает подробности.\n"+ExecutionMap.KEY+"\n\n"+
+            "В тёмной теме белая свеча означает рост, чёрная с белой рамкой — снижение. В светлой теме цвета обратные. Левый штрих — открытие, правый — закрытие. Под свечой черта означает неполные данные, две — конфликт.\n\n"+
+            "Объём под свечой. Зелёный — покупки, красный — продажи по стороне инициатора. Столбец включает и мелкие сделки. Уровень цены задаёт последняя сделка, поэтому рост возможен при перевесе продаж. Точка под столбцом означает неполное покрытие, черта — нет наблюдений.\n\n"+
+            "Точки показывают только крупные исполнения. Зелёный круг — покупка, красное кольцо — продажа. Коснись точки или суммы. «Слои» меняют порог. «Разбор» под свечами открывает подробности.\n"+ExecutionMap.KEY+"\n\n"+
             "На 1м. Уровни строятся по закрытым свечам. Пунктир показывает слабую оценку на 60 секунд от исходной цены. Ширина полосы отражает прошлые ошибки. Полоса «История M1» описывает только разброс до закрытия.\n\n"+
             "Глубина. Оценка для 10 000 USDT использует видимые объёмы L50. 1 б.п. = 0,01 %. Реальное исполнение может отличаться.")
             .setPositiveButton("Понятно",null).show();
@@ -1236,9 +1236,47 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);if(request==EXPORT_ZIP){String market=pendingZipMarket;pendingZipMarket=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&market!=null)writeZip(data.getData(),market,0);return;}if(request==EXPORT_DATASET){String name=pendingDatasetName;pendingDatasetName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportDataset(data.getData(),name);return;}if(request==EXPORT_HISTORY){String name=pendingHistoryFile;pendingHistoryFile=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeHistory(data.getData(),name);else if(name!=null&&name.matches("history-page-[0-9]+\\.json"))new File(getCacheDir(),name).delete();return;}if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}
     }
-    private void startSession(){startSession(null);}
-    private void startSession(String captureMarket){startSession(captureMarket,null);}
-    private void startSession(String captureMarket,String archiveMarket){if(!visible||AnalysisService.maintenance()||service!=null&&service.active())return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);try{Intent i=new Intent(this,AnalysisService.class);if(captureMarket!=null)i.putExtra(AnalysisService.CAPTURE_MARKET,captureMarket);if(archiveMarket!=null)i.putExtra(AnalysisService.ARCHIVE_MARKET,archiveMarket);startForegroundService(i);set(status,"Запуск анализа…");}catch(RuntimeException e){set(status,"Не удалось запустить: "+e.getMessage());}}
+    private static final int NOTICE_PERMISSION=701;
+    private boolean waitingForNotice;
+    private void startSession(){
+        if(!visible||waitingForNotice||AnalysisService.maintenance()||service!=null&&service.active())return;
+        android.os.PowerManager pm=getSystemService(android.os.PowerManager.class);
+        boolean unrestricted=pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName());
+        String battery=unrestricted?"Для приложения отключена оптимизация батареи.":"Для долгой записи проверь режим батареи приложения. Ограничения Android могут прерывать поток.";
+        dialog().setTitle("Собирать данные в фоне?")
+            .setMessage("В фоне анализ продолжится при сворачивании и с выключенным экраном. Это расходует заряд и трафик. Остановить можно здесь или в уведомлении.\n\n«На экране» завершает сбор при сворачивании.\n\n"+battery)
+            .setPositiveButton("В фоне",(d,w)->{
+                if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                    waitingForNotice=true;
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},NOTICE_PERMISSION);
+                }else launchSession(true);
+            })
+            .setNegativeButton("На экране",(d,w)->launchSession(false))
+            .setNeutralButton("Батарея",(d,w)->{
+                try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
+                catch(RuntimeException e){Toast.makeText(this,"Открой настройки батареи ENAVERSE в Android",Toast.LENGTH_LONG).show();}
+            }).show();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code!=NOTICE_PERMISSION||!waitingForNotice)return;
+        waitingForNotice=false;
+        if(!visible||isFinishing()||isDestroyed())return;
+        if(results.length==0||results[0]!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            dialog().setTitle("Уведомления отключены")
+                .setMessage("Android может скрыть кнопку остановки в уведомлении. Остановить сбор можно на экране «Рынок».")
+                .setPositiveButton("Включить фон",(d,w)->launchSession(true))
+                .setNegativeButton("Только на экране",(d,w)->launchSession(false)).show();
+        }else launchSession(true);
+    }
+    private void launchSession(boolean background){
+        if(!visible||AnalysisService.maintenance()||service!=null&&service.active())return;
+        try{
+            startForegroundService(new Intent(this,AnalysisService.class).putExtra(AnalysisService.BACKGROUND,background));
+            set(status,"Запуск анализа…");
+            Toast.makeText(this,background?"Выбран фоновый сбор":"Сбор до сворачивания",Toast.LENGTH_SHORT).show();
+        }catch(RuntimeException e){set(status,"Не удалось запустить анализ");}
+    }
     private void stopSession(){startService(new Intent(this,AnalysisService.class).setAction(AnalysisService.STOP));}
     private void requestRender(){if(!visible||!pending.compareAndSet(false,true))return;ui.postDelayed(()->{pending.set(false);if(visible)render();},250);}
     private static String f(double d){return Double.isFinite(d)?String.format(Locale.US,"%.6g",d):"—";}

@@ -7,10 +7,10 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PanelPaletteTest {
+    private static int androidFreeGreen(int c){return ((c>>>8)&255)-((c>>>16)&255);}
     @Test public void neutralNightRetainsTwoDistinctSidesAndSelectedText(){
         int[] tokens={DesignSystem.background(true),DesignSystem.surface(true),DesignSystem.border(true),
-            DesignSystem.grid(true),DesignSystem.accent(true),DesignSystem.amber(true),DesignSystem.buy(true),
-            DesignSystem.sell(true),DesignSystem.ink(true),DesignSystem.muted(true),
+            DesignSystem.grid(true),DesignSystem.accent(true),DesignSystem.amber(true),DesignSystem.ink(true),DesignSystem.muted(true),
             DesignSystem.selectedFill(true),DesignSystem.selectedInk(true)};
         for(int color:tokens){
             assertEquals(255,color>>>24);
@@ -20,7 +20,10 @@ public class PanelPaletteTest {
         }
         assertEquals(0xff000000,DesignSystem.background(true));
         assertTrue((DesignSystem.selectedFill(true)&255)-(DesignSystem.selectedInk(true)&255)>180);
-        assertTrue((DesignSystem.buy(true)&255)-(DesignSystem.sell(true)&255)>80);
+        assertEquals(DesignSystem.execution(true,true),DesignSystem.buy(true));
+        assertEquals(DesignSystem.execution(true,false),DesignSystem.sell(true));
+        assertTrue(androidFreeGreen(DesignSystem.buy(true))>0);
+        assertTrue(androidFreeGreen(DesignSystem.sell(true))<0);
         int overlay=0x663c87de,neutral=DesignSystem.neutral(overlay,true);
         assertEquals(overlay>>>24,neutral>>>24);
         assertEquals(neutral,DesignSystem.neutral(neutral,true));

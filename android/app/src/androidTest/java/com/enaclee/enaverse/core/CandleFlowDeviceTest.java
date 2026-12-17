@@ -56,11 +56,9 @@ public class CandleFlowDeviceTest {
                     assertEquals(center,chart.timeViewport().x(last+MIN/2),0);
                     assertEquals(1,chart.renderMetrics().getInt("volume_columns"));
                     assertEquals(7,chart.renderMetrics().getInt("volume_missing"));
-                    for(int y=0;y<height;y+=4)for(int x=0;x<width;x+=4){
-                        int rgb=image.getPixel(x,y);
-                        if(Color.red(rgb)!=Color.green(rgb)||Color.green(rgb)!=Color.blue(rgb))
-                            fail("Night palette contains a non-neutral pixel at "+x+","+y);
-                    }
+                    // Execution colours remain meaningful in both themes.
+                    assertEquals(3,sides(image,Math.round(center),d));
+                    assertEquals(0,sides(image,Math.round(time.x(last-MIN/2)),d));
                 }catch(Exception e){throw new AssertionError(e);}finally{image.recycle();}
             });
         }finally{

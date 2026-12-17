@@ -57,8 +57,11 @@ public class CandleFlowDeviceTest {
                     assertEquals(1,chart.renderMetrics().getInt("volume_columns"));
                     assertEquals(7,chart.renderMetrics().getInt("volume_missing"));
                     // Execution colours remain meaningful in both themes.
-                    assertEquals(3,sides(image,Math.round(center),d));
-                    assertEquals(0,sides(image,Math.round(time.x(last-MIN/2)),d));
+                    int top=(int)Math.ceil(chart.renderMetrics().getDouble("volume_top_px"));
+                    int bottom=(int)Math.floor(chart.renderMetrics().getDouble("volume_bottom_px"));
+                    assertTrue(bottom>top);
+                    assertEquals(3,sides(image,Math.round(center),top,bottom,d));
+                    assertEquals(0,sides(image,Math.round(time.x(last-MIN/2)),top,bottom,d));
                 }catch(Exception e){throw new AssertionError(e);}finally{image.recycle();}
             });
         }finally{
@@ -67,8 +70,11 @@ public class CandleFlowDeviceTest {
     }
 
     private static int sides(Bitmap image,int x,float d){
+        return sides(image,x,image.getHeight()-Math.round(52*d),image.getHeight(),d);
+    }
+    private static int sides(Bitmap image,int x,int top,int bottom,float d){
         int found=0;
-        for(int y=image.getHeight()-Math.round(52*d);y<image.getHeight()-Math.round(6*d);y++){
+        for(int y=Math.max(top,bottom-Math.round(52*d));y<bottom-Math.round(6*d);y++){
             int color=image.getPixel(x,y);
             if(Color.red(color)-Color.green(color)>35)found|=1;
             if(Color.green(color)-Color.red(color)>35)found|=2;

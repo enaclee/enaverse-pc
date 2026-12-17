@@ -241,6 +241,8 @@ public final class MarketChart extends View{
             .put("recent_max_ns",drawCount==0?org.json.JSONObject.NULL:sorted[drawCount-1])
             .put("width_px",getWidth()).put("height_px",getHeight()).put("interval_seconds",interval)
             .put("market",viewportMarket()==null?org.json.JSONObject.NULL:viewportMarket()).put("scalp_enabled",scalp).put("scenario_layer",scenarioLayer).put("live_viewport",isLive()).put("expanded",expanded).put("dark",dark).put("visible_bars",visibleBars).put("viewport_anchor",anchor).put("selected_minute",selectedMinute).put("order_flow",flowLayer).put("profile",profileLayer).put("structure",structureLayer).put("footprint_layer",footprintLayer).put("heatmap_layer",heatmapLayer).put("boll",boll).put("ema",ema).put("vwap",vwap).put("range",range).put("auto_draw_market",autoDrawMarket).put("auto_draw_at",autoDrawAt).put("auto_draw_origin",autoDrawOrigin).put("auto_draw_state",autoDrawState).put("auto_event_markers",autoEventCount)
+            .put("volume_top_px",volume==null?org.json.JSONObject.NULL:volumeTop)
+            .put("volume_bottom_px",volume==null?org.json.JSONObject.NULL:volumeBottom)
             .put("volume_columns",volume==null?0:volume.columns.length-volume.missing)
             .put("volume_missing",volume==null?0:volume.missing)
             .put("volume_partial",volume==null?0:volume.partial)

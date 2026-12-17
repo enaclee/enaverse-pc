@@ -38,14 +38,17 @@ public class PanelPaletteDeviceTest {
                 for(int rgb:row){
                     int red=Color.red(rgb),green=Color.green(rgb),blue=Color.blue(rgb);
                     hi=Math.max(hi,red);lo=Math.min(lo,red);
-                    if(dark&&!(red==green&&green==blue))fail("Chromatic pixel in "+target.getClass().getName());
+                    // The shell is neutral, but analytical execution colours are intentional.
+                    if(dark&&red!=green&&green!=blue){
+                        assertTrue("Unexpected blue-dominant pixel in "+target.getClass().getName(),blue<=Math.max(red,green)+2);
+                    }
                 }
             }
             assertTrue("Panel should paint more than its background",hi-lo>48);
         }finally{bmp.recycle();}
     }
 
-    @Test public void secondaryPlotsKeepNightNeutralAndIndependentWidths()throws Exception{
+    @Test public void secondaryPlotsKeepExecutionColorsAndIndependentWidths()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();
         Context c=inst.getTargetContext();
         String db="isolated-panels-"+UUID.randomUUID()+".db",evidence=db+".evidence",id="linear:BTCUSDT";

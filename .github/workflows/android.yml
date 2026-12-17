@@ -1,7 +1,7 @@
 name: ENAVERSE Android v7
 on:
   push:
-    branches: [main, android-v7, android-v7-native-agents, android-field-audit-r01, android-field-audit-r01-evidence, android-field-audit-r01-history, android-field-audit-r01-acceptance, android-field-audit-r02-live, android-field-audit-r02-context, android-field-audit-r02-horizons, android-field-audit-r02-cross, android-field-audit-r03-chart, android-field-audit-r03-panels, android-field-audit-r04-footprint, android-field-audit-r04-evidence, android-field-audit-r04-delta, android-field-audit-r04-complete, android-field-audit-r05-validation, android-field-audit-r06-final, android-field-audit-r07-pro-charts, android-field-audit-r08-field-repair, android-field-audit-r09-focused-terminal]
+    branches: [research/android-adaptive-audit, main, android-v7, android-v7-native-agents, android-field-audit-r01, android-field-audit-r01-evidence, android-field-audit-r01-history, android-field-audit-r01-acceptance, android-field-audit-r02-live, android-field-audit-r02-context, android-field-audit-r02-horizons, android-field-audit-r02-cross, android-field-audit-r03-chart, android-field-audit-r03-panels, android-field-audit-r04-footprint, android-field-audit-r04-evidence, android-field-audit-r04-delta, android-field-audit-r04-complete, android-field-audit-r05-validation, android-field-audit-r06-final, android-field-audit-r07-pro-charts, android-field-audit-r08-field-repair, android-field-audit-r09-focused-terminal]
   pull_request:
     branches: [main, android-v7-native-agents, android-field-audit-r09-focused-terminal]
   workflow_dispatch:

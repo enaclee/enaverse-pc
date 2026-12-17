@@ -7,11 +7,12 @@ public final class AgentCoordinator implements AutoCloseable {
         final ScheduledThreadPoolExecutor executor;
         final AtomicLong start=new AtomicLong(),max=new AtomicLong(),runs=new AtomicLong(),failures=new AtomicLong();
         final LatencyWindow latency=new LatencyWindow(256);
+        volatile String lastFailureType="";
         Lane(String name,int priority){executor=new ScheduledThreadPoolExecutor(1,r->{Thread t=new Thread(r,name);t.setDaemon(true);t.setPriority(priority);return t;});executor.setRemoveOnCancelPolicy(true);executor.setContinueExistingPeriodicTasksAfterShutdownPolicy(false);executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);}
-        void run(Runnable task){long at=System.nanoTime();start.set(at);try{if(!Thread.currentThread().isInterrupted())task.run();}catch(RuntimeException e){failures.incrementAndGet();}finally{long ns=System.nanoTime()-at;max.accumulateAndGet(ns,Math::max);latency.add(ns);runs.incrementAndGet();start.set(0);}}
+        void run(Runnable task){long at=System.nanoTime();start.set(at);try{if(!Thread.currentThread().isInterrupted())task.run();}catch(RuntimeException e){lastFailureType=e.getClass().getName();failures.incrementAndGet();}finally{long ns=System.nanoTime()-at;max.accumulateAndGet(ns,Math::max);latency.add(ns);runs.incrementAndGet();start.set(0);}}
         long age(){long t=start.get();return t==0?0:Math.max(0,(System.nanoTime()-t)/1000000);}
-        String report(){return "age="+age()+" ms · max="+max.get()/1000000+" · runs="+runs.get()+" · failures="+failures.get()+" · "+latency.snapshot().report();}
-        org.json.JSONObject json()throws org.json.JSONException{return new org.json.JSONObject().put("running_ms",age()).put("runs",runs.get()).put("failures",failures.get()).put("max_ns",max.get()).put("latency",latency.snapshot().json()).put("terminated",executor.isTerminated());}
+        String report(){return "age="+age()+" ms · max="+max.get()/1000000+" · runs="+runs.get()+" · failures="+failures.get()+" · "+latency.snapshot().report()+(lastFailureType.isEmpty()?"":" · last failure="+lastFailureType);}
+        org.json.JSONObject json()throws org.json.JSONException{return new org.json.JSONObject().put("running_ms",age()).put("runs",runs.get()).put("failures",failures.get()).put("last_failure_type",lastFailureType).put("max_ns",max.get()).put("latency",latency.snapshot().json()).put("terminated",executor.isTerminated());}
     }
     private final Lane live=new Lane("ena-live",Thread.NORM_PRIORITY),analytics=new Lane("ena-analytics",Thread.NORM_PRIORITY-1),research=new Lane("ena-research",Thread.NORM_PRIORITY-2);
     private final AtomicLong deferrals=new AtomicLong(),resourcePauses=new AtomicLong(),policyErrors=new AtomicLong();

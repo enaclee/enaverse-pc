@@ -12,4 +12,20 @@ public class AgentCoordinatorTest{
         }finally{release.countDown();coordinator.close();}
         assertTrue(coordinator.terminated());
     }
+    @Test public void liveLaneRecoversAfterRuntimeFailure()throws Exception{
+        AgentCoordinator coordinator=new AgentCoordinator();
+        java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch recovered=new CountDownLatch(1);
+        try{
+            coordinator.start(()->{
+                if(calls.incrementAndGet()==1)throw new IllegalStateException("test failure");
+                recovered.countDown();
+            },()->{},()->{});
+            assertTrue("live lane must continue after failure",recovered.await(5,TimeUnit.SECONDS));
+            String report=coordinator.report();
+            assertTrue(report.contains("failures=1"));
+            assertTrue(report.contains("last failure=java.lang.IllegalStateException"));
+        }finally{coordinator.close();}
+        assertTrue(coordinator.terminated());
+    }
 }

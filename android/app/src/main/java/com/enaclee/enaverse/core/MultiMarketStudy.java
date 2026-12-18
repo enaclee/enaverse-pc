@@ -7,14 +7,14 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * Not an exact replay of dynamic instrument registry, quote gates, execution or historical publication. */
 public final class MultiMarketStudy {
     private MultiMarketStudy(){}
-    public static final String VERSION="multi-market-development-v3";
+    public static final String VERSION="multi-market-development-v4";
     public static final int MAX_MINUTES=4320,MAX_ORIGINS=32,DELAY=30000,EMBARGO=5;
     public static final class Dataset {
         public final String selected;public final long start,end,frozen,trainEnd,validationEnd;
         public final Map<String,Market> catalog;
         private final Map<String,NavigableMap<Long,ResearchDataset.Row>> rows;
         public Dataset(String selected,long start,long end,long frozen,Map<String,? extends Collection<ResearchDataset.Row>> input){
-            if(start<=0||start%MIN!=0||end%MIN!=0||end-start<1440*MIN||end-start>MAX_MINUTES*MIN||frozen<end)throw new IllegalArgumentException("Invalid multi-market bounds");
+            if(start<=0||end<=start||start%MIN!=0||end%MIN!=0||end-start<1440*MIN||end-start>MAX_MINUTES*MIN||frozen<end)throw new IllegalArgumentException("Invalid multi-market bounds");
             this.selected=selected;this.start=start;this.end=end;this.frozen=frozen;
             long minutes=(end-start)/MIN;trainEnd=start+minutes*3/5*MIN;validationEnd=start+minutes*4/5*MIN;
             Map<String,Market> cat=new LinkedHashMap<>();Map<String,NavigableMap<Long,ResearchDataset.Row>> copy=new LinkedHashMap<>();
@@ -28,7 +28,7 @@ public final class MultiMarketStudy {
             catalog=Collections.unmodifiableMap(cat);rows=Collections.unmodifiableMap(copy);
         }
         public Collection<ResearchDataset.Row> rows(String id){return rows.get(id).values();}
-        public boolean origin(long o){return o%MIN==0&&o>=trainEnd+EMBARGO*MIN&&o+5*MIN<=validationEnd;}
+        public boolean origin(long o){return o%MIN==0&&o>=trainEnd+EMBARGO*MIN&&o<=validationEnd-5*MIN;}
         public Map<String,NavigableMap<Long,Market.Bar>> asOf(long o){
             if(!origin(o))throw new IllegalArgumentException("Only outer VALIDATION decisions");
             Map<String,NavigableMap<Long,Market.Bar>> out=new LinkedHashMap<>();
@@ -39,6 +39,7 @@ public final class MultiMarketStudy {
             }return Collections.unmodifiableMap(out);
         }
         ReplayWindow regimeFrame(long o){
+            if(!origin(o))throw new IllegalArgumentException("Only outer VALIDATION decisions");
             ReplayWindow.Builder b=new ReplayWindow.Builder(selected,o+DELAY,RegimeDetector.LOOKBACK);
             for(ResearchDataset.Row r:rows.get(selected).subMap(b.start(),true,b.end(),false).values())if(r.conflict==0)b.add(new ReplayWindow.Observation(r.bar,r.source,r.received,r.available),0);
             return b.finish();
@@ -123,15 +124,18 @@ public final class MultiMarketStudy {
             slot.put("state","EVALUATED").put("anchor",anchor).put("candidates",candidates);JSONArray targets=new JSONArray();
             for(int h=1;h<=5;h++){
                 ResearchDataset.Row r=ds.target(o,h);JSONObject target=new JSONObject().put("h",h);
-                if(r==null){target.put("state","TARGET_UNAVAILABLE");targets.put(target);continue;}
-                double actual=log(r.bar.c,anchor);target.put("state","OBSERVED").put("actual",actual).put("available",r.available);
+                double actual=r==null?Double.NaN:log(r.bar.c,anchor);
+                if(r==null)target.put("state","TARGET_UNAVAILABLE");
+                else target.put("state","OBSERVED").put("actual",actual).put("available",r.available);
+                // The path was issued at the origin. Outcome availability gates scoring only.
                 JSONArray predictions=new JSONArray();
                 for(int i=0;i<3;i++){
                     if(!valid[i]){predictions.put(JSONObject.NULL);continue;}
                     double lo=log(p[i].lo[h-1],anchor),mid=log(p[i].mid[h-1],anchor),hi=log(p[i].hi[h-1],anchor);
+                    predictions.put(new JSONArray().put(lo).put(mid).put(hi));
+                    if(r==null)continue;
                     separate[i][h-1].add(o,actual,lo,mid,hi);group[i][h-1].add(o,actual,lo,mid,hi);
                     if(all)common[i][h-1].add(o,actual,lo,mid,hi);
-                    predictions.put(new JSONArray().put(lo).put(mid).put(hi));
                 }target.put("predictions",predictions);targets.put(target);
             }slot.put("targets",targets);slots.put(slot);
         }
@@ -141,7 +145,7 @@ public final class MultiMarketStudy {
             .put("limits","Fixed default catalog, strict local available_at at outer decision and retrospective conflict quarantine; inner historical feature parity gate rejects late outer-visible rows in relevant windows, all 5 labels must be known at fit cutoff; not exact dynamic live registry or full live execution parity. Bounded development VALIDATION only; no TEST read, no significance, no promotion. No quote gates or execution.");
     }
     public static String report(JSONObject result)throws JSONException{
-        StringBuilder s=new StringBuilder("MULTI_MARKET_REPLAY · ").append(result.getString("selected")).append("\n").append(result.getString("dataset_sha")).append("\nОкон ").append(result.getInt("scheduled")).append(" · шаг ").append(result.getLong("stride_minutes")).append(" мин");
+        StringBuilder s=new StringBuilder("MULTI_MARKET_REPLAY · ").append(result.getString("selected")).append(" · ").append(result.getString("version")).append("\n").append(result.getString("dataset_sha")).append("\nОкон ").append(result.getInt("scheduled")).append(" · шаг ").append(result.getLong("stride_minutes")).append(" мин");
         JSONObject m=result.getJSONObject("paired_persistence");for(String name:NAMES){s.append("\n\n").append(name);JSONArray a=m.getJSONArray(name);
             for(int i=0;i<5;i++){JSONObject x=a.getJSONObject(i);s.append("\n+").append(i+1).append("м: выдано ").append(x.getInt("issued")).append(", оценено ").append(x.getInt("n")).append(" · MAE ").append(x.get("mae")).append(" / база ").append(x.get("baseline_mae")).append(" · skill ").append(x.get("skill"));}}
         s.append("\nСтатус статистической проверки: INSUFFICIENT_EVIDENCE (не более 32 окон; минимум 100).\nОбщий набор трёх моделей (+5м): ").append(result.getJSONObject("common_three_models").getJSONArray(NAMES[0]).getJSONObject(4).getInt("n"));

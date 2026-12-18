@@ -360,7 +360,7 @@ public final class MarketPresentation{
     }
     public static String marketLinks(Engine.View v,long now){
         if(v==null)return "Ожидание синхронных данных рынков";
-        StringBuilder out=new StringBuilder(crossContext(v.crossObserved));
+        StringBuilder out=new StringBuilder(crossContext(v.crossObserved,now));
         MarketLinkStudy.Result link=v.btcLink;
         if(link==null||!link.fresh(now)||v.quote==null||!v.quote.fresh(now))out.append("\nBTC: недостаточно свежих синхронных данных");
         else if(link.state.equals("SELF_REFERENCE"))out.append("\nBTC — опорный рынок; его собственный прогноз не замыкается на себя.");
@@ -400,7 +400,7 @@ public final class MarketPresentation{
     public static String movement(Engine.View v,long now){
         if(v==null)return "Нет свежих наблюдений.";
         String live=observed(v.observed);
-        String context=closedContext(v.closedFrames)+"\n"+crossContext(v.crossObserved);
+        String context=closedContext(v.closedFrames)+"\n"+crossContext(v.crossObserved,now);
         if(v.quote==null||!v.barsFresh(now)||v.bars.isEmpty())return live+"\n"+context+"\nНет свежей цены и закрытых минут для M1-контекста.";
         double close=v.bars.get(v.bars.size()-1).c,mid=v.quote.mid(),pct=(mid/close-1)*100;
         String s="Цена "+(pct>0?"выше":pct<0?"ниже":"на уровне")+" последнего закрытия: "+String.format(Locale.US,"%+.3f%%",pct)+".";
@@ -408,13 +408,15 @@ public final class MarketPresentation{
         if(v.regime!=null&&v.regime.decision<=now&&now-v.regime.decision<2*Market.MIN)for(RegimeDetector.Track t:v.regime.tracks)if(t.reading.minutes==1){s+="\nРежим по закрытым минутам: "+RegimeDetector.label(t.state)+".";break;}
         return live+"\n"+context+"\n"+s;
     }
-    public static String crossContext(LiveCrossContext.Snapshot x){
+    public static String crossContext(LiveCrossContext.Snapshot x){return crossContext(x,x==null?0:x.at);}
+    public static String crossContext(LiveCrossContext.Snapshot x,long now){
         if(x==null)return "Межрыночные наблюдения: нет данных.";
         LiveCrossContext.Pair p=x.pair;StringBuilder s=new StringBuilder("Spot / perpetual · ").append(p.spot).append(" / ").append(p.perpetual);
-        if(p.status==LiveCrossContext.PairStatus.AVAILABLE)s.append("\nБазис mid: ").append(String.format(Locale.US,"%+.2f б.п.",p.basisBps)).append(" · разница времени ").append(p.quoteSkewMs).append(" мс");
+        if(x.basisFresh(now))s.append("\nБазис mid: ").append(String.format(Locale.US,"%+.2f б.п.",p.basisBps)).append(" · разница времени ").append(p.quoteSkewMs).append(" мс");
         else{
             String reason;
             switch(p.status){
+                case AVAILABLE:reason="снимок устарел";break;
                 case MISSING_PAIR:reason="нет точной пары spot/perpetual";break;
                 case METADATA_UNCONFIRMED:reason="не подтверждены спецификации или поток прерван";break;
                 case INCOMPATIBLE_SPEC:reason="разные спецификации контрактов";break;
@@ -423,7 +425,9 @@ public final class MarketPresentation{
             }
             s.append("\nБазис недоступен: ").append(reason);
         }
-        if(Double.isFinite(p.spotReturn3)&&Double.isFinite(p.perpetualReturn3))s.append("\nЗакрытые 3м: spot ").append(String.format(Locale.US,"%+.2f",p.spotReturn3)).append(" / perpetual ").append(String.format(Locale.US,"%+.2f б.п.",p.perpetualReturn3));
+        if(!x.currentClose(now))return s.append("\nЗакрытые 3м и ширина рынка устарели.").toString();
+        s.append("\nЗакрытые 3м: spot ").append(Double.isFinite(p.spotReturn3)?String.format(Locale.US,"%+.2f б.п.",p.spotReturn3):"—")
+            .append(" / perpetual ").append(Double.isFinite(p.perpetualReturn3)?String.format(Locale.US,"%+.2f б.п.",p.perpetualReturn3):"—");
         s.append("\nШирина рынка: ").append(x.breadthObserved).append('/').append(x.breadthExpected).append(" других активов · рост ").append(x.up).append(" / снижение ").append(x.down).append(" / без изменения ").append(x.flat);
         if(!Double.isFinite(x.breadth))s.append(" · недостаточно пар");
         return s.append("\nНаблюдения, не сигнал и не прогноз.").toString();

@@ -44,4 +44,68 @@ public class LiveCrossContextTest{
         assertTrue(Double.isNaN(LiveCrossContext.return3(bars,T+MIN)));
         bars.remove(T-2*MIN);assertTrue(Double.isNaN(LiveCrossContext.return3(bars,T)));
     }
+    @Test public void activePairsKeepConfirmedLegWhenCounterpartMissingOrBlocked()throws Exception{
+        for(Market m:Market.activeDefaults()){
+            boolean spot=m.category.equals("spot");
+            String other=spot?"linear":"spot";
+            LiveCrossContext.Input own=input(m.asset,m.category,m.symbol,m.asset,"LinearPerpetual",100,T,2,false);
+            Map<String,LiveCrossContext.Input> group=new HashMap<>();group.put(m.id,own);
+            LiveCrossContext.Pair p=LiveCrossContext.capture(m,group,T,E).pair;
+            assertEquals(LiveCrossContext.PairStatus.MISSING_PAIR,p.status);
+            assertEquals(2,spot?p.spotReturn3:p.perpetualReturn3,0);
+            assertTrue(Double.isNaN(spot?p.perpetualReturn3:p.spotReturn3));
+            LiveCrossContext.Input blocked=input(m.asset,other,m.symbol,m.asset,"LinearPerpetual",101,T,3,true);
+            group.put(blocked.market.id,blocked);
+            p=LiveCrossContext.capture(m,group,T,E).pair;
+            assertEquals(LiveCrossContext.PairStatus.METADATA_UNCONFIRMED,p.status);
+            assertTrue(Double.isNaN(p.basisBps));
+            assertEquals(2,spot?p.spotReturn3:p.perpetualReturn3,0);
+            assertTrue(Double.isNaN(spot?p.perpetualReturn3:p.spotReturn3));
+        }
+    }
+    @Test public void quoteAndClosedMinuteExpireIndependentlyAtDisplayTime()throws Exception{
+        LiveCrossContext.Input spot=input("BTC","spot","BTCUSDT","BTC","",100,T-2000,2,false);
+        LiveCrossContext.Input perp=input("BTC","linear","BTCUSDT","BTC","LinearPerpetual",101,T,Double.NaN,false);
+        Map<String,LiveCrossContext.Input> group=new HashMap<>();group.put(spot.market.id,spot);group.put(perp.market.id,perp);
+        LiveCrossContext.Snapshot x=LiveCrossContext.capture(perp.market,group,T,E);
+        assertEquals(LiveCrossContext.PairStatus.AVAILABLE,x.pair.status);
+        String fresh=com.enaclee.enaverse.ui.MarketPresentation.crossContext(x,T+3000);
+        assertTrue(fresh.contains("Базис mid: +100.00"));
+        assertTrue(fresh.contains("spot +2.00 б.п. / perpetual —"));
+        String expired=com.enaclee.enaverse.ui.MarketPresentation.crossContext(x,T+3001);
+        assertTrue(expired.contains("снимок устарел"));
+        assertFalse(expired.contains("100.00"));
+        String rolled=com.enaclee.enaverse.ui.MarketPresentation.crossContext(x,T+MIN);
+        assertFalse(rolled.contains("2.00"));
+        assertFalse(rolled.contains("рост"));
+        assertFalse(x.basisFresh(T-1));assertTrue(x.basisFresh(T+3000));assertFalse(x.basisFresh(T+3001));
+        assertTrue(x.currentClose(T+MIN-1));assertFalse(x.currentClose(T+MIN));assertFalse(x.currentClose(T-1));
+        assertEquals(2,x.pair.spotReturn3,0);assertTrue(Double.isNaN(x.pair.perpetualReturn3));
+        Quote old=new Quote(T,0,T,E-4900,0,0,0,99,101,0,1);
+        group.put(spot.market.id,new LiveCrossContext.Input(spot.market,old,spot.instrument,2,false));
+        x=LiveCrossContext.capture(spot.market,group,T,E);
+        assertTrue(x.basisFresh(T+100));assertFalse(x.basisFresh(T+101));
+    }
+    @Test public void mismatchedKeysCannotRelabelAnEntirePair()throws Exception{
+        Map<String,LiveCrossContext.Input> wrong=new HashMap<>();
+        for(String category:Arrays.asList("spot","linear"))wrong.put(category+":BTCUSDT",input("ETH",category,"ETHUSDT","ETH","LinearPerpetual",100,T,2,false));
+        LiveCrossContext.Pair p=LiveCrossContext.capture(new Market("BTC","spot","BTCUSDT",false),wrong,T,E).pair;
+        assertEquals(LiveCrossContext.PairStatus.INCOMPATIBLE_SPEC,p.status);
+        assertTrue(Double.isNaN(p.basisBps));assertTrue(Double.isNaN(p.spotReturn3));assertTrue(Double.isNaN(p.perpetualReturn3));
+    }
+    @Test public void disputedOrMissingCloseRemovesOnlyAffectedVotes()throws Exception{
+        NavigableMap<Long,Bar> bars=new TreeMap<>();
+        for(int i=4;i>=1;i--)bars.put(T-i*MIN,new Bar(T-i*MIN,100,105,99,100+i,1));
+        for(int i=1;i<=4;i++)assertTrue(Double.isNaN(LiveCrossContext.return3(bars,new TreeSet<>(Collections.singleton(T-i*MIN)),T)));
+        assertEquals(bps(101,104),LiveCrossContext.return3(bars,new TreeSet<>(Arrays.asList(T-5*MIN,T)),T),0);
+        Map<String,LiveCrossContext.Input> group=new HashMap<>();
+        for(Market m:Market.activeDefaults())group.put(m.id,input(m.asset,m.category,m.symbol,m.asset,"LinearPerpetual",100,T-6000,m.id.equals("spot:SOLUSDT")?Double.NaN:1,false));
+        Market selected=group.get("spot:BTCUSDT").market;
+        LiveCrossContext.Snapshot x=LiveCrossContext.capture(selected,group,T,E);
+        assertEquals(LiveCrossContext.PairStatus.QUOTE_UNAVAILABLE,x.pair.status);
+        assertEquals(4,x.breadthObserved);assertEquals(1,x.breadth,0);
+        group.remove("spot:ETHUSDT");
+        x=LiveCrossContext.capture(selected,group,T,E);
+        assertEquals(3,x.breadthObserved);assertTrue(Double.isNaN(x.breadth));
+    }
 }

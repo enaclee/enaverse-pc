@@ -24,7 +24,7 @@ public final class BybitFeed implements AutoCloseable {
     private final IngressPartitions ingress=new IngressPartitions(1024,8*1024*1024,256*1024);
     private final LatencyWindow queueLatency=new LatencyWindow(1024),applyLatency=new LatencyWindow(1024);
     private boolean started;
-    private volatile long restBlockedUntil;
+    private final RestPause restPause=new RestPause();
     private final ScheduledExecutorService repairRest=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Long> repairedAt=new ConcurrentHashMap<>();
     private final Set<String> scheduled=ConcurrentHashMap.newKeySet();
@@ -48,14 +48,15 @@ public final class BybitFeed implements AutoCloseable {
         try{repairRest.schedule(()->{
             try{
                 long clock=SystemClock.elapsedRealtime();
-                if(closed||clock<restBlockedUntil||clock-repairedAt.getOrDefault(m.id,-60000L)<15000)return;
+                if(closed||restPause.active(clock)||clock-repairedAt.getOrDefault(m.id,-60000L)<15000)return;
                 repairedAt.put(m.id,clock);
                 Map<String,String> p=new HashMap<>();
                 p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","360");
                 long end=System.currentTimeMillis();p.put("end",Long.toString(end));
                 HistoryPage page=HistoryPage.parseRecent(m.category,m.symbol,end,get("/v5/market/kline",p),System.currentTimeMillis());
                 if(!closed&&!page.bars.isEmpty())core.backfill(m.id,page.bars,page.received,page.published);
-            }catch(Exception e){if(!closed)core.rest(m.id,"Восстановление M1 · "+e.getClass().getSimpleName());}
+            }catch(HttpError e){if(!closed)core.rest(m.id,"Восстановление M1 · "+e.getMessage()+(e.pausesRest()?" · пауза REST 15 мин":""));}
+            catch(Exception e){if(!closed)core.rest(m.id,"Восстановление M1 · "+e.getClass().getSimpleName());}
             finally{scheduled.remove(m.id);}
         },delay,TimeUnit.MILLISECONDS);}catch(RejectedExecutionException ex){scheduled.remove(m.id);}
     }
@@ -213,12 +214,47 @@ public final class BybitFeed implements AutoCloseable {
         finally{core.feedMessage(id,kind,published,now,elapsed,SystemClock.elapsedRealtime(),batch);}
         return batch;
     }
-    private static final class HttpError extends Exception{final int code;HttpError(int c){super("HTTP "+c);code=c;}}
+    /** Keep the exchange retCode distinct from the HTTP status, including during cooldown. */
+    static final class HttpError extends Exception {
+        final int code;
+        final boolean bybit;
+        HttpError(int status){this(status,false);}
+        private HttpError(int value,boolean bybit){
+            super((bybit?"retCode ":"HTTP ")+value);
+            this.code=value;
+            this.bybit=bybit;
+        }
+        boolean pausesRest(){
+            return bybit ? code==10006||code==10009||code==10024 : code==403||code==429;
+        }
+        static void checkRetCode(int code,String detail)throws HttpError{
+            if(code==0)return;
+            HttpError error=new HttpError(code,true);
+            if(error.pausesRest())throw error;
+            throw new IllegalStateException(error.getMessage()+" "+detail);
+        }
+        String progressCode(){return (bybit?"RETCODE_":"HTTP_")+code;}
+    }
+    /** Both history workers share one monotonic deadline. A local refusal never extends it. */
+    static final class RestPause {
+        static final long DURATION_MS=15*60_000L;
+        private long until;
+        private HttpError reason;
+        synchronized boolean active(long now){return reason!=null&&now<until;}
+        synchronized void check(long now)throws HttpError{
+            if(active(now))throw reason;
+        }
+        synchronized void record(HttpError error,long now){
+            if(!error.pausesRest())return;
+            if(!active(now))reason=error;
+            until=Math.max(until,now+DURATION_MS);
+        }
+    }
     private JSONObject get(String path,Map<String,String> params)throws Exception{
-        if(SystemClock.elapsedRealtime()<restBlockedUntil)throw new HttpError(429);
+        restPause.check(SystemClock.elapsedRealtime());
         try{return request(path,params);}
         catch(HttpError ex){
-            if(ex.code==403||ex.code==429)restBlockedUntil=SystemClock.elapsedRealtime()+900000L;
+            restPause.record(ex,SystemClock.elapsedRealtime());
             throw ex;
         }
     }
@@ -226,7 +262,9 @@ public final class BybitFeed implements AutoCloseable {
         HttpUrl.Builder u=Objects.requireNonNull(HttpUrl.parse("https://api.bybit.com"+path)).newBuilder();for(Map.Entry<String,String> p:params.entrySet())u.addQueryParameter(p.getKey(),p.getValue());
         try(Response r=client.newCall(new Request.Builder().url(u.build()).build()).execute()){
             if(!r.isSuccessful())throw new HttpError(r.code());if(r.body()==null)throw new IllegalStateException("empty body");
-            JSONObject j=new JSONObject(r.body().string());if(j.getInt("retCode")==10006)throw new HttpError(429);if(j.getInt("retCode")!=0)throw new IllegalStateException("retCode "+j.getInt("retCode")+" "+j.optString("retMsg"));return j;
+            JSONObject j=new JSONObject(r.body().string());
+            HttpError.checkRetCode(j.getInt("retCode"),j.optString("retMsg"));
+            return j;
         }
     }
     /** Exact symbol lookup: empty list does not imply delisting, failure retains last spec. */
@@ -238,7 +276,7 @@ public final class BybitFeed implements AutoCloseable {
                 JSONObject result=get("/v5/market/instruments-info",p).getJSONObject("result");
                 long utc=System.currentTimeMillis();InstrumentRegistry.Spec spec=InstrumentRegistry.parseExact(m.category,m.symbol,result,utc,SystemClock.elapsedRealtime());
                 core.instrumentResult(m.id,spec,spec==null?InstrumentRegistry.Fetch.NOT_RETURNED:InstrumentRegistry.Fetch.FOUND,utc);
-            }catch(HttpError ex){core.instrumentResult(m.id,null,InstrumentRegistry.Fetch.ERROR,System.currentTimeMillis());if(ex.code==403||ex.code==429)throw ex;}
+            }catch(HttpError ex){core.instrumentResult(m.id,null,InstrumentRegistry.Fetch.ERROR,System.currentTimeMillis());if(ex.pausesRest())throw ex;}
             catch(Exception ex){core.instrumentResult(m.id,null,InstrumentRegistry.Fetch.ERROR,System.currentTimeMillis());}
             Thread.sleep(250);
         }
@@ -260,7 +298,7 @@ public final class BybitFeed implements AutoCloseable {
                     if(data.responseRows<HistoryPlan.PAGE_MINUTES)break;
                 }
                 core.rest(m.id,"REST: "+total+" получено · непрерывно "+core.contiguousCount(m.id));
-            }catch(HttpError e){core.rest(m.id,e.getMessage());if(e.code==403||e.code==429){for(Market x:core.markets())core.rest(x.id,e.getMessage()+" · пауза REST 15 мин");return;}}
+            }catch(HttpError e){core.rest(m.id,e.getMessage());if(e.pausesRest()){for(Market x:core.markets())core.rest(x.id,e.getMessage()+" · пауза REST 15 мин");return;}}
             catch(InterruptedException e){Thread.currentThread().interrupt();return;}
             catch(Exception e){core.rest(m.id,e.getClass().getSimpleName()+": "+e.getMessage());}
         }
@@ -276,12 +314,12 @@ public final class BybitFeed implements AutoCloseable {
         }catch(InterruptedException e){Thread.currentThread().interrupt();}
     }
     private interface HistoryWork {void run()throws Exception;}
-    /** A local/malformed page must not starve other archive jobs. HTTP 403/429 still stops the entire REST cycle. */
+    /** A local/malformed page must not starve other archive jobs. Access and rate restrictions still stop the entire REST cycle. */
     private void historyWork(String name,HistoryWork task)throws HttpError,InterruptedException{
         if(closed||Thread.currentThread().isInterrupted())throw new InterruptedException();
         try{task.run();}
         catch(InterruptedException e){throw e;}
-        catch(HttpError e){if(e.code==403||e.code==429)throw e;historyWorkError(name,e);}
+        catch(HttpError e){if(e.pausesRest())throw e;historyWorkError(name,e);}
         catch(Exception e){historyWorkError(name,e);}
     }
     private void historyWorkError(String name,Exception e){
@@ -306,7 +344,7 @@ public final class BybitFeed implements AutoCloseable {
                 if(closed)return;
                 core.backfill(m.id,data.bars,data.received,data.published);
                 core.rest(m.id,"M1 gap repair: "+data.bars.size()+" / "+plan.totalMinutes()+" received; remaining gap checked next cycle");
-            }catch(HttpError e){if(e.code==403||e.code==429)throw e;core.rest(m.id,"M1 gap repair: "+e.getMessage());}
+            }catch(HttpError e){if(e.pausesRest())throw e;core.rest(m.id,"M1 gap repair: "+e.getMessage());}
             catch(InterruptedException e){throw e;}
             catch(Exception e){core.rest(m.id,"M1 gap repair: "+e.getClass().getSimpleName());}
             Thread.sleep(250);
@@ -325,7 +363,7 @@ public final class BybitFeed implements AutoCloseable {
             try{
                 HistoryPage data=HistoryPage.parse(m.category,m.symbol,page,get("/v5/market/kline",p),System.currentTimeMillis());
                 if(closed||!core.archiveHistoryPage(m.id,data.bars,data.received,data.published))return;
-            }catch(HttpError e){if(e.code==403||e.code==429)throw e;core.rest(m.id,"CScalp history: "+e.getMessage());}
+            }catch(HttpError e){if(e.pausesRest())throw e;core.rest(m.id,"CScalp history: "+e.getMessage());}
             catch(InterruptedException e){throw e;}
             catch(Exception e){core.rest(m.id,"CScalp history: "+e.getClass().getSimpleName());}
             Thread.sleep(250);
@@ -381,7 +419,7 @@ public final class BybitFeed implements AutoCloseable {
                     int stored=core.historySlotCount(id,start,end);next=p.advance(stored,false,data.bars.size());
                 }
                 saveAutoProgress(id,next);core.historyProgress(id,next,next.plan.done()?"RANGE_INSPECTED":"RESUMABLE");advanced++;if(next.plan.done())done++;
-            }catch(HttpError e){core.historyProgress(id,p,"HTTP_"+e.code);if(e.code==403||e.code==429){autoArchiveStatus="Автоархив M1: HTTP "+e.code+" · пауза REST 15 мин";throw e;}}
+            }catch(HttpError e){core.historyProgress(id,p,e.progressCode());if(e.pausesRest()){autoArchiveStatus="Автоархив M1: "+e.getMessage()+" · пауза REST 15 мин";throw e;}}
             catch(InterruptedException e){throw e;}
             catch(Exception e){core.historyProgress(id,p,"RETRY_"+e.getClass().getSimpleName());}
             Thread.sleep(250);

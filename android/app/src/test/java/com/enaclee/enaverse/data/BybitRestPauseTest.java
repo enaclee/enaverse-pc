@@ -51,6 +51,30 @@ public final class BybitRestPauseTest {
         }
     }
 
+    @Test public void repairRefusalBetweenCyclesResumesAtTheDeadline(){
+        for(HttpError error:new HttpError[]{new HttpError(403),new HttpError(429),
+                rejection(10006),rejection(10009),rejection(10024)}){
+            RestPause pause=new RestPause();
+            int[] calls={0};
+            Runnable work=()->calls[0]++;
+            long next=pause.runWhenReady(0,work);
+            require(next==900000&&calls[0]==1,"Unexpected first cycle");
+            pause.record(error,60000);
+            next+=pause.runWhenReady(next,work);
+            require(calls[0]==1&&next==960000,"Blocked cycle skipped the expiry");
+            require(pause.runWhenReady(next,work)==900000&&calls[0]==2,"Cycle did not resume");
+        }
+    }
+
+    @Test public void anotherRefusalWhileWaitingMovesTheWakeup(){
+        RestPause pause=new RestPause();
+        pause.record(new HttpError(403),60000);
+        Runnable blocked=()->{throw new AssertionError("Premature network work");};
+        require(pause.runWhenReady(900000,blocked)==60000,"Wrong initial delay");
+        pause.record(rejection(10006),905000);
+        require(pause.runWhenReady(960000,blocked)==845000,"New deadline ignored");
+    }
+
     @Test public void otherFailuresDoNotStopTheRestCycle()throws Exception{
         RestPause pause=new RestPause();
         HttpError.checkRetCode(0,"OK");

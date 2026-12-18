@@ -183,7 +183,14 @@ public final class BybitFeed implements AutoCloseable {
         for(Channel c:channels.values()){c.worker=new Thread(()->drainIngress(c),"ena-ingress-"+c.category);c.worker.setDaemon(true);c.worker.start();}
         for(Channel c:channels.values())c.connect();
         timer.scheduleWithFixedDelay(()->{for(Channel c:channels.values())c.pulse();},20,20,TimeUnit.SECONDS);
-        rest.scheduleWithFixedDelay(this::backfill,0,15,TimeUnit.MINUTES);
+        rest.execute(this::runRestCycle);
+    }
+    private void runRestCycle(){
+        if(closed)return;
+        long delay=restPause.runWhenReady(SystemClock.elapsedRealtime(),this::backfill);
+        synchronized(this){
+            if(!closed)rest.schedule(this::runRestCycle,delay,TimeUnit.MILLISECONDS);
+        }
     }
     /** L50 deltas cannot safely continue after a malformed, rejected or partially applied update. */
     static boolean requiresSnapshotRecovery(String topic,FeedTelemetry.Batch b){
@@ -241,6 +248,15 @@ public final class BybitFeed implements AutoCloseable {
         private long until;
         private HttpError reason;
         synchronized boolean active(long now){return reason!=null&&now<until;}
+        /** A repair request can trigger a pause between two regular cycles. In that case
+         * recheck the deadline when it expires, without skipping a whole additional cycle. */
+        long runWhenReady(long now,Runnable cycle){
+            synchronized(this){
+                if(active(now))return until-now;
+            }
+            cycle.run();
+            return TimeUnit.MINUTES.toMillis(15);
+        }
         synchronized void check(long now)throws HttpError{
             if(active(now))throw reason;
         }

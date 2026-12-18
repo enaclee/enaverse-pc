@@ -8,7 +8,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * Fixed candidates and thresholds; all trials retained. Not blind final OOS or promotion. */
 public final class WalkForward {
     private WalkForward(){}
-    public static final String VERSION="walk-forward-development-v4";
+    public static final String VERSION="walk-forward-development-v5";
     public static final int FOLD_MINUTES=360, MAX_ORIGINS=512, MIN_FIT=60, MIN_TUNE=30, MAX_SCALP=32;
     private static final double[] WEIGHTS={-1,0,1};
     private static final String[] NAMES={"persistence","train-median","reversal","momentum","inner-selected","cscalp-own-legacy"};
@@ -128,6 +128,10 @@ public final class WalkForward {
                 issued++;predicted=new Prediction[5];predicted[0]=new Prediction(0,0,0);predicted[1]=coefficients[1];
                 Prediction r=coefficients[0],m=coefficients[2];predicted[2]=new Prediction(r.lo-x,r.mid-x,r.hi-x);predicted[3]=new Prediction(m.lo+x,m.mid+x,m.hi+x);
                 predicted[4]=predicted[selected==0?2:selected==1?1:3];
+                // Preserve every issuance, including those with no scoreable outcome.
+                JSONArray preds=new JSONArray();
+                for(Prediction p:predicted)preds.put(p.json());
+                slot.put("predictions",preds);
             }
             // Actual CScalp own algorithm, strict as-of map, no peer or target data.
             Prediction scalp=null;
@@ -152,8 +156,8 @@ public final class WalkForward {
             double y=log(target.bar.c,a.bar.c);slot.put("actual",y);
             if(scalp!=null){scalpPairs++;metrics[5].add(o,scalp,y);scalpBase.add(o,new Prediction(0,0,0),y);}
             if(predicted==null){slot.put("state","INSUFFICIENT_TRAIN_TUNE");slots.put(slot);continue;}
-            eligible++;JSONArray preds=new JSONArray();for(int i=0;i<predicted.length;i++){metrics[i].add(o,predicted[i],y);preds.put(predicted[i].json());}
-            slot.put("state","SCORED").put("predictions",preds);slots.put(slot);
+            eligible++;for(int i=0;i<predicted.length;i++)metrics[i].add(o,predicted[i],y);
+            slot.put("state","SCORED");slots.put(slot);
         }
         JSONObject result=new JSONObject();for(int i=0;i<NAMES.length;i++)result.put(NAMES[i],metrics[i].json(i==5?scalpScheduled:scheduled,i==5?scalpIssued:issued));
         result.put("scalp-paired-persistence",scalpBase.json(scalpScheduled,scalpIssued));
@@ -162,7 +166,7 @@ public final class WalkForward {
             .put("limitations","Conservative conflict quarantine as of freeze; strict local recorded availability; selected single-market dataset not blind. Legacy six-hour diagnostic and additional nominal family-adjusted 3/6/12-hour block sensitivity; dependence across blocks and cross-experiment multiplicity not controlled. CScalp own uses strict historical parity and fit-label gates in bounded replay, not comparable to other candidates except its paired baseline. Forecast and peer need multi-market archive. No promotion.");
     }
     public static String report(JSONObject out)throws JSONException{
-        StringBuilder s=new StringBuilder("WALK_FORWARD · ").append(VERSION).append("\nПроверка разработки; TEST не читается.\nЗапланировано ").append(out.getInt("scheduled")).append(" · общих пар ").append(out.getInt("common_pairs")).append("\nCScalp own: запланировано ").append(out.getInt("scalp_scheduled")).append(" · выдано ").append(out.getInt("scalp_issued")).append(" · оценено ").append(out.getInt("scalp_pairs"));
+        StringBuilder s=new StringBuilder("WALK_FORWARD · ").append(out.getJSONObject("protocol").getString("protocol")).append("\nПроверка разработки; TEST не читается.\nЗапланировано ").append(out.getInt("scheduled")).append(" · общих пар ").append(out.getInt("common_pairs")).append("\nCScalp own: запланировано ").append(out.getInt("scalp_scheduled")).append(" · выдано ").append(out.getInt("scalp_issued")).append(" · оценено ").append(out.getInt("scalp_pairs"));
         JSONObject m=out.getJSONObject("metrics");for(String name:NAMES){JSONObject a=m.getJSONObject(name);s.append("\n\n").append(name).append(" · n=").append(a.getInt("n")).append("\nMAE ").append(a.get("mae")).append(" · RMSE ").append(a.get("rmse")).append(" · skill ").append(a.get("skill")).append("\nPinball P10/50/90 ").append(a.getJSONArray("pinball_p10_p50_p90")).append("\nПокрытие ").append(a.get("coverage")).append(" · ширина ").append(a.get("width")).append(" · interval score ").append(a.get("interval_score")).append("\nBalanced direction ").append(a.get("balanced_directional_accuracy")).append(" · CI ").append(a.get("paired_delta_ci_diagnostic"));}
         return s.append("\n\n").append(out.getString("limitations")).toString();
     }

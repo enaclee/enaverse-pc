@@ -19,6 +19,23 @@ public class HistoryPageTest {
             response("linear","BTCUSDT",new JSONArray().put(row(T-M)).put(row(T-M)))};
         for(JSONObject bad:invalid){try{HistoryPage.parseRecent("linear","BTCUSDT",T+1000,bad,T+1000);fail("Malformed recent page accepted");}catch(JSONException|IllegalArgumentException expected){}}
     }
+    @Test public void crossingMinuteBoundaryNeedsExchangeTime()throws Exception{
+        JSONObject page=response("linear","BTCUSDT",new JSONArray().put(row(T-M))).put("time",T-1);
+        assertTrue(HistoryPage.parseRecent("linear","BTCUSDT",T-1,page,T+1).bars.isEmpty());
+        HistoryPlan plan=HistoryPlan.start(T,0,0);
+        rejected(plan,page);
+        for(Object stamp:new Object[]{null,JSONObject.NULL,0L,"invalid",T+0.5,true}){
+            if(stamp==null)page.remove("time");else page.put("time",stamp);
+            rejected(plan,page);
+            try{
+                HistoryPage.parseRecent("linear","BTCUSDT",T-1,page,T+1);
+                fail("Missing exchange time treated as confirmed close");
+            }catch(JSONException|IllegalArgumentException expected){}
+        }
+        page.put("time",T);
+        assertEquals(1,parse(plan,page).bars.size());
+    }
+
     @Test public void exactRangeIdentityAndNoInventedRows()throws Exception{
         HistoryPlan p=HistoryPlan.start(T,0,0);
         HistoryPage page=parse(p,response("linear","BTCUSDT",new JSONArray().put(row(T-M)).put(row(T-3*M))));

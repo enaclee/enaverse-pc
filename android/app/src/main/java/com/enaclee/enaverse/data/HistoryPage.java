@@ -18,13 +18,16 @@ public final class HistoryPage {
     }
     private static HistoryPage parsePage(String category,String symbol,long start,long end,boolean allowForming,JSONObject response,long received)throws JSONException{
         if(received<=0||start<=0||end<start||end>received+2000)throw new IllegalArgumentException("Invalid history page request");
-        long published=response.optLong("time",0);
-        if(published<0||published>received+2000||response.getInt("retCode")!=0)throw new JSONException("Invalid history response");
+        // Receipt can cross a minute boundary after the exchange built the page.
+        Object stamp=response.get("time");
+        if(!(stamp instanceof Long||stamp instanceof Integer))throw new JSONException("Invalid exchange timestamp");
+        long published=((Number)stamp).longValue();
+        if(published<=0||published>received+2000||response.getInt("retCode")!=0)throw new JSONException("Invalid history response");
         JSONObject result=response.getJSONObject("result");
         if(!category.equals(result.getString("category"))||!symbol.equals(result.getString("symbol")))throw new JSONException("History identity mismatch");
         JSONArray list=result.getJSONArray("list");if(list.length()>HistoryPlan.PAGE_MINUTES)throw new JSONException("History page limit");
         TreeMap<Long,Market.Bar> bars=new TreeMap<>();Set<Long> seen=new HashSet<>();
-        long closedAt=published>0?Math.min(received,published):received;
+        long closedAt=Math.min(received,published);
         long forming=closedAt/Market.MIN*Market.MIN;
         for(int i=0;i<list.length();i++){
             JSONArray row=list.getJSONArray(i);long t=Long.parseLong(row.getString(0));

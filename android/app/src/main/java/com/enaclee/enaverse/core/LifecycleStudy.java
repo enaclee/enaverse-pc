@@ -33,6 +33,11 @@ public final class LifecycleStudy{
             .put("model",RidgeReturnModel.ID).put("lambda",RidgeReturnModel.LAMBDA).put("min_train",ModelAdapter.MIN_TRAIN).put("min_eval",MIN_EVAL).put("min_blocks",MIN_BLOCKS)
             .put("selection","fixed train, no validation refit, no TEST, no automatic promotion");
     }
+    /** V1 historical studies remain reproducible; adaptive studies may not score labels that arrived in TEST. */
+    public static JSONObject protocol(ResearchDataset d,String sha,boolean adaptive)throws JSONException{
+        JSONObject p=protocol(d,sha);
+        return adaptive?p.put("adaptive_validation_cutoff",d.validationEnd):p;
+    }
     private static final class Training{
         final List<ModelAdapter.Example> examples;final JSONArray members;final int scheduled;
         Training(List<ModelAdapter.Example> x,JSONArray m,int n){examples=x;members=m;scheduled=n;}
@@ -51,7 +56,7 @@ public final class LifecycleStudy{
     /** Reconstruct exact matured training membership from the verified frozen archive.
      * Does not evaluate validation/TEST or modify a model pointer. Caller must verify archive bytes. */
     public static RidgeReturnModel.Fitted verifyTrainingFromDataset(ResearchDataset d,String sha,JSONObject report)throws JSONException{
-        JSONObject expected=protocol(d,sha);
+        JSONObject expected=protocol(d,sha,report.getJSONObject("protocol").has("adaptive_validation_cutoff"));
         if(!expected.toString().equals(report.getJSONObject("protocol").toString()))throw new IllegalArgumentException("Dataset protocol mismatch");
         TreeMap<Long,ResearchDataset.Row> rows=new TreeMap<>();for(ResearchDataset.Row r:d.rows())if(r.bar.t<d.trainEnd)rows.put(r.bar.t,r);
         Training actual=training(d,rows);
@@ -59,7 +64,10 @@ public final class LifecycleStudy{
         return verifyTraining(report);
     }
     public static JSONObject evaluate(ResearchDataset d,String sha)throws JSONException{
-        JSONObject p=protocol(d,sha);TreeMap<Long,ResearchDataset.Row> rows=new TreeMap<>();for(ResearchDataset.Row r:d.rows())if(r.bar.t<d.validationEnd)rows.put(r.bar.t,r);
+        return evaluate(d,sha,false);
+    }
+    public static JSONObject evaluate(ResearchDataset d,String sha,boolean adaptive)throws JSONException{
+        JSONObject p=protocol(d,sha,adaptive);TreeMap<Long,ResearchDataset.Row> rows=new TreeMap<>();for(ResearchDataset.Row r:d.rows())if(r.bar.t<d.validationEnd)rows.put(r.bar.t,r);
         long step=d.horizon*MIN;Training training=training(d,rows);List<ModelAdapter.Example> train=training.examples;JSONArray members=training.members;int scheduledTrain=training.scheduled;
         RidgeReturnModel.Fitted model=null;RidgeReturnModel m=new RidgeReturnModel();
         if(train.size()>=ModelAdapter.MIN_TRAIN)model=(RidgeReturnModel.Fitted)m.restore(m.fit(d.market,sha,d.horizon,d.trainEnd,d.embargo,train).serialize());
@@ -73,7 +81,7 @@ public final class LifecycleStudy{
             ModelAdapter.Prediction pred=model.predict(f.snapshot);if(!pred.issued()){slots.put(slot.put("state",pred.state));continue;}
             issued++;slot.put("input_sha",f.hash).put("anchor",f.anchor).put("features",vector(new double[]{f.snapshot.feature(0),f.snapshot.feature(1),f.snapshot.feature(2)})).put("prediction",vector(new double[]{pred.low,pred.median,pred.high}));
             ResearchDataset.Row y=rows.get(o+(d.horizon-1)*MIN);
-            if(!eligible(y,d.frozen)){slots.put(slot.put("state","TARGET_UNAVAILABLE"));continue;}
+            if(!eligible(y,adaptive?d.validationEnd:d.frozen)){slots.put(slot.put("state","TARGET_UNAVAILABLE"));continue;}
             double a=log(y.bar.c,f.anchor);if(!ModelAdapter.bounded(a)){slots.put(slot.put("state","TARGET_RANGE"));continue;}
             n++;base+=Math.abs(a);med+=Math.abs(a-model.baseline().median);err+=Math.abs(a-pred.median);if(a>=pred.low&&a<=pred.high)covered++;width+=pred.high-pred.low;blocks.add(o/(180*MIN));stat.add(o,a,pred.median);
             slots.put(slot.put("state","SCORED").put("actual",a).put("available",y.available));

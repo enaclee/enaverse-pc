@@ -1046,15 +1046,24 @@ public final class MainActivity extends Activity {
         });
     }
     private void lifecycleDialog(){
-        dialog().setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production","Проверить отдельное OOS-окно · 12 суток","Назначить исследовательский champion","Вернуть предыдущий исследовательский champion","Исполнить готовое переобучение","Память исследований / L06 drift","L14 · Воспроизводимость модели"},(d,i)->{
-            if(i==0||i==1||i==5||i==6||i==7||i==8||i==11)dialog().setTitle("Горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->{if(i==7||i==8)dialog().setTitle("Изменить только исследовательскую версию?").setMessage("Только после проверки сохранённых доказательств. Рабочие прогнозы и торговые операции не изменяются.").setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю",(a,b)->runLifecycle(null,i,h+1)).show();else runLifecycle(null,i,h+1);}).show();else runLifecycle(null,i,1);
+        dialog().setTitle("L10 · "+selected).setItems(new String[]{"Обучить фиксированный Ridge · 14 суток","Зарегистрировать будущую проверку · 14 суток","Запечатать будущую проверку","Последний итог / drift","Реестр кандидатов","Допуск production","Проверить отдельное OOS-окно · 12 суток","Назначить исследовательский champion","Вернуть предыдущий исследовательский champion","Исполнить готовое переобучение","Память исследований / L06 drift","L14 · Воспроизводимость модели","Подготовить переобучение из памяти противоречий"},(d,i)->{
+            if(i==0||i==1||i==5||i==6||i==7||i==8||i==11||i==12)dialog().setTitle("Горизонт").setItems(new String[]{"+1м","+2м","+3м","+4м","+5м"},(x,h)->{if(i==7||i==8)dialog().setTitle("Изменить только исследовательскую версию?").setMessage("Только после проверки сохранённых доказательств. Рабочие прогнозы и торговые операции не изменяются.").setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю",(a,b)->runLifecycle(null,i,h+1)).show();else if(i==12)dialog().setTitle("Запланировать исследовательское обучение?")
+                .setMessage("Только на будущих данных. Исходы закрытой контрольной выборки не станут учебными. Рабочие прогнозы не изменятся.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Подготовить",(a,b)->runLifecycle(null,i,h+1)).show();
+                else runLifecycle(null,i,h+1);}).show();else runLifecycle(null,i,1);
         }).setNegativeButton("Отмена",null).show();
     }
     private void runLifecycle(String name,int mode,int h){
         final Context app=getApplicationContext();final String market=selected;final File datasets=datasetDirectory();final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{
-            if(mode==0||mode==1||mode==2||mode==6||mode==7||mode==8||mode==9||mode==11)DeviceBudget.requireNormalResearch(app);
+            if(mode==0||mode==1||mode==2||mode==6||mode==7||mode==8||mode==9||mode==11||mode==12)DeviceBudget.requireNormalResearch(app);
             try(com.enaclee.enaverse.data.ModelLifecycle life=new com.enaclee.enaverse.data.ModelLifecycle(app)){
+            if(mode==12){
+                try(ActualModelCohort cohort=new ActualModelCohort(app,ActualModelCohort.NAME)){
+                    report[0]=life.queueContradictionStudy(cohort,market,h);
+                }
+                return;
+            }
             if(mode==11){
                 report[0]=life.verifyLatestTraining(datasets,market,h);return;
             }

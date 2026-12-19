@@ -6,7 +6,7 @@ public final class ResearchMemoryAgent{
     private ResearchMemoryAgent(){}
     public static String report(Context c,String market)throws Exception{
         try(ModelLifecycle life=new ModelLifecycle(c);HypothesisJournal hypotheses=new HypothesisJournal(c);ActualModelCohort actual=new ActualModelCohort(c,ActualModelCohort.NAME)){
-            return "Память исследований · "+market+"\n\n"+life.history(market)+"\n\n"+hypotheses.history(market)+"\n\n"+actual.lifecycleDrift(market)
+            return "Память исследований · "+market+"\n\n"+life.history(market)+"\n\n"+hypotheses.history(market)+"\n\n"+actual.lifecycleDrift(market)+"\n\n"+actual.contradictionMemory(market,System.currentTimeMillis()).summary()
                 +"\n\nИсточники: неизменяемые отчёты кандидатов/когорт, журнал гипотез и фактические наблюдения. Нет самоподтверждающего обучения на прогнозах. Пользовательские архивы не удаляются.";
         }
     }

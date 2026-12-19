@@ -67,6 +67,13 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
         if(out.size()>MAX_COMPRESSED)throw new IOException("Seal compressed limit");
         ContentValues v=new ContentValues();v.put("id",1);v.put("payload",out.toByteArray());v.put("sha",sha(raw));getWritableDatabase().insertOrThrow("seal",null,v);
     }
+    /** L05 read-only; missing seal, wrong market, and a pre-seal as-of are indistinguishable. */
+    public synchronized ContradictionMemory.Index contradictionMemory(String market,long asOfMs)throws Exception{
+        if(asOfMs<0||asOfMs>System.currentTimeMillis())throw new IllegalArgumentException("Invalid memory as-of");
+        String raw=payload();
+        if(raw==null)return ContradictionMemory.empty();
+        return ContradictionMemory.project(new JSONObject(raw),sha(raw.getBytes(StandardCharsets.UTF_8)),market,asOfMs);
+    }
     public synchronized byte[] exportEvidence()throws Exception{
         String s=payload();if(s==null)throw new IllegalStateException("Сначала зафиксируй итог");
         CohortAudit.verify(new JSONObject(s));
@@ -173,6 +180,7 @@ public final class ActualModelCohort extends SQLiteOpenHelper {
         JSONObject m=result.getJSONObject("metrics");for(String name:GROUPS){s.append("\n\n").append(name);JSONArray a=m.getJSONArray(name);
             for(int i=0;i<5;i++){JSONObject x=a.getJSONObject(i);s.append("\n+").append(i+1).append("м · ").append(x.getInt("issued")).append("/").append(x.getInt("scheduled")).append(" подтверждённых · ").append(x.getInt("scored")).append(" оценено · MAE ").append(x.get("mae")).append(" / база ").append(x.get("baseline_mae")).append(" · skill ").append(x.get("skill"));}
         }
+        s.append("\n\n").append(CohortAudit.pairedReport(result));
         return s.append("\n\n").append(result.getString("limits")).toString();
     }
     /** Existing sealed actual model evidence, grouped by exact build, model and horizon.

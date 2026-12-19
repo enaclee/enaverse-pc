@@ -39,6 +39,7 @@ REQUIRED = {
     "FeatureDeviceTest": {"strictFeatureFrameMatchesFrozenReplayAndRejectsFutureInputs", "liveFeatureCallerWorksOnIsolatedEngineWithoutNetwork"},
     "ResearchLedgerDeviceTest": {"archiveOnlyStateChangesAndPreserveTransitions", "evidenceBackupRoundtripAndRejectDamage"},
     "StoreDeviceTest": {
+        "reobservedBarRecoversInterruptedAvailabilityWithoutBackdating",
         "blockedBarCommitDoesNotHoldMarketMonitor","publicationWaitDoesNotHoldMarketMonitor",
         "migrationRetainsHistoryAndJournal",
         "migration2And4RetainExistingTablesAndRows",

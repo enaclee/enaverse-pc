@@ -30,7 +30,7 @@ REQUIRED = {
     "ModelLibraryDeviceTest": {"deterministicArtifactCausalFitAndOod", "libraryDagDoesNotUseTestAndRetainsDenominator", "trainOnlyOnDeviceExcludesTestAndRefusesEmpty"},
     "FrozenHoldoutDeviceTest": {"testPricesCannotAlterFitAndOverlappingTrialIsConsumed","streamingRegistryRetainsReservationsBeyondFormerLimit"},
     "WalkForwardDeviceTest": {"testPartitionMutationCannotChangeWalkForwardAndTrainIsPurged"},
-    "AdaptiveModelLifecycleDeviceTest": {"directClaimAlsoChecksScheduleAndReplayBindsTrigger"},
+    "com.enaclee.enaverse.data.AdaptiveModelLifecycleDeviceTest": {"directClaimAlsoChecksScheduleAndReplayBindsTrigger"},
     "ActualCohortDeviceTest": {"allSlotsRetainedAndSealSurvivesReopen", "commonOriginsExcludeUnmatchedAndDisputedEvidence", "cannotSealOrReplaceFuturePlan", "migrationRetainsOriginalSchedule"},
     "AtomicProvenanceDeviceTest": {"missingEvidenceRollsBackBothFamiliesAndLegacyRemainsUnknown", "v6MigrationRetainsLegacyAndV7EvidenceRoundTrips","publicationBeyondFormerCountQuotaStillCommitsAtomically"},
     "ModelAttemptDeviceTest": {"firstStatusIsImmutableAndTransitionsPersist", "filteredStatusHistoryIsObservedNotScheduled","v2UpgradeRetainsRowsAndIndexesObservedTime"},

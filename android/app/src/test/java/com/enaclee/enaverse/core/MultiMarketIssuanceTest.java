@@ -40,7 +40,7 @@ public class MultiMarketIssuanceTest {
         return new JSONObject(MultiMarketStudy.evaluate(dataset(missing, conflict), "a".repeat(64)).toString());
     }
 
-    private JSONObject last(JSONObject result) {
+    private JSONObject last(JSONObject result) throws org.json.JSONException {
         JSONArray slots = result.getJSONArray("slots");
         JSONObject slot = slots.getJSONObject(slots.length() - 1);
         assertEquals(START + ORIGIN*MIN, slot.getLong("origin"));

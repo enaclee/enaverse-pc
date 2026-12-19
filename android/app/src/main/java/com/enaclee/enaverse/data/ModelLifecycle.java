@@ -15,8 +15,8 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * A candidate is frozen before prospective collection. Missing slots are never backfilled. */
 public final class ModelLifecycle extends SQLiteOpenHelper{
     public static final String NAME="model-lifecycle.db";
-    public static final long STEP=30*MIN,GRACE=30*MIN;
-    public static final int SLOTS=672,MAX_CANDIDATES=32,CHUNK=32768,MAX_REPORT=4*1024*1024;
+    public static final long STEP=ChampionChallenger.FORWARD_STEP,GRACE=ChampionChallenger.FORWARD_GRACE;
+    public static final int SLOTS=ChampionChallenger.FORWARD_SLOTS,MAX_CANDIDATES=32,CHUNK=32768,MAX_REPORT=4*1024*1024;
     private static final long DISK_RESERVE=128L*1024*1024;
     private final File location;private final Context app;
     public ModelLifecycle(Context c){this(c,NAME);}
@@ -187,11 +187,12 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         }catch(Exception e){d.beginTransaction();try{ContentValues a=new ContentValues();a.put("state","FAILED");a.put("error",e.getClass().getSimpleName());d.update("candidates",a,"id=? AND state='OOS_RUNNING'",new String[]{id});d.update("qualifications",a,"candidate=? AND state='RUNNING'",new String[]{id});d.setTransactionSuccessful();}finally{d.endTransaction();}throw e;}
     }
     private JSONObject qualification(SQLiteDatabase d,String id,RidgeReturnModel.Fitted model)throws Exception{
-        try(Cursor c=d.rawQuery("SELECT sha,start,end FROM qualifications WHERE candidate=? AND state='SEALED'",new String[]{id})){
+        try(Cursor c=d.rawQuery("SELECT q.sha,q.start,q.end,c.created FROM qualifications q JOIN candidates c ON c.id=q.candidate WHERE q.candidate=? AND q.state='SEALED'",new String[]{id})){
             if(!c.moveToFirst())throw new IOException("OOS not sealed");JSONObject r=read(d,id,"OOS",c.getString(0));
             if(!model.sha256().equals(r.getString("artifact_sha"))||r.getLong("start")!=c.getLong(1)||r.getLong("end")!=c.getLong(2)||!"OOS_RESEARCH_ELIGIBLE".equals(r.getString("state")))throw new IOException("OOS qualification failed");
             JSONObject cal=LifecycleQualification.verifyCalibration(trainingReport(d,id),model);
-            if(!cal.toString().equals(r.getJSONObject("calibration").toString()))throw new IOException("OOS calibration identity mismatch");return r;
+            if(!cal.toString().equals(r.getJSONObject("calibration").toString()))throw new IOException("OOS calibration identity mismatch");
+            LifecycleQualification.verifySealedReplay(model,cal,c.getLong(3),System.currentTimeMillis(),r);return r;
         }
     }
     public static final class Plan{
@@ -333,7 +334,12 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         }finally{d.endTransaction();}
         frozen=null;return latestForward(p.market);
     }
-    private String forwardReport(JSONObject r)throws JSONException{return r.getString("state")+"\n"+r.getString("market")+" +"+r.getInt("horizon")+"м\nОценено "+r.getInt("scored")+"/"+r.getInt("scheduled")+"\nMAE "+r.get("mae")+" / baseline "+r.get("zero_mae")+"\nПокрытие "+r.get("coverage")+"\nDrift "+r.getJSONObject("drift").getString("state")+"\n"+r.getString("limits");}
+    private String forwardReport(JSONObject r)throws JSONException{
+        String base=r.getString("state")+"\n"+r.getString("market")+" +"+r.getInt("horizon")+"м\nОценено "+r.getInt("scored")+"/"+r.getInt("scheduled")
+            +"\nMAE "+r.get("mae")+" / baseline "+r.get("zero_mae")+"\nПокрытие "+r.get("coverage")+"\nDrift "+r.getJSONObject("drift").getString("state")+"\n"+r.getString("limits");
+        try{return base+"\n\n"+ResearchCompetition.summary(ResearchCompetition.audit(r));}
+        catch(IllegalArgumentException|JSONException bad){return base+"\n\nL07 · Сопоставимость закрытого отчёта не подтверждена.";}
+    }
     public synchronized String latestForward(String market)throws Exception{
         SQLiteDatabase d=getReadableDatabase();try(Cursor c=d.rawQuery("SELECT c.id,c.seal_sha FROM cohorts c JOIN candidates a ON a.id=c.candidate WHERE a.market=? AND c.state='SEALED' ORDER BY c.registered DESC LIMIT 1",new String[]{market})){return c.moveToFirst()?forwardReport(read(d,c.getString(0),"FORWARD",c.getString(1))):"Нет запечатанной будущей проверки";}
     }
@@ -345,13 +351,32 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         try(Cursor c=d.rawQuery("SELECT candidate,previous,revision FROM champions WHERE market=? AND horizon=?",new String[]{market,Integer.toString(h)})){return c.moveToFirst()?new Champion(c.getString(0),c.getString(1),c.getLong(2)):new Champion(null,null,0);}
     }
     public synchronized Champion champion(String market,int h){return champion(getReadableDatabase(),market,h);}
-    private JSONObject forward(SQLiteDatabase d,String id)throws Exception{
-        try(Cursor c=d.rawQuery("SELECT id,seal_sha FROM cohorts WHERE candidate=? AND state='SEALED'",new String[]{id})){if(!c.moveToFirst())throw new IOException("No sealed shadow");JSONObject r=read(d,c.getString(0),"FORWARD",c.getString(1));if(!id.equals(r.getString("candidate")))throw new IOException("Shadow candidate binding");return r;}
+    private JSONObject forward(SQLiteDatabase d,String id,String market,int horizon)throws Exception{
+        try(Cursor c=d.rawQuery("SELECT c.id,c.seal_sha,c.start,c.end,c.comparator,c.revision,c.registered,a.market,a.horizon,a.build FROM cohorts c JOIN candidates a ON a.id=c.candidate WHERE c.candidate=? AND c.state='SEALED'",new String[]{id})){
+            if(!c.moveToFirst())throw new IOException("No sealed shadow");
+            String cohort=c.getString(0),sealSha=c.getString(1),comparator=c.getString(4),build=c.getString(9);
+            long start=c.getLong(2),end=c.getLong(3),revision=c.getLong(5),registered=c.getLong(6);
+            if(!market.equals(c.getString(7))||horizon!=c.getInt(8)||registered<=0||start!=(registered/STEP+2)*STEP
+                ||!hash(id+":"+start+":"+end+":"+comparator+":"+revision).equals(cohort)||c.moveToNext())
+                throw new IOException("Shadow registry scope mismatch");
+            JSONObject report=read(d,cohort,"FORWARD",sealSha);
+            if(!ChampionChallenger.forwardBinding(report,cohort,id,market,horizon,build,start,end,comparator,revision))
+                throw new IOException("Shadow evidence identity mismatch");
+            JSONObject competition=ResearchCompetition.audit(report);
+            if(comparator==null){
+                if(!"BASELINE_ONLY".equals(competition.optString("state")))throw new IOException("No verified comparison with persistence");
+            }else if(!"DESCRIPTIVE_PAIRED".equals(competition.optString("state"))
+                    ||!artifact(d,comparator).sha256().equals(competition.optString("incumbent_artifact_sha"))){
+                throw new IOException("No verified same-origin comparator evidence");
+            }
+            return report;
+        }
     }
     /** Transactional pointer primitive, callable only after the evidence/approval gate.
      * Package visibility permits an isolated database CAS fixture without synthetic production evidence. */
     static void writeReference(SQLiteDatabase d,String market,int h,Champion expected,ContentValues v)throws IOException{
-        if(!d.inTransaction()||expected.revision<0||v.getAsLong("revision")!=expected.revision+1)throw new IOException("Invalid reference transaction");
+        Long next=v.getAsLong("revision");
+        if(!d.inTransaction()||!ChampionChallenger.revisionMatches(expected.revision,expected.revision)||next==null||next!=expected.revision+1)throw new IOException("Invalid reference transaction");
         if(expected.id==null){v.put("market",market);v.put("horizon",h);d.insertOrThrow("champions",null,v);}
         else if(d.update("champions",v,"market=? AND horizon=? AND revision=? AND candidate=?",new String[]{market,Integer.toString(h),Long.toString(expected.revision),expected.id})!=1)throw new IOException("Reference race");
     }
@@ -362,24 +387,29 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             if(plan()!=null)throw new IOException("Freeze reference during shadow");
             Champion current=champion(d,market,h);if(!ChampionChallenger.revisionMatches(current.revision,expected))throw new IOException("Reference revision changed");
             String id;try(Cursor c=d.rawQuery("SELECT id FROM candidates WHERE market=? AND horizon=? AND state='RESEARCH_REVIEW_REQUIRED' AND build=? ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(h),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No eligible research challenger");id=c.getString(0);}
-            RidgeReturnModel.Fitted model=artifact(d,id);JSONObject q=qualification(d,id,model),f=forward(d,id);verifyDevelopment(datasets(),model,trainingReport(d,id));
+            RidgeReturnModel.Fitted model=artifact(d,id);JSONObject q=qualification(d,id,model),f=forward(d,id,market,h);verifyDevelopment(datasets(),model,trainingReport(d,id));
             if(f.getLong("reference_revision")!=expected||!ChampionChallenger.eligible(q,f,model.sha256(),current.id))throw new IOException("Evidence or matched challenger gate failed");
             ContentValues v=new ContentValues();v.put("candidate",id);v.put("previous",current.id);v.put("revision",expected+1);
             writeReference(d,market,h,current,v);
-            event(d,id,"RESEARCH_REFERENCE_SELECTED","revision="+(expected+1)+"; explicit owner approval",System.currentTimeMillis());d.setTransactionSuccessful();return "Исследовательский champion: "+id+" · revision "+(expected+1)+"\nProduction не изменён.";
+            event(d,id,"RESEARCH_REFERENCE_SELECTED",referenceEvent(current.id,id,expected+1,model,f),System.currentTimeMillis());d.setTransactionSuccessful();return "Исследовательский champion: "+id+" · revision "+(expected+1)+"\nProduction не изменён.";
         }finally{d.endTransaction();}
     }
     public synchronized String rollbackResearchChampion(String market,int h,long expected,boolean approved)throws Exception{
         if(!approved)throw new IOException("Owner approval required");SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
             if(plan()!=null)throw new IOException("Freeze reference during shadow");
-            Champion c=champion(d,market,h);if(c.previous==null||!ChampionChallenger.revisionMatches(c.revision,expected))throw new IOException("No verified previous reference or stale revision");
-            RidgeReturnModel.Fitted model=artifact(d,c.previous);JSONObject q=qualification(d,c.previous,model),f=forward(d,c.previous);verifyDevelopment(datasets(),model,trainingReport(d,c.previous));
+            Champion c=champion(d,market,h);if(c.previous==null||c.previous.equals(c.id)||!ChampionChallenger.revisionMatches(c.revision,expected))throw new IOException("No verified previous reference or stale revision");
+            RidgeReturnModel.Fitted model=artifact(d,c.previous);JSONObject q=qualification(d,c.previous,model),f=forward(d,c.previous,market,h);verifyDevelopment(datasets(),model,trainingReport(d,c.previous));
             if(!ChampionChallenger.eligible(q,f,model.sha256(),f.isNull("comparator")?null:f.getString("comparator")))throw new IOException("Previous evidence invalid");
             ContentValues v=new ContentValues();v.put("candidate",c.previous);v.putNull("previous");v.put("revision",expected+1);
             writeReference(d,market,h,c,v);
-            event(d,c.previous,"RESEARCH_REFERENCE_ROLLBACK","from="+c.id+"; revision="+(expected+1),System.currentTimeMillis());d.setTransactionSuccessful();return "Возврат к проверенному исследовательскому артефакту "+c.previous+"\nProduction не изменён.";
+            event(d,c.previous,"RESEARCH_REFERENCE_ROLLBACK",referenceEvent(c.id,c.previous,expected+1,model,f),System.currentTimeMillis());d.setTransactionSuccessful();return "Возврат к проверенному исследовательскому артефакту "+c.previous+"\nProduction не изменён.";
         }finally{d.endTransaction();}
+    }
+    private static String referenceEvent(String from,String to,long revision,RidgeReturnModel.Fitted model,JSONObject forward)throws JSONException{
+        return new JSONObject().put("from",from==null?JSONObject.NULL:from).put("to",to).put("revision",revision)
+            .put("artifact_sha",model.sha256()).put("forward_cohort",forward.getString("cohort"))
+            .put("owner_approved",true).put("production",false).toString();
     }
     /** Fail closed: no locally manufactured independent certification. No existing production artifact is replaced. */
     public synchronized String promotionStatus(String market,int h){

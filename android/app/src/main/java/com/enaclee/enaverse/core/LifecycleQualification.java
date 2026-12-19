@@ -85,5 +85,10 @@ public final class LifecycleQualification{
             .put("raw_interval_score",n==0?JSONObject.NULL:rawInterval/n).put("expanded_interval_score",n==0?JSONObject.NULL:interval/n).put("statistics",evidence)
             .put("external_attestation",false).put("promotion_allowed",false).put("limits","Frozen artifact evaluated on a fixed later window with recorded availability. Historical replay, not actually committed future predictions; local qualification only.");
     }
+    /** Reproduce a sealed historical report from its frozen source slice, without reopening the live Store. */
+    public static JSONObject verifySealedReplay(RidgeReturnModel.Fitted model, JSONObject verifiedCalibration,
+            long registeredAt, long asOf, JSONObject sealed)throws JSONException{
+        return SealedQualificationReplay.verify(model,verifiedCalibration,registeredAt,asOf,sealed);
+    }
     private static double score(double y,double lo,double hi){return hi-lo+10*Math.max(0,lo-y)+10*Math.max(0,y-hi);}
 }

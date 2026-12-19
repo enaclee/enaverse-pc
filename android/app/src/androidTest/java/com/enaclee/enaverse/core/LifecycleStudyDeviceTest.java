@@ -50,15 +50,79 @@ public class LifecycleStudyDeviceTest{
         JSONObject r=LifecycleQualification.evaluate(m,cal,registered,start,end,end+LifecycleQualification.GRACE,Collections.emptyMap());
         assertEquals("OOS_INSUFFICIENT",r.getString("state"));assertEquals(LifecycleQualification.SLOTS,r.getJSONArray("slots").length());assertEquals(0,r.getInt("scored"));
         assertFalse(ChampionChallenger.eligible(r,null,m.sha256(),null));assertFalse(ChampionChallenger.productionAllowed());
+        // Rebase one deterministically issued synthetic fixture window beyond registration.
+        // This tests Android JSON round-trip and exact chronology, not performance or source discovery.
+        JSONArray development=a.getJSONArray("slots");long sourceOrigin=0;
+        for(int i=0;i<development.length()&&sourceOrigin==0;i++){
+            JSONObject row=development.getJSONObject(i);
+            if("SCORED".equals(row.getString("state")))sourceOrigin=row.getLong("origin");
+        }
+        assertTrue("fixture must have a known in-distribution window",sourceOrigin>0);
+        Map<Long,ResearchDataset.Row> frozen=new TreeMap<>();
+        for(ResearchDataset.Row row:fixture(T,false,false,false).rows()){
+            Market.Bar old=row.bar;
+            if(old.t<sourceOrigin-LifecycleStudy.LOOKBACK*MIN||old.t>sourceOrigin)continue;
+            long t=start+old.t-sourceOrigin;
+            Market.Bar bar=new Market.Bar(t,old.o,old.h,old.l,old.c,old.v);
+            frozen.put(t,new ResearchDataset.Row(bar,"WS_CONFIRMED",t+MIN,t+MIN+5,0));
+        }
+        assertEquals(LifecycleStudy.LOOKBACK+1,frozen.size());
+        long sealedAt=end+LifecycleQualification.GRACE;
+        JSONObject report=new JSONObject(LifecycleQualification.evaluate(m,cal,registered,start,end,sealedAt,frozen).toString());
+        assertEquals(1,report.getInt("scored"));
+        assertEquals("REPRODUCED_LOCAL_HISTORICAL_ONLY",LifecycleQualification.verifySealedReplay(m,cal,registered,sealedAt,report).getString("state"));
+        report.getJSONArray("slots").getJSONObject(0).put("available",sealedAt+1);
+        try{LifecycleQualification.verifySealedReplay(m,cal,registered,sealedAt,report);fail("Replay accepted a label from the future");}
+        catch(IllegalArgumentException expected){}
+
+    }
+    private static JSONObject referenceFixture(boolean shadow,long start,int n)throws Exception{
+        long step=shadow?ChampionChallenger.FORWARD_STEP:LifecycleQualification.STEP;
+        int scheduled=shadow?ChampionChallenger.FORWARD_SLOTS:LifecycleQualification.SLOTS;
+        long end=start+scheduled*step,cutoff=end+30*MIN;
+        JSONArray slots=new JSONArray();
+        for(int i=0;i<scheduled;i++){
+            long origin=start+i*step;
+            JSONObject row=new JSONObject().put("origin",origin).put("state",i<n?"SCORED":"INPUT_UNAVAILABLE");
+            if(i<n){
+                row.put("actual",2);
+                if(shadow)row.put("confirmed",origin+6000).put("target_available",origin+MIN+1).put("target_received",origin+MIN);
+                else row.put("available",origin+MIN+1);
+            }
+            slots.put(row);
+        }
+        return new JSONObject().put("version",shadow?ChampionChallenger.FORWARD_VERSION:LifecycleQualification.VERSION)
+            .put("artifact_sha",H).put("market",M).put("horizon",1)
+            .put("state",shadow?"RESEARCH_REVIEW_REQUIRED":"OOS_RESEARCH_ELIGIBLE")
+            .put("start",start).put("end",end).put("cutoff",cutoff).put(shadow?"sealed_at":"evaluated_at",cutoff)
+            .put("scheduled",scheduled).put("issued",n).put("scored",n).put("slots",slots).put("promotion_allowed",false);
     }
     @Test public void researchChampionGateRejectsWeakOrUnmatchedEvidence()throws Exception{
-        JSONObject q=new JSONObject().put("artifact_sha",H).put("state","OOS_RESEARCH_ELIGIBLE").put("end",T);
-        JSONObject f=new JSONObject().put("artifact_sha",H).put("state","RESEARCH_REVIEW_REQUIRED").put("start",T+MIN).put("scored",400).put("drift",new JSONObject().put("state","NO_WARNING")).put("mean_calc_ms",20).put("coverage",.8).put("comparator",JSONObject.NULL);
-        assertTrue(ChampionChallenger.eligible(q,f,H,null));assertFalse(ChampionChallenger.eligible(q,f,H,"old"));
-        f.put("comparator","old").put("paired_champion",new JSONObject().put("n",400).put("candidate_mae",1).put("champion_mae",2).put("diagnostics",new JSONObject().put("state","REPLICATION_REQUIRED")));
-        assertTrue(ChampionChallenger.eligible(q,f,H,"old"));assertFalse(ChampionChallenger.eligible(q,f,H,"other"));
-        f.getJSONObject("paired_champion").put("candidate_mae",2);assertFalse(ChampionChallenger.eligible(q,f,H,"old"));
-        f.put("comparator",JSONObject.NULL).put("scored",30);assertFalse(ChampionChallenger.eligible(q,f,H,null));assertFalse(ChampionChallenger.productionAllowed());
+        String old=TestStrings.repeat('b',64),candidate=TestStrings.repeat('c',64),cohort=TestStrings.repeat('d',64),build=TestStrings.repeat('e',40);
+        JSONObject q=referenceFixture(false,LifecycleQualification.startAfter(T),350).put("registered",T);
+        long start=q.getLong("end")+ChampionChallenger.FORWARD_STEP;
+        JSONObject f=referenceFixture(true,start,400).put("drift",new JSONObject().put("state","NO_WARNING")).put("mean_calc_ms",20).put("coverage",.8)
+            .put("comparator",JSONObject.NULL).put("reference_revision",0).put("paired_champion",new JSONObject().put("n",0))
+            .put("cohort",cohort).put("candidate",candidate).put("build",build);
+        assertTrue(ChampionChallenger.eligible(q,f,H,null)); assertFalse(ChampionChallenger.eligible(q,f,H,old));
+        assertTrue(ChampionChallenger.forwardBinding(f,cohort,candidate,M,1,build,start,f.getLong("end"),null,0));
+        assertFalse(ChampionChallenger.forwardBinding(f,cohort,candidate,"linear:ETHUSDT",1,build,start,f.getLong("end"),null,0));
+        assertFalse(ChampionChallenger.forwardBinding(f,cohort,candidate,M,2,build,start,f.getLong("end"),null,0));
+        assertFalse(ChampionChallenger.forwardBinding(f,cohort,candidate,M,1,build,start+MIN,f.getLong("end"),null,0));
+        f.remove("comparator"); assertFalse(ChampionChallenger.eligible(q,f,H,null));f.put("comparator",JSONObject.NULL);
+        f.put("issued",399); assertFalse(ChampionChallenger.eligible(q,f,H,null));f.put("issued",400);
+        f.put("scored",399); assertFalse(ChampionChallenger.eligible(q,f,H,null));f.put("scored",400);
+        long cutoff=f.getLong("cutoff");f.put("sealed_at",cutoff-1);assertFalse(ChampionChallenger.eligible(q,f,H,null));f.put("sealed_at",cutoff);
+        JSONObject overlap=referenceFixture(true,q.getLong("end"),400).put("drift",new JSONObject().put("state","NO_WARNING"))
+            .put("mean_calc_ms",20).put("coverage",.8).put("comparator",JSONObject.NULL).put("reference_revision",0).put("paired_champion",new JSONObject().put("n",0));
+        assertFalse(ChampionChallenger.eligible(q,overlap,H,null));
+        JSONObject row=f.getJSONArray("slots").getJSONObject(0);row.put("target_available",cutoff+1);assertFalse(ChampionChallenger.eligible(q,f,H,null));row.put("target_available",start+MIN+1);
+        f.put("comparator",old).put("reference_revision",1).put("paired_champion",new JSONObject().put("n",400).put("candidate_mae",1).put("champion_mae",2)
+            .put("diagnostics",new JSONObject().put("state","REPLICATION_REQUIRED").put("promotion_allowed",false).put("scheduled",672).put("issued",400).put("scored",400)));
+        assertTrue(ChampionChallenger.eligible(q,f,H,old));assertFalse(ChampionChallenger.eligible(q,f,H,candidate));
+        f.getJSONObject("paired_champion").put("n",401);assertFalse(ChampionChallenger.eligible(q,f,H,old));
+        f.getJSONObject("paired_champion").put("n",400).put("candidate_mae",2);assertFalse(ChampionChallenger.eligible(q,f,H,old));
+        assertFalse(ChampionChallenger.revisionMatches(Long.MAX_VALUE,Long.MAX_VALUE));assertFalse(ChampionChallenger.productionAllowed());
     }
     @Test public void controlledDriftAndDelayedLabels()throws Exception{
         List<DriftMonitor.Row> rows=new ArrayList<>();long step=30*MIN,split=T+336*step,now=T+672*step;

@@ -54,6 +54,12 @@ public class ModelLifecycleDeviceTest{
                 db.beginTransaction();try{ModelLifecycle.writeReference(db,market,1,first,b);db.setTransactionSuccessful();}finally{db.endTransaction();}
                 db.beginTransaction();try{try{ModelLifecycle.writeReference(db,market,1,first,b);fail();}catch(IOException expected){}}finally{db.endTransaction();}
                 ModelLifecycle.Champion second=other.champion(market,1);assertEquals("fixture-b",second.id);
+                try{l.rollbackResearchChampion(market,1,second.revision,false);fail("Rollback accepted without approval");}
+                catch(IOException expected){assertTrue(expected.getMessage().contains("Owner approval"));}
+                try{l.rollbackResearchChampion(market,1,second.revision,true);fail("Rollback accepted without artifact evidence");}
+                catch(IOException expected){assertTrue(expected.getMessage().contains("artifact unavailable"));}
+                ModelLifecycle.Champion unchanged=other.champion(market,1);
+                assertEquals("fixture-b",unchanged.id);assertEquals("fixture-a",unchanged.previous);assertEquals(2,unchanged.revision);
                 android.content.ContentValues r=new android.content.ContentValues();r.put("candidate",second.previous);r.putNull("previous");r.put("revision",3L);
                 db.beginTransaction();try{ModelLifecycle.writeReference(db,market,1,second,r);db.setTransactionSuccessful();}finally{db.endTransaction();}
             }

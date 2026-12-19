@@ -154,6 +154,8 @@ jobs:
       - name: Incremental backup and reconstruction fixture
         if: steps.signing.outputs.preview_only != 'true'
         run: python3 android/tools/incremental_backup.py --self-test
+      - name: Check APK delivery verifier
+        run: python3 android/tools/check_candidate_delivery.py --self-test
       - name: Check instrumentation result validator
         if: steps.signing.outputs.preview_only != 'true'
         run: python3 android/tools/check_instrumentation.py --self-test

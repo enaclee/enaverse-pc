@@ -124,7 +124,7 @@ public final class Store extends SQLiteOpenHelper {
     private static ContentValues barValues(String id,Market.Bar b){ContentValues v=new ContentValues();v.put("m",id);v.put("t",b.t);v.put("o",b.o);v.put("h",b.h);v.put("l",b.l);v.put("c",b.c);v.put("v",b.v);return v;}
     private static boolean sameBar(Market.Bar a,Market.Bar b){return a.o==b.o&&a.h==b.h&&a.l==b.l&&a.c==b.c&&a.v==b.v;}
     private WriteResult writeInternal(String id,Collection<Market.Bar> bars,BarSource source,long received,long published){
-        NavigableMap<Long,Market.Bar> canonical=new TreeMap<>();List<Long> observed=new ArrayList<>();int inserted=0,conflicts=0;NavigableSet<Long> disputed=new TreeSet<>();
+        NavigableMap<Long,Market.Bar> canonical=new TreeMap<>();List<Long> observed=new ArrayList<>(),reobserved=new ArrayList<>();int inserted=0,conflicts=0;NavigableSet<Long> disputed=new TreeSet<>();
         if(bars.isEmpty())return new WriteResult(canonical,0,0);
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
@@ -134,10 +134,16 @@ public final class Store extends SQLiteOpenHelper {
                     inserted++;canonical.put(b.t,b);
                     if(source!=null){ContentValues meta=new ContentValues();meta.put("m",id);meta.put("t",b.t);meta.put("source",source.name());meta.put("received_at",received);if(published>0)meta.put("published_at",published);d.insertOrThrow("bar_lineage",null,meta);observed.add(b.t);}
                 }else{
-                    Market.Bar saved;
-                    try(Cursor c=d.rawQuery("SELECT o,h,l,c,v FROM bars WHERE m=? AND t=?",new String[]{id,Long.toString(b.t)})){if(!c.moveToFirst())throw new IllegalStateException("Missing canonical bar");saved=new Market.Bar(b.t,c.getDouble(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4));}
+                    Market.Bar saved;boolean pendingLineage;
+                    try(Cursor c=d.rawQuery("SELECT b.o,b.h,b.l,b.c,b.v,l.received_at,l.available_at FROM bars b LEFT JOIN bar_lineage l ON l.m=b.m AND l.t=b.t WHERE b.m=? AND b.t=?",new String[]{id,Long.toString(b.t)})){
+                        if(!c.moveToFirst())throw new IllegalStateException("Missing canonical bar");
+                        saved=new Market.Bar(b.t,c.getDouble(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4));
+                        pendingLineage=!c.isNull(5)&&c.isNull(6)&&c.getLong(5)>=b.t+Market.MIN&&c.getLong(5)<=received;
+                    }
                     canonical.put(b.t,saved);
-                    if(!sameBar(saved,b)&&source!=null){
+                    boolean identical=sameBar(saved,b);
+                    if(source!=null&&identical&&pendingLineage)reobserved.add(b.t);
+                    if(!identical&&source!=null){
                         conflicts++;disputed.add(b.t);
                         d.execSQL("INSERT OR IGNORE INTO bar_conflicts(m,t,n,first_seen,last_seen,source,o,h,l,c,v) VALUES(?,?,0,?,?,?,?,?,?,?,?)",new Object[]{id,b.t,received,received,source.name(),b.o,b.h,b.l,b.c,b.v});
                         d.execSQL("UPDATE bar_conflicts SET n=n+1,last_seen=max(last_seen,?),source=CASE WHEN ?>=last_seen THEN ? ELSE source END,o=CASE WHEN ?>=last_seen THEN ? ELSE o END,h=CASE WHEN ?>=last_seen THEN ? ELSE h END,l=CASE WHEN ?>=last_seen THEN ? ELSE l END,c=CASE WHEN ?>=last_seen THEN ? ELSE c END,v=CASE WHEN ?>=last_seen THEN ? ELSE v END WHERE m=? AND t=?",new Object[]{received,received,source.name(),received,b.o,received,b.h,received,b.l,received,b.c,received,b.v,id,b.t});
@@ -153,10 +159,17 @@ public final class Store extends SQLiteOpenHelper {
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
         // Timestamp only after successful bar transaction: store-readable, not exchange availability.
-        // Crash before this second transaction leaves NULL and is excluded from point-in-time studies.
-        if(!observed.isEmpty()){
+        // After a crash, only an exact observed retry can confirm availability now; never backdate it.
+        if(!observed.isEmpty()||!reobserved.isEmpty()){
             long available=System.currentTimeMillis();
-            if(available>=received){d.beginTransaction();try{for(long t:observed)d.execSQL("UPDATE bar_lineage SET available_at=? WHERE m=? AND t=? AND available_at IS NULL",new Object[]{available,id,t});d.setTransactionSuccessful();}finally{d.endTransaction();}}
+            if(available>=received){
+                d.beginTransaction();
+                try{
+                    for(long t:observed)d.execSQL("UPDATE bar_lineage SET available_at=? WHERE m=? AND t=? AND available_at IS NULL",new Object[]{available,id,t});
+                    for(long t:reobserved)d.execSQL("UPDATE bar_lineage SET available_at=? WHERE m=? AND t=? AND available_at IS NULL AND source IN ('WS_CONFIRMED','REST_HISTORY','REST_RESEARCH') AND NOT EXISTS(SELECT 1 FROM bar_conflicts WHERE m=? AND t=?)",new Object[]{available,id,t,id,t});
+                    d.setTransactionSuccessful();
+                }finally{d.endTransaction();}
+            }
         }
         if(source!=null)resolveObserved(d,id);
         WriteResult result=new WriteResult(canonical,inserted,conflicts);result.conflicting.addAll(disputed);return result;

@@ -14,6 +14,37 @@ import static com.enaclee.enaverse.core.Market.*;
 public class StoreDeviceTest{
     static final long T=1800000000000L;
     static Bar bar(long t,double c){return new Bar(t,c,c*1.001,c*.999,c,1);}
+    @Test public void reobservedBarRecoversInterruptedAvailabilityWithoutBackdating(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String name="lineage-retry-"+UUID.randomUUID()+".db",id="linear:BTCUSDT";
+        long t=System.currentTimeMillis()/MIN*MIN-5*MIN;
+        Bar pending=bar(t,100),legacy=bar(t+MIN,101),conflicted=bar(t+2*MIN,102),newerReceipt=bar(t+3*MIN,103);
+        try(Store store=new Store(c,name)){
+            store.write(id,Arrays.asList(pending,legacy,conflicted,newerReceipt));
+            SQLiteDatabase db=store.getWritableDatabase();
+            for(Bar b:Arrays.asList(pending,conflicted,newerReceipt))db.execSQL(
+                "INSERT INTO bar_lineage(m,t,source,received_at,published_at) VALUES(?,?,?,?,?)",
+                new Object[]{id,b.t,"WS_CONFIRMED",b.t+MIN+2,b.t+MIN+1});
+            assertEquals(ReplayWindow.Quality.UNKNOWN_LINEAGE,store.prospectiveRow(id,t).quality(Long.MAX_VALUE));
+            long retry=System.currentTimeMillis();
+            Store.WriteResult result=store.writeObserved(id,Arrays.asList(pending,legacy,conflicted,bar(conflicted.t,200)),Store.BarSource.REST_HISTORY,retry,0);
+            assertEquals(0,result.inserted);
+            assertEquals(1,result.conflicts);
+            ResearchDataset.Row recovered=store.prospectiveRow(id,t);
+            assertEquals("WS_CONFIRMED",recovered.source);
+            assertEquals(t+MIN+2,recovered.received);
+            assertTrue(recovered.available>=retry);
+            assertEquals(ReplayWindow.Quality.LATE,recovered.quality(retry-1));
+            assertEquals(ReplayWindow.Quality.ELIGIBLE,recovered.quality(recovered.available));
+            assertEquals(0,store.prospectiveRow(id,legacy.t).available);
+            assertEquals(0,store.prospectiveRow(id,conflicted.t).available);
+            assertEquals(102,store.prospectiveRow(id,conflicted.t).bar.c,0);
+            store.writeObserved(id,Collections.singletonList(newerReceipt),Store.BarSource.REST_HISTORY,newerReceipt.t+MIN+1,0);
+            assertEquals(0,store.prospectiveRow(id,newerReceipt.t).available);
+            store.writeObserved(id,Collections.singletonList(pending),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
+            assertEquals(recovered.available,store.prospectiveRow(id,t).available);
+        }finally{c.deleteDatabase(name);}
+    }
     @Test public void blockedBarCommitDoesNotHoldMarketMonitor()throws Exception{
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String prefix="engine-commit-fixture-"+UUID.randomUUID(),market="linear:BTCUSDT";

@@ -15,8 +15,8 @@ import com.enaclee.enaverse.core.AutoScalp;
 public final class ResearchZip{
     private static final long RESERVE=128L*1024*1024;
     private static final int MAX_ENTRIES=4096, MAX_MANIFEST_BYTES=4*1024*1024;
-    private static final String[][] DBS={{"02_market","enacore7.db"},{"02_market",MarketObservationArchive.NAME},{"03_forecasts","model-attempts.db"},{"03_forecasts",ScenarioEventJournal.NAME},{"03_forecasts","prospective-validation.db"},{"03_forecasts","actual-model-cohort.db"},{"04_research","research-evidence.db"},{"04_research","hypothesis-research.db"},{"04_research","holdout-registry.db"},{"04_research","model-lifecycle.db"},{"04_research","regime-observed.db"},{"12_long_term",LongTermEvidence.NAME}};
-    private static final String[][] DIRS={{"05_datasets","research-datasets"},{"06_reports","walk-forward"},{"06_reports","multi-market-research"},{"06_reports","hypothesis-multi"},{"07_events","event-captures"},{"08_features",AutomaticFeatureArchive.DIR},{"09_live_pressure",LivePressureArchive.DIR},{"10_learning",AutoScalpMemory.DIR},{"11_quality",MarketQualityFile.DIR}};
+    private static final String[][] DBS={{"02_market","enacore7.db"},{"02_market",MarketObservationArchive.NAME},{"03_forecasts","model-attempts.db"},{"03_forecasts",ScenarioEventJournal.NAME},{"03_forecasts","prospective-validation.db"},{"03_forecasts","actual-model-cohort.db"},{"04_research","research-evidence.db"},{"04_research","hypothesis-research.db"},{"04_research","holdout-registry.db"},{"04_research","model-lifecycle.db"},{"04_research",BackgroundResearch.NAME},{"04_research","regime-observed.db"},{"12_long_term",LongTermEvidence.NAME}};
+    private static final String[][] DIRS={{"05_datasets","research-datasets"},{"06_reports","walk-forward"},{"06_reports","multi-market-research"},{"06_reports","hypothesis-multi"},{"07_events","event-captures"},{"08_features",AutomaticFeatureArchive.DIR},{"09_live_pressure",LivePressureArchive.DIR},{"10_learning",AutoScalpMemory.LEGACY_DIR},{"10_learning",AutoScalpMemory.DIR},{"11_quality",MarketQualityFile.DIR}};
     private ResearchZip(){}
     private static void cancel()throws IOException{if(Thread.currentThread().isInterrupted())throw new IOException("Экспорт прерван");}
     private static String hex(byte[] b){return ResearchBackup.hex(b);}
@@ -164,6 +164,10 @@ public final class ResearchZip{
                 Arrays.sort(files,Comparator.comparing(File::getName));for(File f:files){String n=f.getName();if(!f.isFile()||!n.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,170}\\.(end|enmkt|enc|protocol|result|cost|json|jsonl)")||n.contains("..")){w.excluded(pair[1]+"/"+n+" (не завершён или не поддерживается)");continue;}w.file(pair[0]+"/"+pair[1]+"/"+n,f);}
             }
             w.text("01_snapshot/evidence-contract.json",new JSONObject().put("schema","evidence-contract-v1")
+                .put("target_policy",com.enaclee.enaverse.core.TargetQuotes.POLICY)
+                .put("specialists_version",com.enaclee.enaverse.core.MinuteSpecialists.VERSION)
+                .put("specialists_scope","Live non-overlapping 60 s research. Matched errors use the same origins as current and flat. Old checkpoints are retained separately.")
+                .put("cohorts","Automatic series use forecast target markets. Series, observations and sealed reports are keyed by plan in actual-model-cohort.db.")
                 .put("comparison_policy",com.enaclee.enaverse.core.MinuteContest.VERSION)
                 .put("comparison_scope","Live ready non-overlap 60 s only, frozen at origin. No effect on chart. Summaries by market and price regime.")
                 .put("missing_inputs","input_gap records the first failed condition for a sample, not the outcome of an earlier forecast.")

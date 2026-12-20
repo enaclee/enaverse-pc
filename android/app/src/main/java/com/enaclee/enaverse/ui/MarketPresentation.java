@@ -229,6 +229,50 @@ public final class MarketPresentation{
             default:return "Проверка ещё не началась";
         }
     }
+    private static String specialistName(MinuteSpecialists.Model m){
+        switch(m){
+            case PRICE:return "Цена";
+            case ORDER_FLOW:return "Поток сделок";
+            case LIQUIDITY:return "Ликвидность";
+            case CROSS_MARKET:return "Связи рынков";
+            case SPOT_PERPETUAL:return "Спот и контракт";
+            case REGIME:return "Режим рынка";
+            case ERROR:return "Контроль ошибок";
+            case META:return "Общая оценка";
+            default:throw new AssertionError(m);
+        }
+    }
+    private static void appendSpecialists(StringBuilder text,JSONObject ticket,long now){
+        if(ticket==null||!MinuteSpecialists.VERSION.equals(ticket.optString("version")))return;
+        JSONObject models=ticket.optJSONObject("models");
+        if(models==null)return;
+        long age=now-ticket.optLong("origin",now);
+        text.append("\n\nИсследования на 60 с");
+        if(age>=0)text.append(" · ").append(age/1000).append(" с назад");
+        text.append("\nПамять рынка, включая прошлые сеансы. Результаты не меняют линию прогноза.");
+        for(MinuteSpecialists.Model m:MinuteSpecialists.Model.values()){
+            JSONObject r=models.optJSONObject(m.name());
+            if(r==null)continue;
+            text.append("\n").append(specialistName(m)).append(" · ");
+            switch(r.optString("state")){
+                case "COLLECTING":text.append("обучение");break;
+                case "SHADOW":text.append("проверка");break;
+                case "DEGRADED":text.append("ошибка выше контрольной");break;
+                default:text.append("нет входных данных");
+            }
+            text.append(" · примеров ").append(r.optInt("train_n"));
+        }
+        JSONObject meta=models.optJSONObject("META");
+        if(meta==null)return;
+        int n=meta.optInt("matched_n");
+        double mae=meta.optDouble("mae_bps"),base=meta.optDouble("matched_current_mae_bps"),
+            flat=meta.optDouble("matched_flat_mae_bps");
+        if(n>0&&Double.isFinite(mae)&&Double.isFinite(base)&&Double.isFinite(flat))
+            text.append(String.format(Locale.US,"\n\nСредняя ошибка на одних и тех же минутах (%d), б.п.\nОбщая оценка %.3f · основная %.3f · без сдвига %.3f",n,mae,base,flat));
+        JSONObject fit=ticket.optJSONObject("calibration");
+        if(fit!=null)text.append("\nКалибровка вероятностей · проверено ").append(fit.optInt("scored_n"))
+                .append(" из ").append(fit.optInt("n"));
+    }
     public static String modelReview(JSONArray rows,String market,long now)throws JSONException{
         JSONObject row=null;
         for(int i=0;i<rows.length();i++)if(market.equals(rows.getJSONObject(i).optString("market"))){
@@ -274,6 +318,7 @@ public final class MarketPresentation{
                         part.getDouble("adaptive_mae_bps"),part.getDouble("adaptive_matched_flat_mae_bps")));
             }
         }
+        appendSpecialists(text,row.optJSONObject("last_specialists"),now);
         long missed=row.optLong("no_input");
         text.append("\n\nСнимки примерно каждые 5 с\nНе хватило данных · ").append(missed).append(" из ").append(row.optLong("samples"));
         JSONObject reasons=row.optJSONObject("no_input_reasons");
@@ -282,7 +327,7 @@ public final class MarketPresentation{
             if(misses>0)text.append("\n").append(reasonName(reason.name())).append(" · ").append(misses);
         }
         text.append("\n\nНе удалось проверить прогноз в срок · ").append(score.optInt("missing"));
-        return text.append("\n\nДля нового расчёта нужны сделки и стакан. Для проверки прошлого прогноза может хватить свежей цены.\n\nМинуты не перекрываются. Для каждого режима и модели берём последние 40 сравнимых минут за сутки. На первых 20 выбираем вариант, на следующих 20 проверяем. Фоновая проверка не меняет линию на графике.").toString();
+        return text.append("\n\nДля нового расчёта нужны сделки и стакан. Для проверки берём первую подходящую котировку, опубликованную с момента цели и принятую в пределах 6,5 с.\n\nМинуты не перекрываются. В сравнении по режимам берём последние 40 сопоставимых минут за сутки. На первых 20 выбираем вариант, на следующих 20 проверяем. Фоновая проверка не меняет линию на графике.").toString();
     }
     public static String contextNote(Engine.View view,long now){
         if(view.flowContext==null||!view.flowContext.fresh(now)||!view.analysisPause.isEmpty()

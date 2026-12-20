@@ -265,9 +265,12 @@ public class StoreDeviceTest{
             assertEquals(1,s.writeObserved(id,Collections.singletonList(bar(t,100)),Store.BarSource.WS_CONFIRMED,now,now-1).inserted);
             long available;try(Cursor r=s.getReadableDatabase().rawQuery("SELECT received_at,published_at,available_at FROM bar_lineage",null)){assertTrue(r.moveToFirst());assertEquals(now,r.getLong(0));assertEquals(now-1,r.getLong(1));assertFalse(r.isNull(2));available=r.getLong(2);assertTrue(available>=now);}
             assertTrue(s.loadAsOf(id,now-1,10).isEmpty());assertEquals(1,s.loadAsOf(id,available,10).size());
+            long beforeConflict=s.conflictRevision();
             Store.WriteResult conflict=s.writeObserved(id,Collections.singletonList(bar(t,999)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0);
+            assertEquals(beforeConflict+1,s.conflictRevision());
             assertEquals(1,conflict.conflicts);assertEquals(100,conflict.canonical.get(t).c,0);assertTrue(s.loadAsOf(id,System.currentTimeMillis(),10).isEmpty());
             assertEquals(0,s.writeObserved(id,Collections.singletonList(bar(t,100)),Store.BarSource.REST_HISTORY,System.currentTimeMillis(),0).conflicts);
+            assertEquals(beforeConflict+1,s.conflictRevision());
             org.json.JSONArray row=s.archiveRows(id,"bar_conflicts",0,0,10).getJSONArray("rows").getJSONArray(0);assertEquals(1,row.getInt(1));assertEquals(row.getLong(2),row.getLong(3));
             assertEquals(1,s.writeObserved(id,Collections.singletonList(bar(t,998)),Store.BarSource.REST_HISTORY,row.getLong(2)-1,0).conflicts);
             row=s.archiveRows(id,"bar_conflicts",0,0,10).getJSONArray("rows").getJSONArray(0);assertEquals(2,row.getInt(1));assertEquals(999,row.getDouble(8),0);assertEquals(row.getLong(2),row.getLong(3));

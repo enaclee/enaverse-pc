@@ -6,10 +6,10 @@ public class LiveDisplayTest {
     private AutoScalp.Sample sample(long at){return new AutoScalp.Sample(at,99.99,100.01,.8,.8,LiveMarketState.Direction.UP);}
     @Test public void warmupFreshReadyReplayAndStaleAreDistinct(){
         AutoScalp model=new AutoScalp();long t=100000;
-        AutoScalp.Frame first=model.step(t,sample(t),false);
+        AutoScalp.Frame first=QuoteFixtures.tick(model,t,sample(t),false);
         AutoScalpDisplay warm=AutoScalpDisplay.select(first,sample(t),t,"");
         assertNull(warm.forecast);assertEquals("CALIBRATING",warm.state);assertTrue(warm.detail.contains("0/40"));
-        AutoScalp.Frame ready=first;for(int i=1;i<=600;i++){long at=t+i*5000;ready=model.step(at,sample(at),false);}
+        AutoScalp.Frame ready=first;for(int i=1;i<=600;i++){long at=t+i*5000;ready=QuoteFixtures.tick(model,at,sample(at),false);}
         long now=ready.at;AutoScalpDisplay shown=AutoScalpDisplay.select(ready,sample(now),now,"");
         assertEquals("ESTIMATE_DRAWN",shown.state);assertNotNull(shown.forecast);
         assertEquals("NO_FRESH_INPUT",AutoScalpDisplay.select(ready,sample(now),now+2001,"stale").state);

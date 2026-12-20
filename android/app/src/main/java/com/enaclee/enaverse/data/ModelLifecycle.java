@@ -33,7 +33,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         d.execSQL("CREATE TABLE events(seq INTEGER PRIMARY KEY,id TEXT NOT NULL,at INTEGER NOT NULL,kind TEXT NOT NULL,detail TEXT NOT NULL)");
     }
     @Override public void onUpgrade(SQLiteDatabase d,int old,int next){throw new IllegalStateException("Unsupported lifecycle migration");}
-    private static String hash(String s)throws Exception{return ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}
+    private static String hash(String s)throws GeneralSecurityException{return ResearchBackup.hex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}
     private static long scalar(SQLiteDatabase d,String q,String... a){return android.database.DatabaseUtils.longForQuery(d,q,a);}
     private static void event(SQLiteDatabase d,String id,String kind,String detail,long at){
         java.io.File disk=new java.io.File(d.getPath()).getAbsoluteFile().getParentFile();
@@ -56,23 +56,52 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
     }
     public synchronized String train(DatasetArchive.Verified v)throws Exception{return train(v,null);}
     public synchronized String train(DatasetArchive.Verified v,String request)throws Exception{
-        ResearchDataset ds=v.dataset;JSONObject protocol=LifecycleStudy.protocol(ds,v.sha256,request!=null).put("build",BuildConfig.SOURCE_SHA);String id;long now=System.currentTimeMillis();SQLiteDatabase d=getWritableDatabase();
+        return train(v.dataset,v.sha256,request,null);
+    }
+    private static String developmentConflict(SQLiteDatabase d,String market,int horizon,long from,long until){
+        String end=Long.toString(until),begin=Long.toString(from);
+        if(scalar(d,"SELECT count(*) FROM candidates WHERE market=? AND horizon=? AND train_start<? AND validation_end>?",market,Integer.toString(horizon),end,begin)>0)return "BLOCKED_TRAIN_OVERLAP";
+        // Android binds rawQuery selection arguments as TEXT. Cast the boundary explicitly
+        // because a SQLite arithmetic expression loses the column's INTEGER affinity.
+        if(scalar(d,"SELECT count(*) FROM qualifications q JOIN candidates a ON q.candidate=a.id WHERE a.market=? AND q.start<CAST(? AS INTEGER)+360000 AND q.end>?",market,end,begin)>0)return "BLOCKED_OOS_OVERLAP";
+        if(scalar(d,"SELECT count(*) FROM cohorts q JOIN candidates a ON q.candidate=a.id WHERE a.market=? AND q.start<CAST(? AS INTEGER)+360000 AND q.end>?",market,end,begin)>0)return "BLOCKED_SHADOW_OVERLAP";
+        return null;
+    }
+    private static final class ReservationConflict extends IOException{
+        final String code;
+        ReservationConflict(String code){super(code);this.code=code;}
+    }
+    private String train(ResearchDataset ds,String sha,String request,File archiveAfterClaim)throws Exception{
+        JSONObject protocol=LifecycleStudy.protocol(ds,sha,request!=null).put("build",BuildConfig.SOURCE_SHA);String id;long now=System.currentTimeMillis();SQLiteDatabase d=getWritableDatabase();
         if(ds.frozen>now)throw new IOException("Dataset frozen in future");
-        try(HoldoutRegistry held=new HoldoutRegistry(app,HoldoutRegistry.NAME)){held.requireUnused(ds.market,ds.start,ds.validationEnd);}
+        try(HoldoutRegistry held=new HoldoutRegistry(app,HoldoutRegistry.NAME)){
+            if(held.overlaps(ds.market,ds.start,ds.validationEnd))throw new ReservationConflict("BLOCKED_TEST_OVERLAP");
+        }
         d.beginTransaction();try{
-            if(scalar(d,"SELECT count(*) FROM candidates WHERE market=? AND horizon=? AND train_start<? AND validation_end>?",ds.market,Integer.toString(ds.horizon),Long.toString(ds.validationEnd),Long.toString(ds.start))>0)throw new IOException("Overlapping lifecycle study; new dataset required");
-            if(scalar(d,"SELECT count(*) FROM qualifications q JOIN candidates a ON q.candidate=a.id WHERE a.market=? AND q.start-360000<? AND q.end>?",ds.market,Long.toString(ds.validationEnd),Long.toString(ds.start))>0||scalar(d,"SELECT count(*) FROM cohorts q JOIN candidates a ON q.candidate=a.id WHERE a.market=? AND q.start-360000<? AND q.end>?",ds.market,Long.toString(ds.validationEnd),Long.toString(ds.start))>0)throw new IOException("Previously reserved OOS/shadow overlaps training; fresh data required");
+            String conflict=developmentConflict(d,ds.market,ds.horizon,ds.start,ds.validationEnd);
+            if(conflict!=null)throw new ReservationConflict(conflict);
             if(request!=null){
                 Retrain r=readRequest(d,request,"PENDING",null);
                 if(!r.accepts(ds,now))throw new IOException("Dataset differs from the frozen adaptive request");
+                if(scalar(d,"SELECT count(*) FROM events WHERE id=? AND kind='AUTO_ADAPTIVE_REQUEST'",request)>0){
+                    if(archiveAfterClaim==null||!automatic(r))throw new IOException("Automatic request identity mismatch");
+                }
                 protocol.put("adaptive_request",r.binding());
             }
             id=hash(protocol.toString());
             // Candidate history is durable; the fixed forward protocol and overlap rules remain.
-            budget(d,MAX_REPORT);ContentValues a=new ContentValues();a.put("id",id);a.put("market",ds.market);a.put("horizon",ds.horizon);a.put("build",BuildConfig.SOURCE_SHA);a.put("created",now);a.put("train_start",ds.start);a.put("validation_end",ds.validationEnd);a.put("protocol",protocol.toString());a.put("state","TRAINING");d.insertOrThrow("candidates",null,a);if(request!=null){ContentValues q=new ContentValues();q.put("state","RUNNING");q.put("candidate",id);if(d.update("retrain_requests",q,"id=? AND state='PENDING'",new String[]{request})!=1)throw new IOException("Retrain claim race");}event(d,id,"REGISTERED",v.sha256,now);d.setTransactionSuccessful();
+            budget(d,MAX_REPORT);ContentValues a=new ContentValues();a.put("id",id);a.put("market",ds.market);a.put("horizon",ds.horizon);a.put("build",BuildConfig.SOURCE_SHA);a.put("created",now);a.put("train_start",ds.start);a.put("validation_end",ds.validationEnd);a.put("protocol",protocol.toString());a.put("state","TRAINING");d.insertOrThrow("candidates",null,a);if(request!=null){ContentValues q=new ContentValues();q.put("state","RUNNING");q.put("candidate",id);if(d.update("retrain_requests",q,"id=? AND state='PENDING'",new String[]{request})!=1)throw new IOException("Retrain claim race");}event(d,id,"REGISTERED",sha,now);d.setTransactionSuccessful();
         }finally{d.endTransaction();}
         try{
-            JSONObject report=LifecycleStudy.evaluate(ds,v.sha256,request!=null);
+            // Claim and content identity are durable before publishing a file. A crash consumes
+            // the reservation under recoverInterrupted(), never another freeze of this request.
+            if(archiveAfterClaim!=null){
+                File saved=DatasetArchive.save(archiveAfterClaim,ds);
+                DatasetArchive.Verified verified=DatasetArchive.open(archiveAfterClaim,saved.getName());
+                if(!sha.equals(verified.sha256))throw new IOException("Adaptive archive identity changed");
+                ds=verified.dataset;
+            }
+            JSONObject report=LifecycleStudy.evaluate(ds,sha,request!=null);
             if(!report.isNull("artifact")){RidgeReturnModel.Fitted fit=LifecycleStudy.verifyTraining(report);report.put("calibration",LifecycleQualification.calibration(report,fit));if("SHADOW_ELIGIBLE_RESEARCH".equals(report.getString("state")))report.put("state","FROZEN_DEVELOPMENT_CALIBRATOR".equals(report.getJSONObject("calibration").getString("state"))?"OOS_PENDING":"CALIBRATION_INSUFFICIENT");}JSONObject expected=new JSONObject(protocol.toString());expected.remove("build");
             if(expected.has("adaptive_request"))report.put("adaptive_request",expected.remove("adaptive_request"));
             if(!expected.toString().equals(report.getJSONObject("protocol").toString()))throw new IOException("Protocol mismatch");
@@ -164,13 +193,17 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
     /** Exclusive lifecycle evaluation ranges across horizons and builds for a market. */
     private static boolean reserved(SQLiteDatabase d,String market,long begin,long end,String except){
         String[] a={market,except,Long.toString(end),Long.toString(begin)};
-        return scalar(d,"SELECT count(*) FROM qualifications q JOIN candidates c ON q.candidate=c.id WHERE c.market=? AND c.id<>? AND q.start-360000<? AND q.end>?",a)>0||
-            scalar(d,"SELECT count(*) FROM cohorts q JOIN candidates c ON q.candidate=c.id WHERE c.market=? AND c.id<>? AND q.start-360000<? AND q.end>?",a)>0||
+        return scalar(d,"SELECT count(*) FROM qualifications q JOIN candidates c ON q.candidate=c.id WHERE c.market=? AND c.id<>? AND q.start<CAST(? AS INTEGER)+360000 AND q.end>?",a)>0||
+            scalar(d,"SELECT count(*) FROM cohorts q JOIN candidates c ON q.candidate=c.id WHERE c.market=? AND c.id<>? AND q.start<CAST(? AS INTEGER)+360000 AND q.end>?",a)>0||
             scalar(d,"SELECT count(*) FROM candidates c WHERE c.market=? AND c.id<>? AND c.train_start<? AND c.validation_end>?",a)>0;
     }
     public synchronized String qualify(Store store,String market,int horizon)throws Exception{
+        return qualify(store,market,horizon,null);
+    }
+    synchronized String qualify(Store store,String market,int horizon,String expectedId)throws Exception{
+        if(expectedId!=null&&!automaticCandidate(expectedId))throw new IOException("Automatic request identity mismatch");
         SQLiteDatabase d=getWritableDatabase();String id;long registered;long now=System.currentTimeMillis();
-        try(Cursor c=d.rawQuery("SELECT id,created FROM candidates WHERE market=? AND horizon=? AND build=? AND state='OOS_PENDING' ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(horizon),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No candidate awaiting OOS");id=c.getString(0);registered=c.getLong(1);}
+        try(Cursor c=d.rawQuery("SELECT id,created FROM candidates WHERE market=? AND horizon=? AND build=? AND state='OOS_PENDING' AND (?='' OR id=?) ORDER BY created DESC,id LIMIT 1",new String[]{market,Integer.toString(horizon),BuildConfig.SOURCE_SHA,expectedId==null?"":expectedId,expectedId==null?"":expectedId})){if(!c.moveToFirst())throw new IOException("No candidate awaiting OOS");id=c.getString(0);registered=c.getLong(1);}
         long start=LifecycleQualification.startAfter(registered),end=start+LifecycleQualification.SPAN;if(now<end+LifecycleQualification.GRACE)throw new IOException("OOS window matures at "+java.time.Instant.ofEpochMilli(end+LifecycleQualification.GRACE));
         RidgeReturnModel.Fitted model=artifact(d,id);JSONObject training=trainingReport(d,id);verifyDevelopment(datasets(),model,training);JSONObject cal=LifecycleQualification.verifyCalibration(training,model);
         try(HoldoutRegistry held=new HoldoutRegistry(app,HoldoutRegistry.NAME)){held.requireUnused(market,start-6*MIN,end);}
@@ -205,10 +238,47 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             return c.moveToFirst()?new Plan(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getInt(4),c.getLong(5),c.getLong(6),c.getString(7),c.getLong(8)):null;
         }
     }
+    public synchronized int observedCount(Plan p){
+        return p==null?0:(int)scalar(getReadableDatabase(),"SELECT count(*) FROM observations WHERE cohort=?",p.id);
+    }
+    private static final String RECEIPTS="SELECT o.origin,o.payload,o.sha,c.confirmed FROM observations o "+
+        "LEFT JOIN confirmations c ON c.cohort=o.cohort AND c.origin=o.origin WHERE o.cohort=?";
+    private static String receiptState(Plan p,Cursor c){
+        long origin=c.getLong(0),confirmed=c.getLong(3);
+        try{
+            String raw=c.getString(1);
+            if(!p.slot(origin)||!hash(raw).equals(c.getString(2)))return "INVALID";
+            JSONObject o=new JSONObject(raw);
+            if(!p.id.equals(o.getString("cohort"))||origin!=o.getLong("origin"))return "INVALID";
+            long decision=o.getLong("decision"),completed=o.getLong("completed");
+            if(decision<origin+5000||completed<decision||confirmed<completed||confirmed>origin+30000)return "UNCONFIRMED";
+            if(!"ISSUED".equals(o.getString("state")))return "ABSTAINED";
+            return ForecastDecisionGate.quantiles(vec(o.getJSONArray("prediction")))?"CONFIRMED":"INVALID";
+        }catch(JSONException|IllegalArgumentException|GeneralSecurityException ex){return "INVALID";}
+    }
+    public synchronized String observationState(Plan p,long origin){
+        if(p==null||!p.slot(origin))return "OUTSIDE_PLAN";
+        try(Cursor c=getReadableDatabase().rawQuery(RECEIPTS+" AND o.origin=?",new String[]{p.id,Long.toString(origin)})){
+            return c.moveToFirst()?receiptState(p,c):"UNOBSERVED";
+        }
+    }
+    /** Receipt accounting only. Input verification and target evaluation belong to seal(). */
+    public synchronized int confirmedPredictions(Plan p){
+        if(p==null)return 0;
+        int n=0;
+        try(Cursor c=getReadableDatabase().rawQuery(RECEIPTS+" AND c.confirmed IS NOT NULL",new String[]{p.id})){
+            while(c.moveToNext())if("CONFIRMED".equals(receiptState(p,c)))n++;
+        }
+        return n;
+    }
     public synchronized String register(String market,int h)throws Exception{
+        return register(market,h,null);
+    }
+    synchronized String register(String market,int h,String expectedId)throws Exception{
+        if(expectedId!=null&&!automaticCandidate(expectedId))throw new IOException("Automatic request identity mismatch");
         long now=System.currentTimeMillis();SQLiteDatabase d=getWritableDatabase();d.beginTransaction();try{
             if(plan()!=null)throw new IOException("Existing unsealed shadow cohort");
-            String id,reportSha;try(Cursor c=d.rawQuery("SELECT id,report_sha FROM candidates WHERE market=? AND horizon=? AND state='OOS_RESEARCH_ELIGIBLE' AND build=? ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(h),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No OOS-qualified candidate in current build");id=c.getString(0);reportSha=c.getString(1);}
+            String id,reportSha;try(Cursor c=d.rawQuery("SELECT id,report_sha FROM candidates WHERE market=? AND horizon=? AND state='OOS_RESEARCH_ELIGIBLE' AND build=? AND (?='' OR id=?) ORDER BY created DESC,id LIMIT 1",new String[]{market,Integer.toString(h),BuildConfig.SOURCE_SHA,expectedId==null?"":expectedId,expectedId==null?"":expectedId})){if(!c.moveToFirst())throw new IOException("No OOS-qualified candidate in current build");id=c.getString(0);reportSha=c.getString(1);}
             JSONObject r=read(d,id,"TRAIN",reportSha);RidgeReturnModel.Fitted f=artifact(d,id);if(!LifecycleStudy.verifyTraining(r).sha256().equals(f.sha256())||!"OOS_PENDING".equals(r.getString("state"))||!f.sha256().equals(r.getJSONObject("artifact").getString("sha256")))throw new IOException("Train evidence mismatch");
             verifyDevelopment(datasets(),f,r);JSONObject oos=qualification(d,id,f);long start=(now/STEP+2)*STEP,end=start+SLOTS*STEP;if(start-6*MIN<oos.getLong("end")||reserved(d,market,start-6*MIN,end,id))throw new IOException("Shadow overlaps reserved evaluation or development");Champion reference=champion(d,market,h);if(reference.id!=null)artifact(d,reference.id);String cohort=hash(id+":"+start+":"+end+":"+reference.id+":"+reference.revision);
             ContentValues a=new ContentValues();a.put("id",cohort);a.put("candidate",id);a.put("registered",now);a.put("start",start);a.put("end",end);a.put("state","COLLECTING");a.put("comparator",reference.id);a.put("revision",reference.revision);d.insertOrThrow("cohorts",null,a);
@@ -388,7 +458,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             Champion current=champion(d,market,h);if(!ChampionChallenger.revisionMatches(current.revision,expected))throw new IOException("Reference revision changed");
             String id;try(Cursor c=d.rawQuery("SELECT id FROM candidates WHERE market=? AND horizon=? AND state='RESEARCH_REVIEW_REQUIRED' AND build=? ORDER BY created DESC LIMIT 1",new String[]{market,Integer.toString(h),BuildConfig.SOURCE_SHA})){if(!c.moveToFirst())throw new IOException("No eligible research challenger");id=c.getString(0);}
             RidgeReturnModel.Fitted model=artifact(d,id);JSONObject q=qualification(d,id,model),f=forward(d,id,market,h);verifyDevelopment(datasets(),model,trainingReport(d,id));
-            if(f.getLong("reference_revision")!=expected||!ChampionChallenger.eligible(q,f,model.sha256(),current.id))throw new IOException("Evidence or matched challenger gate failed");
+            if(f.getLong("reference_revision")!=expected||!ChampionChallenger.eligible(q,f,model.sha256(),current.id,model.baseline().median))throw new IOException("Evidence or matched challenger gate failed");
             ContentValues v=new ContentValues();v.put("candidate",id);v.put("previous",current.id);v.put("revision",expected+1);
             writeReference(d,market,h,current,v);
             event(d,id,"RESEARCH_REFERENCE_SELECTED",referenceEvent(current.id,id,expected+1,model,f),System.currentTimeMillis());d.setTransactionSuccessful();return "Исследовательский champion: "+id+" · revision "+(expected+1)+"\nProduction не изменён.";
@@ -400,7 +470,7 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             if(plan()!=null)throw new IOException("Freeze reference during shadow");
             Champion c=champion(d,market,h);if(c.previous==null||c.previous.equals(c.id)||!ChampionChallenger.revisionMatches(c.revision,expected))throw new IOException("No verified previous reference or stale revision");
             RidgeReturnModel.Fitted model=artifact(d,c.previous);JSONObject q=qualification(d,c.previous,model),f=forward(d,c.previous,market,h);verifyDevelopment(datasets(),model,trainingReport(d,c.previous));
-            if(!ChampionChallenger.eligible(q,f,model.sha256(),f.isNull("comparator")?null:f.getString("comparator")))throw new IOException("Previous evidence invalid");
+            if(!ChampionChallenger.eligible(q,f,model.sha256(),f.isNull("comparator")?null:f.getString("comparator"),model.baseline().median))throw new IOException("Previous evidence invalid");
             ContentValues v=new ContentValues();v.put("candidate",c.previous);v.putNull("previous");v.put("revision",expected+1);
             writeReference(d,market,h,c,v);
             event(d,c.previous,"RESEARCH_REFERENCE_ROLLBACK",referenceEvent(c.id,c.previous,expected+1,model,f),System.currentTimeMillis());d.setTransactionSuccessful();return "Возврат к проверенному исследовательскому артефакту "+c.previous+"\nProduction не изменён.";
@@ -429,23 +499,43 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         if(horizon<1||horizon>5||!Market.validId(market))throw new IllegalArgumentException("Invalid adaptive scope");
         long now=System.currentTimeMillis();ContradictionMemory.Index x=source.contradictionMemory(market,now);
         if(!x.available)return "L06 · нет доступного закрытого отчёта, исследование не назначено.";
+        Queued result=queueStudy(x,market,horizon,0,now);
+        if(result==null)return "L06 · для этого горизонта нет доказанного противоречия; исследование не назначено.";
+        if(!result.created)return "L06 · запрос по этому отчёту уже зарегистрирован.";
+        AdaptiveStudyWindow w=new AdaptiveStudyWindow(x.sealedAt,now);
+        return "L06 · зарегистрировано новое исследование до "+java.time.Instant.ofEpochMilli(w.end)+". Исходы исходной когорты не обучают модель.";
+    }
+    /** One immutable request per sealed source and horizon. Manual work is never silently adopted. */
+    public synchronized String queueAutomaticStudy(ContradictionMemory.Index x,long planId,int horizon)throws Exception{
+        if(planId<=0||horizon<1||horizon>5)throw new IllegalArgumentException("Invalid automatic request");
+        if(x==null||!x.available)return null;
+        Queued result=queueStudy(x,x.market,horizon,planId,System.currentTimeMillis());
+        return result==null?null:result.id;
+    }
+    private static final class Queued{
+        final String id;final boolean created;
+        Queued(String id,boolean created){this.id=id;this.created=created;}
+    }
+    private Queued queueStudy(ContradictionMemory.Index x,String market,int horizon,long planId,long now)throws Exception{
         if(!market.equals(x.market)||x.windowEnd>x.cutoff||x.cutoff>x.sealedAt||x.sealedAt>now)
             throw new IOException("Contradiction source scope or clock mismatch");
         Set<Long> origins=new HashSet<>();int episodes=0;
         for(ContradictionMemory.Episode e:x.episodes)if(e.horizon==horizon&&e.reasons!=0){origins.add(e.origin);episodes++;}
-        if(episodes==0)return "L06 · для этого горизонта нет доказанного противоречия; исследование не назначено.";
+        if(episodes==0)return null;
         String id=hash("L05-trigger-v1:"+market+":"+horizon+":"+x.sourceSha);
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();try{
-            if(scalar(d,"SELECT count(*) FROM retrain_requests WHERE id=?",id)>0)return "L06 · запрос по этому отчёту уже зарегистрирован.";
+            if(scalar(d,"SELECT count(*) FROM retrain_requests WHERE id=?",id)>0)return new Queued(id,false);
             JSONObject trigger=new JSONObject().put("kind","SEALED_CONTRADICTIONS").put("memory_version",ContradictionMemory.VERSION)
                 .put("source_sha",x.sourceSha).put("source_build",x.build).put("source_protocol",x.protocol)
                 .put("source_end",x.windowEnd).put("source_cutoff",x.cutoff).put("source_sealed_at",x.sealedAt)
                 .put("episodes",episodes).put("distinct_origins",origins.size());
-            enqueue(d,id,market,horizon,x.sealedAt,now,trigger);event(d,id,"ADAPTIVE_REQUEST",x.sourceSha,now);
+            if(planId>0)trigger.put("source_plan",planId);
+            enqueue(d,id,market,horizon,x.sealedAt,now,trigger);
+            event(d,id,"ADAPTIVE_REQUEST",x.sourceSha,now);
+            if(planId>0)event(d,id,"AUTO_ADAPTIVE_REQUEST",hash(readRequest(d,id,"PENDING",null).binding().toString()),now);
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
-        AdaptiveStudyWindow w=new AdaptiveStudyWindow(x.sealedAt,now);
-        return "L06 · зарегистрировано новое исследование до "+java.time.Instant.ofEpochMilli(w.end)+". Исходы исходной когорты не обучают модель.";
+        return new Queued(id,true);
     }
     public static final class Retrain{
         public final String id,market,reason;public final int horizon;public final long afterEnd,created;
@@ -454,12 +544,13 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
         private AdaptiveStudyWindow window()throws Exception{
             if(legacy())throw new IOException("Legacy retrain lacks a prospective window; re-arm before fitting");
             JSONObject r=new JSONObject(reason);AdaptiveStudyWindow w=new AdaptiveStudyWindow(afterEnd,created);
-            if(afterEnd>created||!AdaptiveStudyWindow.VERSION.equals(r.getString("version"))||!r.getJSONObject("trigger").getString("source_sha").matches("[0-9a-f]{64}")
+            if(!Market.validId(market)||horizon<1||horizon>5||afterEnd>created||!AdaptiveStudyWindow.VERSION.equals(r.getString("version"))||!r.getJSONObject("trigger").getString("source_sha").matches("[0-9a-f]{64}")
                     ||r.getLong("start")!=w.start||r.getLong("train_end")!=w.trainEnd||r.getLong("validation_end")!=w.validationEnd||r.getLong("end")!=w.end)
                 throw new IOException("Changed adaptive window");
             return w;
         }
         public boolean ready(long now){try{return window().ready(now);}catch(Exception e){return false;}}
+        public long readyAt()throws Exception{return window().end;}
         private boolean accepts(ResearchDataset ds,long now)throws Exception{
             return market.equals(ds.market)&&horizon==ds.horizon&&window().matches(ds.start,ds.trainEnd,ds.validationEnd,ds.end,
                 ds.lookback,ds.horizon,ds.embargo,ds.decisionDelayMs,ds.frozen,now);
@@ -475,10 +566,9 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             return new Retrain(id,c.getString(0),c.getInt(1),c.getLong(2),c.getLong(3),c.getString(4));
         }
     }
-    public synchronized Retrain pendingRetrain(String market){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,market,horizon,after_end,created,reason FROM retrain_requests WHERE market=? AND state='PENDING' ORDER BY created,id LIMIT 1",new String[]{market})){
-            return c.moveToFirst()?new Retrain(c.getString(0),c.getString(1),c.getInt(2),c.getLong(3),c.getLong(4),c.getString(5)):null;
-        }
+    public synchronized Retrain pendingRetrain(String market)throws Exception{
+        Selection s=selectPending(market,false,System.currentTimeMillis());
+        return s.ready!=null?s.ready:s.legacy!=null?s.legacy:s.waiting;
     }
     /** Explicit Run on an old request records a new, prospective schedule. Original identity retained, no fit. */
     private String rearm(Retrain r,long now)throws Exception{
@@ -500,12 +590,121 @@ public final class ModelLifecycle extends SQLiteOpenHelper{
             return "L06 · старый запрос сохранён. Зарегистрировано новое 14-дневное окно до "+java.time.Instant.ofEpochMilli(new AdaptiveStudyWindow(through,now).end)+". Модель не обучалась.";
         }finally{d.endTransaction();}
     }
+    /** A fixed window can never stop overlapping a consumed reservation. Preserve its
+     * original trigger bytes and make the rejection durable without opening a dataset. */
+    private void block(Retrain r,String code)throws IOException{
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            ContentValues v=new ContentValues();v.put("state",code);
+            if(d.update("retrain_requests",v,"id=? AND state='PENDING' AND reason=? AND candidate IS NULL",new String[]{r.id,r.reason})!=1)
+                throw new IOException("Adaptive request changed while checking reservations");
+            event(d,r.id,"RETRAIN_BLOCKED",code,System.currentTimeMillis());d.setTransactionSuccessful();
+        }finally{d.endTransaction();}
+    }
+    private String conflict(String market,int horizon,long start,long validationEnd){
+        String code=developmentConflict(getReadableDatabase(),market,horizon,start,validationEnd);
+        if(code!=null)return code;
+        try(HoldoutRegistry held=new HoldoutRegistry(app,HoldoutRegistry.NAME)){
+            return held.overlaps(market,start,validationEnd)?"BLOCKED_TEST_OVERLAP":null;
+        }
+    }
+    private static final String AUTO_IDS="(SELECT id FROM events WHERE kind='AUTO_ADAPTIVE_REQUEST')";
+    private boolean automatic(Retrain r)throws Exception{
+        return scalar(getReadableDatabase(),"SELECT count(*) FROM events WHERE id=? AND kind='AUTO_ADAPTIVE_REQUEST' AND detail=? AND at=?",
+            r.id,hash(r.binding().toString()),Long.toString(r.created))==1;
+    }
+    synchronized boolean automaticCandidate(String candidate)throws Exception{
+        SQLiteDatabase db=getReadableDatabase();
+        try(Cursor c=db.rawQuery("SELECT r.id,c.protocol FROM retrain_requests r JOIN candidates c ON c.id=r.candidate "+
+                "WHERE r.candidate=? AND r.state='COMPLETED' AND r.market=c.market AND r.horizon=c.horizon",new String[]{candidate})){
+            if(!c.moveToFirst())return false;
+            String id=c.getString(0),protocol=c.getString(1);
+            if(c.moveToNext()||!candidate.equals(hash(protocol)))return false;
+            Retrain r=readRequest(db,id,"COMPLETED",candidate);
+            return automatic(r)&&r.binding().toString().equals(new JSONObject(protocol).getJSONObject("adaptive_request").toString());
+        }
+    }
+    private static final class Selection{
+        Retrain ready,legacy,waiting;
+        String lastBlocked;
+    }
+    private Selection selectPending(String market,boolean auto,long now)throws Exception{
+        SQLiteDatabase d=getReadableDatabase();Selection result=new Selection();
+        String sql="SELECT id,market,horizon,after_end,created,reason FROM retrain_requests WHERE market=? AND state='PENDING'"+
+            (auto?" AND id IN ":" AND id NOT IN ")+AUTO_IDS+" ORDER BY created,id";
+        // Close the read cursor before changing queue membership. No LIMIT on the number of
+        // blocked predecessors, and no operator-only legacy re-arm in unattended work.
+        List<Retrain> pending=new ArrayList<>();
+        try(Cursor c=d.rawQuery(sql,new String[]{market})){
+            while(c.moveToNext())pending.add(new Retrain(c.getString(0),c.getString(1),c.getInt(2),c.getLong(3),c.getLong(4),c.getString(5)));
+        }
+        for(Retrain r:pending){
+            if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Adaptive queue interrupted");
+            if(!auto&&r.legacy()){if(result.legacy==null)result.legacy=r;continue;}
+            AdaptiveStudyWindow w;
+            try{w=r.window();}
+            catch(IOException|JSONException|IllegalArgumentException|ArithmeticException invalid){
+                block(r,result.lastBlocked="BLOCKED_INVALID_REQUEST");continue;
+            }
+            if(auto&&!automatic(r)){block(r,result.lastBlocked="BLOCKED_CHANGED_TRIGGER");continue;}
+            // Valid plans all start in the minute after creation, with a fixed 14-day span.
+            // Later requests in this ordered snapshot cannot have matured earlier.
+            if(!w.ready(now)){result.waiting=r;break;}
+            String code=conflict(r.market,r.horizon,w.start,w.validationEnd);
+            if(code!=null){block(r,code);result.lastBlocked=code;continue;}
+            result.ready=r;break;
+        }
+        return result;
+    }
+    public synchronized Retrain nextAutomaticStudy(String market)throws Exception{
+        Selection s=selectPending(market,true,System.currentTimeMillis());
+        return s.ready!=null?s.ready:s.waiting;
+    }
+    public synchronized String trainFresh(Store store,File dir,String market,int horizon)throws Exception{
+        if(!Market.validId(market)||horizon<1||horizon>5)throw new IllegalArgumentException("Invalid training scope");
+        long end=System.currentTimeMillis()/MIN*MIN,start=end-20160*MIN,validationEnd=start+16128*MIN;
+        String code=conflict(market,horizon,start,validationEnd);
+        if(code!=null)throw new ReservationConflict(code);
+        return freezeAndTrain(store,dir,market,horizon,start,start+12096*MIN,validationEnd,end,null);
+    }
+    private String freezeAndTrain(Store store,File dir,Retrain r)throws Exception{
+        AdaptiveStudyWindow w=r.window();
+        return freezeAndTrain(store,dir,r.market,r.horizon,w.start,w.trainEnd,w.validationEnd,w.end,r.id);
+    }
+    private String freezeAndTrain(Store store,File dir,String market,int horizon,long start,long trainEnd,long validationEnd,long end,String request)throws Exception{
+        if(dir==null)throw new IOException("Missing adaptive archive directory");
+        ResearchDataset ds=store.freezeDataset(market,start,end,trainEnd,validationEnd,LifecycleStudy.LOOKBACK,horizon,horizon,30000);
+        // No temporary archive until the transaction in train() has won the request claim.
+        String sha=DatasetArchive.write(ds,new OutputStream(){
+            @Override public void write(int b){}
+            @Override public void write(byte[] b,int off,int len){}
+        });
+        return train(ds,sha,request,dir);
+    }
+    public synchronized String executeAutomaticStudy(Store store,File dir,String market,String requestId)throws Exception{
+        Retrain r=readRequest(getReadableDatabase(),requestId,"PENDING",null);
+        if(!market.equals(r.market)||!automatic(r))throw new IOException("Not an automatic request for this market");
+        AdaptiveStudyWindow w=r.window();
+        if(!w.ready(System.currentTimeMillis()))return "WAITING_FOR_DATA";
+        String code=conflict(r.market,r.horizon,w.start,w.validationEnd);
+        if(code!=null){block(r,code);return code;}
+        try{freezeAndTrain(store,dir,r);return "COMPLETED";}
+        catch(ReservationConflict race){block(r,race.code);return race.code;}
+    }
     public synchronized String executeRetrain(Store store,File dir,String market)throws Exception{
-        Retrain r=pendingRetrain(market);long now=System.currentTimeMillis();if(r==null)throw new IOException("No pending retrain");
-        if(r.legacy())return rearm(r,now);
-        AdaptiveStudyWindow w=r.window();if(!w.ready(now))return "L06 · ожидаем новые данные до "+java.time.Instant.ofEpochMilli(w.end)+". Модель не менялась.";
-        ResearchDataset ds=store.freezeDataset(market,w.start,w.end,w.trainEnd,w.validationEnd,6,r.horizon,r.horizon,30000);
-        File f=DatasetArchive.save(dir,ds);return train(DatasetArchive.open(dir,f.getName()),r.id);
+        String last=null;
+        for(;;){
+            long now=System.currentTimeMillis();Selection s=selectPending(market,false,now);
+            if(s.lastBlocked!=null)last=s.lastBlocked;
+            if(s.ready!=null){
+                try{return freezeAndTrain(store,dir,s.ready);}
+                catch(ReservationConflict race){block(s.ready,race.code);last=race.code;continue;}
+            }
+            if(s.legacy!=null)return rearm(s.legacy,now);
+            if(s.waiting!=null)return "L06 · ожидаем новые данные до "+java.time.Instant.ofEpochMilli(s.waiting.readyAt())+". Модель не менялась.";
+            if(last!=null)return "L06 · "+last+". Причина сохранена в реестре. Модель не менялась.";
+            return "L06 · нет ожидающих ручных заданий на переобучение.";
+        }
     }
     public synchronized JSONArray workspaceRows(String market)throws Exception{
         SQLiteDatabase d=getReadableDatabase();JSONArray rows=new JSONArray();

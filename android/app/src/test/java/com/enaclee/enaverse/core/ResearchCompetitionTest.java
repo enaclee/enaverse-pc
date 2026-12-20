@@ -72,6 +72,16 @@ public class ResearchCompetitionTest {
         assertEquals(50d/3,all.getDouble("persistence_mae_bps"),1e-8);
         assertTrue(all.isNull("incumbent_mae_bps"));assertTrue(r.isNull("incumbent_artifact_sha"));
     }
+    @Test public void firstChallengerCannotOverrideTheRecomputedBaseline()throws Exception{
+        JSONObject r=fixture(false).put("state","RESEARCH_REVIEW_REQUIRED").put("mae",38d/3).put("zero_mae",50d/3);
+        assertEquals("BASELINE_ONLY",ResearchCompetition.audit(r).getString("state"));
+        r.put("mae",0);
+        fails(r,"challenger aggregate mismatch");
+        r.put("mae",38d/3).put("zero_mae",999);
+        fails(r,"challenger aggregate mismatch");
+        r.put("zero_mae",50d/3).getJSONArray("slots").getJSONObject(0).put("actual","10");
+        fails(r,"actual");
+    }
     @Test public void missingHistoricalMetadataDoesNotCreateComparisons()throws Exception{
         JSONObject r=fixture(true);r.getJSONArray("slots").getJSONObject(1).getJSONObject("observation").remove("comparator_sha");
         assertEquals("UNAVAILABLE_FORMAT",ResearchCompetition.audit(r).getString("state"));

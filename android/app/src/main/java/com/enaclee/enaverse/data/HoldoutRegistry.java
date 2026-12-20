@@ -97,9 +97,12 @@ public final class HoldoutRegistry extends SQLiteOpenHelper {
         return out;
     }
     public synchronized void requireUnused(String market,long start,long end){
+        if(overlaps(market,start,end))throw new IllegalStateException("Reserved TEST overlaps hypothesis development; choose new data");
+    }
+    public synchronized boolean overlaps(String market,long start,long end){
         if(start>=end)throw new IllegalArgumentException("Invalid development range");
         try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM trials WHERE m=? AND start<? AND end>? LIMIT 1",new String[]{market,Long.toString(end),Long.toString(start)})){
-            if(c.moveToFirst())throw new IllegalStateException("Reserved TEST overlaps hypothesis development; choose new data");
+            return c.moveToFirst();
         }
     }
     public synchronized String run(DatasetArchive.Verified v)throws Exception{

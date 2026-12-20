@@ -13,6 +13,9 @@ import statistics
 import zipfile
 
 LIMIT = 512 * 1024 * 1024
+AUTO_VERSION = "autoscalp-minute-memory-v4"
+POLICY = "matched-live-v5"
+LABEL_POLICY = "first-eligible-quote-v1"
 TRACKS = {"NONOVERLAP_TRAIN", "ROLLING_DISPLAY"}
 INPUT_GAPS = {"INSTRUMENT_UNCONFIRMED","INGRESS_GAP","UNCERTAIN_TRADES","NO_FRESH_QUOTE",
               "L1_UNAVAILABLE_OR_SKEWED","TOO_FEW_TRADES","INCOMPLETE_WINDOW","INVALID_FEATURES","UNKNOWN"}
@@ -76,10 +79,30 @@ def key(row, f):
     at = f["at"]
     track = f.get("track", "NONOVERLAP_TRAIN")
     if (type(h) is not int or h not in (15,30,60) or type(at) is not int or at <= 0
-            or f["target"] != at+h*1000 or track not in TRACKS
+            or type(f["target"]) is not int or f["target"] != at+h*1000 or track not in TRACKS
             or not isinstance(row["market"],str) or not row["market"]):
         raise ValueError("Invalid forecast identity")
     return (row["session"], row["market"], h, at, track)
+
+def verified_target_mid(outcome, target, observed_at):
+    """Check receipt, publication and price independently of the polling snapshot.
+    A sampled export cannot prove that no earlier eligible tick reached the feed."""
+    q = outcome.get("target_quote")
+    if not isinstance(q, dict):
+        return None
+    published, received = q.get("published"), q.get("received")
+    bid, ask = q.get("bid"), q.get("ask")
+    if (type(published) is not int or type(received) is not int
+            or not target <= published <= received <= observed_at
+            or received-target > 6500 or received-published > 2000
+            or type(outcome.get("target_delay_ms")) is not int or outcome["target_delay_ms"] != received-target
+            or type(q.get("depth")) is not int or q["depth"] not in (1, 50)
+            or not finite(bid) or not finite(ask) or not 0 < bid < ask
+            or not finite(q.get("imbalance")) or abs(q["imbalance"]) > 1
+            or any(type(q.get(k)) is not int or q[k]<0 for k in ("matching","sequence","update_id","sequence_reset_at"))
+            or q["matching"] > published + 2000 or q["sequence_reset_at"] > published):
+        return None
+    return bid + (ask-bid)/2
 
 def pressure_lines(z):
     # Read hot JSONL and verified compressed segments. Never use user filenames for extraction.
@@ -338,7 +361,7 @@ def compare_candidates(summary, group, counts, candidate):
         return "NO_SUMMARY"
     n = counts[nkey]
     if (counts["identity_conflict"] or counts["overlap_excluded"] or counts["invalid_outcome"]
-            or counts["legacy_unverified_label"] or counts["invalid_adaptive"] and candidate=="adaptive"
+            or counts["invalid_adaptive"] and candidate=="adaptive"
             or candidate=="median" and (counts["median_mismatch"] or counts["median_invalid"])):
         return "INVALID_EVIDENCE"
     if expected.get("eligible")!=counts["eligible"] or expected.get("matured")!=counts["matured"]:
@@ -367,7 +390,7 @@ def evaluate(z, max_bytes=LIMIT):
     exposed = {}
     session_rows = collections.Counter()
     decisions, outcomes = {}, {}
-    duplicates = conflicts = malformed = raw_rows = 0
+    duplicates = conflicts = malformed = raw_rows = incompatible = 0
     bad_keys = set()
     for line in pressure_lines(z):
         raw_rows += 1
@@ -381,7 +404,13 @@ def evaluate(z, max_bytes=LIMIT):
             inputs.observe(row,auto)
             if not auto:
                 continue
-            context = (str(auto["version"]),str(auto.get("policy","legacy")),str(row.get("build","unknown")))
+            if (auto.get("version")!=AUTO_VERSION or auto.get("policy")!=POLICY
+                    or auto.get("label_policy")!=LABEL_POLICY):
+                incompatible += 1
+                continue
+            if type(row.get("generation")) is not int or row["generation"] < 0:
+                raise ValueError("Invalid feed generation")
+            context = (auto["version"],auto["policy"],str(row.get("build","unknown")))
             for f in auto["decisions"]:
                 k = key(row,f)
                 if f["at"] != row["at"] or not finite(f["anchor"]) or f["anchor"] <= 0 or not finite(f["estimate_bps"]):
@@ -396,7 +425,7 @@ def evaluate(z, max_bytes=LIMIT):
                     decisions[k] = value
             for o in auto["outcomes"]:
                 k = key(row,o["forecast"])
-                value = (o,row.get("label_mid"),row["at"],row.get("generation"),context)
+                value = (o,row["at"],row["generation"],context)
                 if k in outcomes:
                     duplicates += 1
                     if outcomes[k] != value:
@@ -439,7 +468,7 @@ def evaluate(z, max_bytes=LIMIT):
             # Only a matching, timestamped cancellation can shorten this window.
             end_at = f["target"]
             if k in outcomes:
-                event, _, observed_at, _, _ = outcomes[k]
+                event, observed_at, _, _ = outcomes[k]
                 if (event.get("status") == "GAP_OR_INVALID" and event.get("forecast") == f
                         and event.get("observed_at") == observed_at and type(observed_at) is int
                         and at < observed_at < end_at and event.get("actual_bps") is None):
@@ -459,8 +488,9 @@ def evaluate(z, max_bytes=LIMIT):
             if visible:
                 exposed[market,at] = "pending"
             continue
-        o,label_mid,observed_at,generation,_ = outcomes[k]
-        if o["forecast"] != f or o.get("observed_at") != observed_at or not isinstance(o.get("status"),str):
+        o,observed_at,generation,_ = outcomes[k]
+        if (o["forecast"] != f or type(o.get("observed_at")) is not int
+                or o["observed_at"] != observed_at or not isinstance(o.get("status"),str)):
             s["identity_conflict"] += 1
             continue
         if o["status"] != "MATURED":
@@ -469,27 +499,24 @@ def evaluate(z, max_bytes=LIMIT):
                 exposed[market,at] = "missing"
             continue
         y = o.get("actual_bps")
-        if (not finite(y) or observed_at < f["target"] or observed_at-f["target"]>6500
-                or generation != origin_generation):
+        mid = verified_target_mid(o,f["target"],observed_at)
+        if not finite(y) or mid is None or generation != origin_generation:
             s["invalid_outcome"] += 1
             continue
-        if finite(label_mid) and label_mid > 0:
-            ratio = label_mid/f["anchor"]
-            if not finite(ratio) or not ratio>0 or abs(math.log(ratio)*10000-y)>1e-6:
-                s["invalid_outcome"] += 1
-                continue
-            if (track=="NONOVERLAP_TRAIN" and isinstance(history,collections.deque)
-                    and type(f.get("sign")) is int and abs(f["sign"])==1):
-                history.append((observed_at,math.log(ratio)*10000*f["sign"]))
-        else:
-            s["legacy_unverified_label"] += 1
+        ratio = mid/f["anchor"]
+        if not finite(ratio) or not ratio>0 or abs(math.log(ratio)*10000-y)>1e-6:
+            s["invalid_outcome"] += 1
+            continue
+        if (track=="NONOVERLAP_TRAIN" and isinstance(history,collections.deque)
+                and type(f.get("sign")) is int and abs(f["sign"])==1):
+            history.append((observed_at,math.log(ratio)*10000*f["sign"]))
         err = abs(y-f["estimate_bps"])
         s["matured"] += 1
         s["mae_sum"] += err
         s["zero_sum"] += abs(y)
         s["direction_matches"] += int((y>0 and f["estimate_bps"]>0) or (y<0 and f["estimate_bps"]<0))
         if finite(f.get("radius_bps")) and f["radius_bps"]>=0 and f.get("quality_state")!="DEGRADED_PAUSE":
-            if f.get("ready") is True and finite(label_mid) and label_mid > 0:
+            if f.get("ready") is True:
                 if visible:
                     exposed[market,at] = (err,abs(y))
                 score_outlook(s,f,y,err,median_ok)
@@ -542,17 +569,28 @@ def evaluate(z, max_bytes=LIMIT):
     return {"source_sha":manifest.get("source_sha"),"verified_entries":len(manifest["entries"]),
             "session_rows":dict(sorted(session_rows.items())), "drawn_60s":drawn,
             "input_audit":inputs.report(summary),
+            "label_policy":LABEL_POLICY,"excluded_incompatible_rows":incompatible,
             "raw_rows":raw_rows,"malformed_rows":malformed,"duplicate_records":duplicates,
             "identity_conflicts":conflicts,"nonoverlap_conflicts":overlaps,
             "orphan_outcomes":len(set(outcomes)-set(decisions)),"groups":result,
             "missing_or_excluded":manifest.get("missing_or_excluded",[]),
             "qualification":"UNVALIDATED_RETAINED_SAMPLE_ONLY",
-            "limits":"Rolling forecasts overlap. Missing rows and unresolved decisions affect denominators. Median recomputation uses prior signed labels only within a session. Error checks can include archived predictions with incomplete prior history. Adaptive checks validate recorded choices and errors, not promotion policy, costs or skill."}
+            "limits":"The sampled archive cannot verify arrival order of every tick. Rolling forecasts overlap. Missing rows and unresolved decisions affect denominators. Median recomputation uses prior signed labels only within a session. Error checks can include archived predictions with incomplete prior history. Adaptive checks validate recorded choices and errors, not promotion policy, costs or skill."}
 
 def self_test():
     f={"ready":True,"weight":0.25,"raw_estimate_bps":4,"horizon_s":60,"at":100000,"target":160000,"track":"NONOVERLAP_TRAIN","anchor":100,"estimate_bps":1,"ridge_bps":1,"category_bps":2,"radius_bps":3}
-    row={"session":"fixture","market":"linear:BTCUSDT","at":100000,"auto_scalp":{"version":"fixture","decisions":[f],"outcomes":[]}}
-    end={"session":"fixture","market":"linear:BTCUSDT","at":160000,"label_mid":100,"auto_scalp":{"version":"fixture","decisions":[],"outcomes":[{"forecast":f,"observed_at":160000,"status":"MATURED","actual_bps":0}]}}
+    current=dict(version=AUTO_VERSION,policy=POLICY,label_policy=LABEL_POLICY)
+    def resolved(forecast,actual):
+        at=forecast["target"]
+        mid=forecast["anchor"]*math.exp(actual/10000)
+        q=dict(bid=mid-.01,ask=mid+.01,depth=1,published=at,received=at,
+               sequence=1,update_id=1,sequence_reset_at=0,matching=0,imbalance=0)
+        return dict(forecast=forecast,status="MATURED",actual_bps=actual,observed_at=at,
+                    target_quote=q,target_delay_ms=0)
+    row={"session":"fixture","market":"linear:BTCUSDT","at":100000,"generation":1,
+         "auto_scalp":dict(current,decisions=[f],outcomes=[])}
+    # The poll price is intentionally different from the first eligible quote.
+    end=dict(row,at=160000,label_mid=112,auto_scalp=dict(current,decisions=[],outcomes=[resolved(f,0)]))
     raw=("\n".join(map(json.dumps,(row,end)))+"\n").encode()
     path="09_live_pressure/live-pressure/fixture.jsonl"
     buf=io.BytesIO()
@@ -565,6 +603,38 @@ def self_test():
         assert r["groups"][0]["eligible_mae_bps"]==1 and r["groups"][0]["eligible_bias_bps"]==1
         assert r["groups"][0]["mae_bps"]==1 and r["groups"][0]["zero_mae_bps"]==0 and r["groups"][0]["counts"]["matured"]==1
         assert r["drawn_60s"]["status"]=="NO_REVIEW"
+    for bad in ("legacy", "early", "late", "future", "missing", "wrong_mid"):
+        broken=json.loads(json.dumps(end))
+        event=broken["auto_scalp"]["outcomes"][0]
+        q=event["target_quote"]
+        if bad=="legacy":
+            del broken["auto_scalp"]["label_policy"]
+        elif bad=="early":
+            broken["at"]=event["observed_at"]=160100
+            q["published"]=158500
+        elif bad=="late":
+            broken["at"]=event["observed_at"]=q["published"]=q["received"]=166501
+            event["target_delay_ms"]=6501
+        elif bad=="future":
+            q["received"]=160001
+            event["target_delay_ms"]=1
+        elif bad=="missing":
+            del event["target_quote"]
+        else:
+            q["ask"]+=1
+        payload=("\n".join(map(json.dumps,(row,broken)))+"\n").encode()
+        archive=io.BytesIO()
+        with zipfile.ZipFile(archive,"w") as z:
+            z.writestr(path,payload)
+            z.writestr("manifest.json",json.dumps({"entries":[{"path":path,"bytes":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}]}))
+        with zipfile.ZipFile(archive) as z:
+            result=evaluate(z)
+            counts=result["groups"][0]["counts"]
+            assert not counts.get("matured") and result["groups"][0]["mae_bps"] is None
+            if bad=="legacy":
+                assert result["excluded_incompatible_rows"]==1 and counts["unresolved"]==1
+            else:
+                assert counts["invalid_outcome"]==1
     # One APK, two sessions, identical market and origin. Only the second was on screen.
     def session_fixture(draws, *, verified=True, end_build="build"):
         rows = []
@@ -572,12 +642,12 @@ def self_test():
             forecast = dict(f, track="ROLLING_DISPLAY", estimate_bps=estimate, raw_estimate_bps=4*estimate,
                             direction=0, prior_supported=False, sign=1, category_n=12, kind="ALIGNED",
                             flow_outlook=dict(version="flow-mirror-v1",n=12,spread_bps=.2,shadow_median_bps=-.3))
-            auto = dict(version="fixture", policy="matched-live-v4")
+            auto = current
             rows.append(dict(row, session=session, build="build", auto_scalp=dict(auto, decisions=[forecast], outcomes=[])))
             label = dict(end["auto_scalp"]["outcomes"][0], forecast=forecast)
             rows.append(dict(end, session=session, build=end_build, auto_scalp=dict(auto, decisions=[], outcomes=[label])))
         review = dict(schema="session-review-v1", scope="CURRENT_STOPPED", verified_stop=verified,
-                      source_sha="build", session="newer", policy="matched-live-v4",
+                      source_sha="build", session="newer", policy=POLICY,
                       markets=[dict(market=row["market"], learning=dict(market=row["market"],drawn_60s=draws))])
         files = {path:("\n".join(map(json.dumps,rows))+"\n").encode(),
                  "01_snapshot/session-review.json":json.dumps(review).encode()}
@@ -618,10 +688,10 @@ def self_test():
         for i in range(14):
             at = 100000+i*60000
             actual = 0 if i==13 else 2 if i%2 else -2
-            auto = dict(version="fixture",policy="matched-live-v4",kind=None if i==13 else "ALIGNED",
+            auto = dict(current,kind=None if i==13 else "ALIGNED",
                         decisions=[],outcomes=[])
             if i:
-                auto["outcomes"].append(dict(forecast=forecasts[-1],status="MATURED",actual_bps=actual,observed_at=at))
+                auto["outcomes"].append(resolved(forecasts[-1],actual))
             if i<13:
                 forecast = dict(f, at=at,target=at+60000,sign=-1 if i%2 or i==12 else 1,kind="ALIGNED",
                                 ready=i==12,category_n=i,prior_supported=False,direction=0,
@@ -646,7 +716,7 @@ def self_test():
         learning = dict(market=row["market"],samples=14,no_input=1,no_input_reasons={"TOO_FEW_TRADES":1},
                         nonoverlap_60s=lane)
         review = dict(schema="session-review-v1",scope="CURRENT_STOPPED",verified_stop=verified,
-                      source_sha="build",session="live",policy="matched-live-v4",
+                      source_sha="build",session="live",policy=POLICY,
                       session_started_ms=90000,captured_ms=900000,markets=[dict(market=row["market"],learning=learning)])
         files = {path:("\n".join(map(json.dumps,rows))+"\n").encode(),
                  "01_snapshot/session-review.json":json.dumps(review).encode()}
@@ -682,7 +752,7 @@ def self_test():
             {"forecast":f,"observed_at":120000,"status":"GAP_OR_INVALID","actual_bps":None}
         ] if abandoned else []))
         last = dict(end, at=180000, auto_scalp=dict(end["auto_scalp"],outcomes=[
-            {"forecast":next_f,"observed_at":180000,"status":"MATURED","actual_bps":0}
+            resolved(next_f,0)
         ]))
         payload=("\n".join(map(json.dumps,(row,middle,last)))+"\n").encode()
         buffer=io.BytesIO()

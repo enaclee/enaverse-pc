@@ -30,7 +30,7 @@ public class FlowOutlookTest {
         int draws=0;
         for(int i=0;i<600;i++,t+=5000){
             AutoScalp.Sample sample=new AutoScalp.Sample(t,99.9,100.1,.8,.8,LiveMarketState.Direction.UP);
-            AutoScalp.Frame frame=model.step(t,sample,false);
+            AutoScalp.Frame frame=QuoteFixtures.tick(model,t,sample,false);
             audit.attempt(market,t);audit.saved(market,1,frame,1,false);
             AutoScalp.Forecast f=frame.visible(60,t);
             if(f!=null){

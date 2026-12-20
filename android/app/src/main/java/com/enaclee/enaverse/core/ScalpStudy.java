@@ -67,6 +67,8 @@ public final class ScalpStudy {
     }
     static Result compute(NavigableMap<Long,Bar> own,NavigableMap<Long,Bar> peer,long now,HistoricalSampleGate gate){
         ScalpStructure.Result structure=ScalpStructure.compute(own.headMap(now-MIN,true));
+        if(gate!=null&&(own.isEmpty()||!gate.current(own.lastKey())))
+            return none("MISSING_CONTEXT",now/MIN*MIN,0,0,false,structure);
         if(own.isEmpty())return none("NO_HISTORY",0,0,0,false,structure);
         long end=own.lastKey(),origin=end+MIN;
         if(origin>now||now-origin>120000)return none("STALE_HISTORY",origin,0,0,false,structure);

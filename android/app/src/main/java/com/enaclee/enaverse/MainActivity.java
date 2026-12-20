@@ -16,6 +16,7 @@ import com.enaclee.enaverse.data.DatasetArchive;
 import com.enaclee.enaverse.data.ProspectiveJournal;
 import com.enaclee.enaverse.data.ModelAttemptJournal;
 import com.enaclee.enaverse.data.ActualModelCohort;
+import com.enaclee.enaverse.data.BackgroundResearch;
 
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -43,6 +44,7 @@ import static com.enaclee.enaverse.core.Market.*;
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private static final int EXPORT_CAPTURE=715,EXPORT_PROSPECTIVE=716,EXPORT_ACTUAL_COHORT=717;
+    private long pendingCohortId;
     private String pendingCaptureName,pendingDatasetName,pendingZipMarket;private static final int EXPORT_ZIP=720;private com.enaclee.enaverse.ui.MarketPulse pulse;private final List<com.enaclee.enaverse.ui.AnalyticsPanel> analytics=new ArrayList<>();private com.enaclee.enaverse.ui.MicrostructureChart liveFootprint,liveHeatmap;private TextView pulseSummary;private String lastMarketSnapshot="",lastSnapshotSession="";private long lastSnapshotAt;private volatile long evidenceEpoch;private static final int EXPORT_DATASET=719;
     private TextView maintenanceStatus,captureStatus,archiveStatus,regimeText;
     private final AtomicBoolean pending=new AtomicBoolean(),snapshotBusy=new AtomicBoolean();
@@ -65,6 +67,14 @@ public final class MainActivity extends Activity {
     private final EnumMap<Workspace,LinearLayout> panels=new EnumMap<>(Workspace.class);
     private final EnumMap<Workspace,Button> navigation=new EnumMap<>(Workspace.class);
     private LinearLayout chartPanel,marketHeader;private Button zipButton;private TextView exportNote,exportSpace;private ScrollView workspaceScroll;private TextView marketFacts,marketUnknown,historyIntro;
+    private Switch researchSwitch;
+    private TextView researchStatus;
+    private boolean researchSaving, researchEnabled, researchLoaded;
+    private String researchProblem = "";
+    private String lastResearchProgress = "";
+    // Per-activity factory. Instrumentation can isolate the preference store without changing
+    // process-wide settings, replacing the view, or accepting a database name from an Intent.
+    java.util.function.Function<Context, BackgroundResearch> researchStore = BackgroundResearch::new;
     private int modelHorizon=5;private long layoutRevision;private boolean historyBusy;private String pendingHistoryFile;private static final int EXPORT_HISTORY=718;
     private int interval=60;private long savedAnchor=Long.MAX_VALUE,savedSelection=-1;private int savedBars=28;private double savedPriceScale=1,savedPriceCenter=Double.NaN,savedPriceExtent=Double.NaN;
     private LinearLayout root,assetRow,sourceRow;
@@ -99,7 +109,7 @@ public final class MainActivity extends Activity {
         layers[2]=getPreferences(MODE_PRIVATE).getBoolean("confirmedLevels",true);
         focus=ChartKind.restore(getPreferences(MODE_PRIVATE).getString("primaryGraph","PRICE"));
         workspace=Workspace.restore(getPreferences(MODE_PRIVATE).getString("workspace",scalpMode?"SCALP":"MARKET"));
-        if(b!=null){workspace=Workspace.restore(b.getString("workspace",workspace.name()));modelHorizon=Math.max(1,Math.min(5,b.getInt("modelHorizon",5)));historyMarket=b.getString("historyMarket","");pendingHistoryFile=b.getString("pendingHistoryFile");pendingCaptureName=b.getString("pendingCaptureName");pendingDatasetName=b.getString("pendingDatasetName");pendingZipMarket=b.getString("pendingZipMarket");selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedPriceCenter=b.getDouble("priceCenter",Double.NaN);savedPriceExtent=b.getDouble("priceExtent",Double.NaN);savedSelection=b.getLong("selection",-1);}
+        if(b!=null){workspace=Workspace.restore(b.getString("workspace",workspace.name()));modelHorizon=Math.max(1,Math.min(5,b.getInt("modelHorizon",5)));historyMarket=b.getString("historyMarket","");pendingHistoryFile=b.getString("pendingHistoryFile");pendingCaptureName=b.getString("pendingCaptureName");pendingDatasetName=b.getString("pendingDatasetName");pendingZipMarket=b.getString("pendingZipMarket");pendingCohortId=b.getLong("pendingCohortId",0);selected=b.getString("market",selected);interval=b.getInt("interval",interval);full=b.getBoolean("full");scalpMode=b.getBoolean("scalp",scalpMode)&&interval==60;savedAnchor=b.getLong("anchor",Long.MAX_VALUE);savedBars=b.getInt("bars",55);savedPriceScale=b.getDouble("priceScale",1);savedPriceCenter=b.getDouble("priceCenter",Double.NaN);savedPriceExtent=b.getDouble("priceExtent",Double.NaN);savedSelection=b.getLong("selection",-1);}
         final Context app=getApplicationContext();snapshots.execute(()->retireLegacyLogin(app));
         // Migrate the retired market selection without touching market or research databases.
         boolean retiredMode=(b!=null&&b.getBoolean("cfdMode",false))||getPreferences(MODE_PRIVATE).getBoolean("cfdMode",false);
@@ -136,7 +146,7 @@ public final class MainActivity extends Activity {
                 throw new IOException("Could not persist legacy cleanup marker");
         }catch(Exception e){android.util.Log.w("ENAVERSE","Legacy chat cleanup will retry on next launch");}
     }
-    @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingDatasetName",pendingDatasetName);b.putString("pendingZipMarket",pendingZipMarket);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putDouble("priceCenter",savedPriceCenter);b.putDouble("priceExtent",savedPriceExtent);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
+    @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingDatasetName",pendingDatasetName);b.putString("pendingZipMarket",pendingZipMarket);b.putLong("pendingCohortId",pendingCohortId);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putDouble("priceCenter",savedPriceCenter);b.putDouble("priceExtent",savedPriceExtent);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
     @Override protected void onStop(){saveViewport();visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override protected void onDestroy(){if(Build.VERSION.SDK_INT>=33)updateBackCallback(false);snapshots.shutdownNow();liveSnapshots.shutdownNow();super.onDestroy();}
@@ -517,6 +527,7 @@ public final class MainActivity extends Activity {
     }
     private void build(){
         layoutRevision++;exportSpace=null;panels.clear();navigation.clear();chartPanel=null;workspaceScroll=null;
+        researchSwitch=null;researchStatus=null;
         marketFacts=marketUnknown=historyIntro=marketLinks=sessionContext=depthText=flowText=null;
         sessionButton=null;pulse=null;analytics.clear();liveFootprint=liveHeatmap=null;pulseSummary=null;footprint=null;fullInfo=null;
         marketReadings=focusTools=marketHeader=assetRow=sourceRow=null;pairButton=null;status=quoteNote=null;zipButton=null;
@@ -615,6 +626,22 @@ public final class MainActivity extends Activity {
         exportSpace=text("Оценка размера архива…",12,true);export.addView(exportSpace);
         zipButton=btn("Сохранить ZIP");style(zipButton,true);zipButton.setContentDescription("Сохранить ZIP");zipButton.setOnClickListener(v->chooseZip());export.addView(zipButton);
         export.addView(text("ENAVERSE · "+BuildConfig.VERSION_CODE+"   /   Диагностика сохраняется автоматически",12,true));
+        rule(export);
+        researchSwitch = new Switch(this);
+        researchSwitch.setTag("background-research-switch");
+        researchSwitch.setText("Фоновые исследования");
+        DesignSystem.typography(researchSwitch, 15, false, dark);
+        researchSwitch.setMinHeight(dp(48));
+        researchSwitch.setSwitchPadding(dp(12));
+        researchSwitch.setEnabled(false);
+        researchSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (researchLoaded && checked != researchEnabled) researchSetting(checked);
+        });
+        export.addView(researchSwitch, new LinearLayout.LayoutParams(-1, -2));
+        export.addView(text("При запущенном анализе прогнозы проверяются сериями по 14 дней. Если найдены ошибки, приложение обучает кандидатов на новых данных. Это расходует заряд и память. Рабочая модель не меняется.", 12, true));
+        researchStatus = text("Читаем настройку…", 13, false);
+        researchStatus.setTag("background-research-status");
+        export.addView(researchStatus);
         root=content;applyWorkspace();populateSources(Market.activeDefaults(),selected);
     }
     private void compareMarkets(){
@@ -688,6 +715,57 @@ public final class MainActivity extends Activity {
                 .setMessage(report).setPositiveButton("Закрыть",null).show();});
         });
     }
+    /** Read consent and commit the user's choice on the existing disk worker. */
+    private void researchSetting(Boolean requested) {
+        if (researchSaving || snapshots.isShutdown() || AnalysisService.maintenance()) return;
+        researchSaving = true;
+        researchSwitch.setEnabled(false);
+        if (requested != null) set(researchStatus, "Сохраняем настройку…");
+        Context app = getApplicationContext();
+        java.util.function.Function<Context, BackgroundResearch> open = researchStore;
+        snapshots.execute(() -> {
+            boolean value = false;
+            String error = "";
+            String progress = "";
+            try (BackgroundResearch settings = open.apply(app)) {
+                if (requested != null) settings.setEnabled(requested);
+                value = settings.readEnabled();
+                progress = settings.lastProgress();
+            } catch (RuntimeException problem) {
+                error = "Не удалось подтвердить настройку. Откройте «Экспорт» ещё раз.";
+            }
+            final boolean saved = value;
+            final String message = error;
+            final String last = progress;
+            ui.post(() -> {
+                if (isDestroyed()) return;
+                researchSaving = false;
+                researchProblem = message;
+                lastResearchProgress = last;
+                researchLoaded = message.isEmpty();
+                if (researchLoaded) researchEnabled = saved;
+                renderResearch(engine());
+            });
+        });
+    }
+    private void renderResearch(Engine engine) {
+        if (researchSwitch == null || workspace != Workspace.EXPORT) return;
+        researchSwitch.setEnabled(researchLoaded && !researchSaving && !AnalysisService.maintenance());
+        if (researchSaving) return;
+        researchSwitch.setChecked(researchEnabled);
+        if (!researchProblem.isEmpty()) { set(researchStatus, researchProblem); return; }
+        if (!researchLoaded) { researchSetting(null); return; }
+        String last = lastResearchProgress.isEmpty() ? "" : "\n" + lastResearchProgress;
+        if (!researchEnabled) { set(researchStatus, "Выключено. Сохранённые серии остаются в архиве." + last); return; }
+        if (engine == null) {
+            set(researchStatus, service != null && service.active() ? "Загрузка анализа…" :
+                    "Включено. Запустите анализ на экране «Рынок». Для сбора при сворачивании выберите «В фоне»." + last);
+            return;
+        }
+        String report = engine.backgroundResearchStatus();
+        set(researchStatus, report.isEmpty() || report.equals(BackgroundResearch.OFF) ?
+                "Включено. Ожидаем следующего цикла анализа." : report);
+    }
     private void refreshExportSpace(){
         TextView target=exportSpace;
         if(target==null||workspace!=Workspace.EXPORT||snapshots.isShutdown())return;
@@ -703,7 +781,12 @@ public final class MainActivity extends Activity {
     }
     private void applyWorkspace(){
         syncBack();
-        if(full)return;syncDeck();refreshExportSpace();run.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
+        if(full)return;syncDeck();
+        if (workspace == Workspace.EXPORT && !researchSaving) {
+            researchProblem = "";
+            researchSetting(null);
+        }
+        refreshExportSpace();run.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         if(marketHeader!=null)marketHeader.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         if(chartPanel!=null)chartPanel.setVisibility(workspace.chart()?View.VISIBLE:View.GONE);
         for(Map.Entry<Workspace,LinearLayout> e:panels.entrySet())e.getValue().setVisibility(e.getKey()==workspace?View.VISIBLE:View.GONE);
@@ -918,18 +1001,22 @@ public final class MainActivity extends Activity {
             }).setNegativeButton("Отмена",null).show();
     }
     private void actualCohortAction(int action){
+        final long[] series={0};
         final Context app=getApplicationContext();final String id=selected;final String[] report={null};
         boolean ok=AnalysisService.maintain(service,()->{try(ActualModelCohort j=new ActualModelCohort(app,ActualModelCohort.NAME);Store store=new Store(app)){
-            if(action==0)j.register(id);report[0]=action==2?j.seal(store):j.status()+"\n\n"+store.cohortCapacity(System.currentTimeMillis());
+            ActualCohortPlan p=action==0?j.register(id):j.plan(id);
+            if(action==2&&p==null)throw new IOException("Для этого рынка нет серии");
+            if(p!=null)series[0]=p.id;
+            report[0]=action==2?j.seal(store,series[0]):j.status(id)+"\n\n"+store.cohortCapacity(System.currentTimeMillis());
         }},error->{if(!isDestroyed()){AlertDialog.Builder d=dialog().setTitle("Будущая проверка моделей").setMessage(error==null?report[0]:error).setNegativeButton("Закрыть",null);
-            if(error==null&&action==2)d.setPositiveButton("Экспорт",(x,w)->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ENAVERSE-actual-cohort.env");try{startActivityForResult(i,EXPORT_ACTUAL_COHORT);}catch(ActivityNotFoundException ex){set(maintenanceStatus,"Выбор файла недоступен");}});d.show();}});
+            if(error==null&&action==2)d.setPositiveButton("Экспорт",(x,w)->{pendingCohortId=series[0];Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ENAVERSE-actual-cohort-"+series[0]+".env");try{startActivityForResult(i,EXPORT_ACTUAL_COHORT);}catch(ActivityNotFoundException ex){pendingCohortId=0;set(maintenanceStatus,"Выбор файла недоступен");}});d.show();}});
         if(!ok)set(maintenanceStatus,"Останови анализ и повтори.");
     }
-    private void exportActualCohort(Uri uri,int attempt){
-        if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->exportActualCohort(uri,attempt+1),150);return;}
+    private void exportActualCohort(Uri uri,long series,int attempt){
+        if(service==null&&attempt<20&&!isDestroyed()){ui.postDelayed(()->exportActualCohort(uri,series,attempt+1),150);return;}
         if(isDestroyed())return;final Context app=getApplicationContext();
         boolean ok=AnalysisService.maintain(service,()->{
-            byte[] expected;try(ActualModelCohort j=new ActualModelCohort(app,ActualModelCohort.NAME)){expected=j.exportEvidence();}
+            byte[] expected;try(ActualModelCohort j=new ActualModelCohort(app,ActualModelCohort.NAME)){expected=j.exportEvidence(series);}
             try(OutputStream out=app.getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Файл недоступен");out.write(expected);out.flush();}
             try(InputStream raw=app.getContentResolver().openInputStream(uri)){if(raw==null)throw new IOException("Проверка копии недоступна");try(InputStream in=new BufferedInputStream(raw)){for(byte b:expected)if(in.read()!=(b&255))throw new IOException("Копия отличается");if(in.read()!=-1)throw new IOException("Лишние данные");}}
         },error->{if(!isDestroyed())set(maintenanceStatus,error==null?"Экспорт доказательств проверен":"Ошибка экспорта: "+error);});
@@ -1080,11 +1167,7 @@ public final class MainActivity extends Activity {
                 if(mode==9){report[0]=life.executeRetrain(store,datasets,market);return;}
                 DatasetArchive.Verified v;
                 if(name!=null)v=DatasetArchive.open(datasets,name);
-                else{
-                    long end=System.currentTimeMillis()/MIN*MIN,start=end-20160*MIN,train=start+12096*MIN,val=start+16128*MIN;
-                    ResearchDataset ds=store.freezeDataset(market,start,end,train,val,6,h,h,30000);
-                    File f=DatasetArchive.save(datasets,ds);v=DatasetArchive.open(datasets,f.getName());
-                }
+                else{report[0]=life.trainFresh(store,datasets,market,h);return;}
                 try(com.enaclee.enaverse.data.HoldoutRegistry held=new com.enaclee.enaverse.data.HoldoutRegistry(app,com.enaclee.enaverse.data.HoldoutRegistry.NAME)){held.requireUnused(v.dataset.market,v.dataset.start,v.dataset.validationEnd);}
                 report[0]=life.train(v);
             }
@@ -1243,7 +1326,7 @@ public final class MainActivity extends Activity {
         else{set(exportNote,"Останавливаем анализ и сохраняем ZIP…");if(zipButton!=null)zipButton.setEnabled(false);}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request==EXPORT_ZIP){String market=pendingZipMarket;pendingZipMarket=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&market!=null)writeZip(data.getData(),market,0);return;}if(request==EXPORT_DATASET){String name=pendingDatasetName;pendingDatasetName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportDataset(data.getData(),name);return;}if(request==EXPORT_HISTORY){String name=pendingHistoryFile;pendingHistoryFile=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeHistory(data.getData(),name);else if(name!=null&&name.matches("history-page-[0-9]+\\.json"))new File(getCacheDir(),name).delete();return;}if(request==EXPORT_ACTUAL_COHORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}
+        super.onActivityResult(request,result,data);if(request==EXPORT_ZIP){String market=pendingZipMarket;pendingZipMarket=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&market!=null)writeZip(data.getData(),market,0);return;}if(request==EXPORT_DATASET){String name=pendingDatasetName;pendingDatasetName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportDataset(data.getData(),name);return;}if(request==EXPORT_HISTORY){String name=pendingHistoryFile;pendingHistoryFile=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeHistory(data.getData(),name);else if(name!=null&&name.matches("history-page-[0-9]+\\.json"))new File(getCacheDir(),name).delete();return;}if(request==EXPORT_ACTUAL_COHORT){long series=pendingCohortId;pendingCohortId=0;if(series>0&&result==RESULT_OK&&data!=null&&data.getData()!=null)exportActualCohort(data.getData(),series,0);return;}if(request==EXPORT_PROSPECTIVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportProspective(data.getData(),0);return;}if(request==EXPORT_CAPTURE){String name=pendingCaptureName;pendingCaptureName=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportCapture(data.getData(),name,0);return;}
     }
     private static final int NOTICE_PERMISSION=701;
     private boolean waitingForNotice;
@@ -1394,7 +1477,8 @@ public final class MainActivity extends Activity {
         if(archiveStatus!=null&&service!=null)set(archiveStatus,service.archiveReport());
         Engine e=engine();if(e!=listening){detach();listening=e;if(e!=null)e.listen(this::requestRender);}
         if(!full){String label=service!=null&&service.active()?"Остановить анализ":"Запустить анализ";set(run,service!=null&&service.active()?"Остановить":"Запустить");run.setContentDescription(label);run.setEnabled(service!=null&&!AnalysisService.maintenance());}
-        if(zipButton!=null)zipButton.setEnabled(service!=null&&!AnalysisService.maintenance());
+        if(zipButton!=null)zipButton.setEnabled(service!=null&&!AnalysisService.maintenance()&&!researchSaving);
+        renderResearch(e);
         if(!full&&!workspace.chart())return;
         if(e==null){if(pulse!=null)pulse.update(null);for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.update(null);updateLivePanels(null,null);set(depthText,"Нет активных данных");set(flowText,"Ожидание свежего потока");lastView=null;set(status,service==null?"Подключение к ядру…":service.active()?"Загрузка истории…":service.startProblem().isEmpty()?"Анализ остановлен":service.startProblem());set(price,"—");set(quoteNote,"");set(marketFacts,"Нет активных данных");set(marketLinks,"Ожидание синхронных данных рынков");set(marketUnknown,"Запусти анализ, чтобы получить свежие наблюдения.");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}
         if(lastView!=null&&lastView.livePressure!=null&&System.currentTimeMillis()-lastView.livePressure.at>2000){

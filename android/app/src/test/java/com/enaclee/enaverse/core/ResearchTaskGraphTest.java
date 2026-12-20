@@ -42,4 +42,18 @@ public class ResearchTaskGraphTest{
             for(ResearchTaskGraph.Node n:ResearchTaskGraph.Node.values())assertEquals(ResearchTaskGraph.State.CANCELLED,g.state(n));
         }finally{Thread.interrupted();}
     }
+    @Test public void actualShadowOutcomeIsNeverPromotedByNormalReturn(){
+        ResearchTaskGraph graph=new ResearchTaskGraph();
+        for(ResearchTaskGraph.State state:Arrays.asList(ResearchTaskGraph.State.NO_PLAN,
+                ResearchTaskGraph.State.WAITING_WINDOW,ResearchTaskGraph.State.DATA_UNAVAILABLE,
+                ResearchTaskGraph.State.RECORDED,ResearchTaskGraph.State.ALREADY_RECORDED)){
+            graph.runObserved(()->0,()->{},()->{},()->state,()->{},()->{});
+            assertEquals(state,graph.state(ResearchTaskGraph.Node.SHADOW));
+        }
+        graph.runObserved(()->0,()->{},()->{},()->{throw new java.io.IOException("storage");},()->{},()->{});
+        assertEquals(ResearchTaskGraph.State.FAILED,graph.state(ResearchTaskGraph.Node.SHADOW));
+        assertEquals(ResearchTaskGraph.State.COMPLETED,graph.state(ResearchTaskGraph.Node.RESEARCH));
+        graph.runObserved(()->0,()->{},()->{},()->null,()->{},()->{});
+        assertEquals(ResearchTaskGraph.State.FAILED,graph.state(ResearchTaskGraph.Node.SHADOW));
+    }
 }

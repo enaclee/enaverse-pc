@@ -12,6 +12,7 @@ public final class EvaluationIndex{
     public static JSONObject read(Context c)throws JSONException{
         JSONObject versions=new JSONObject().put("replay",ReplayWindow.VERSION).put("event_replay",EventReplay.VERSION)
             .put("walk_forward",WalkForward.VERSION).put("frozen_holdout",FrozenHoldout.VERSION).put("multi_market",MultiMarketStudy.VERSION)
+            .put("target_policy",TargetQuotes.POLICY).put("specialists",MinuteSpecialists.VERSION)
             .put("actual_cohort",ActualModelCohort.VERSION).put("statistics",ValidationStatistics.VERSION).put("historical_gate",HistoricalSampleGate.VERSION)
             .put("membership",TrainingMembership.VERSION).put("model_input",ModelInputIdentity.VERSION).put("decision_gate",ForecastDecisionGate.VERSION);
         JSONObject out=new JSONObject().put("schema","evaluation-index-v1").put("source_sha",BuildConfig.SOURCE_SHA).put("captured_ms",System.currentTimeMillis()).put("versions",versions)

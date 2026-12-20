@@ -23,10 +23,11 @@ DATABASES = {
     "04_research/hypothesis-research.db",
     "04_research/holdout-registry.db",
     "04_research/model-lifecycle.db",
+    "04_research/background-research.db",
     "04_research/regime-observed.db",
     "12_long_term/long-term-evidence.db",
 }
-MEMORY = re.compile(r"10_learning/autoscalp-memory/(spot|linear)-([A-Z0-9-]{2,45})[.]json")
+MEMORY = re.compile(r"10_learning/autoscalp-memory(?:-v4)?/(spot|linear)-([A-Z0-9-]{2,45})[.]json")
 COLD = "12_long_term/long-term-evidence.db"
 MAX_COLD_ROW = 1024 * 1024
 
@@ -60,6 +61,8 @@ def check_memory(z, name, match):
         raise ValueError("Oversized learning checkpoint")
     row = json.loads(z.read(name))
     market = match[1]+":"+match[2]
+    if name.startswith("10_learning/autoscalp-memory-v4/") and row.get("label_policy") != "first-eligible-quote-v1":
+        raise ValueError("Wrong target policy: "+name)
     raw = base64.b64decode(row["payload"], validate=True)
     if (row["schema"] != 1 or row["market"] != market
         or not isinstance(row["through"], int) or row["through"] <= 0
@@ -79,7 +82,7 @@ def trial(z, max_bytes=LIMIT, full=False):
     checked = []
     memories = []
     for name in sorted(names):
-        if name.startswith("10_learning/autoscalp-memory/"):
+        if name.startswith(("10_learning/autoscalp-memory/", "10_learning/autoscalp-memory-v4/")):
             match = MEMORY.fullmatch(name)
             if not match:
                 raise ValueError("Unknown learning checkpoint name: "+name)
@@ -137,6 +140,23 @@ def self_test():
                 r=trial(z)
                 assert r["databases"][0]["tables"]==["sample"]
                 assert r["databases"][0]["wal_present"] and len(r["learning_checkpoints"])==1
+            current=memory.replace("autoscalp-memory/","autoscalp-memory-v4/")
+            control="04_research/background-research.db"
+            dual=dict(files)
+            dual[control]=files[name]
+            dual[control+"-wal"]=files[name+"-wal"]
+            dual[current]=json.dumps({**json.loads(files[memory]),"label_policy":"first-eligible-quote-v1"}).encode()
+            with zipfile.ZipFile(bundle(dual)) as z:
+                r=trial(z)
+                assert len(r["learning_checkpoints"])==2 and len(r["databases"])==2
+            dual[current]=files[memory]
+            with zipfile.ZipFile(bundle(dual)) as z:
+                try:
+                    trial(z)
+                except ValueError as exc:
+                    assert "target policy" in str(exc)
+                else:
+                    raise AssertionError("Mislabeled legacy memory accepted")
             invalid={name+"-wal":files[name+"-wal"]}
             with zipfile.ZipFile(bundle(invalid)) as z:
                 try:

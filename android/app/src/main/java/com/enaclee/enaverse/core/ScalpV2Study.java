@@ -15,7 +15,6 @@ public final class ScalpV2Study {
     private static final double[] Q={.1,.5,.9};
     private ScalpV2Study(){}
     private static void cancel(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Scalp v2 interrupted");}
-    private static boolean eligible(ResearchDataset.Row r,long at){return r!=null&&r.conflict==0&&r.quality(at)==ReplayWindow.Quality.ELIGIBLE;}
     private static double log(double a,double b){return (StrictMath.log(a)-StrictMath.log(b))*10000;}
     private static double q(double[] sorted,double p){double x=p*(sorted.length-1);int i=(int)x;return sorted[i]+(sorted[Math.min(i+1,sorted.length-1)]-sorted[i])*(x-i);}
     private static JSONArray arr(double[] x)throws JSONException{JSONArray a=new JSONArray();for(double v:x)a.put(v);return a;}
@@ -28,11 +27,11 @@ public final class ScalpV2Study {
         long at=o+MultiMarketStudy.DELAY;
         double hi=0,lo=Double.POSITIVE_INFINITY,volume=0;
         for(int i=1;i<=21;i++){
-            ResearchDataset.Row r=own.get(o-i*MIN);if(!eligible(r,at))return null;
+            ResearchDataset.Row r=own.get(o-i*MIN);if(!DecisionHistory.eligible(r,at))return null;
             if(i<=20){hi=Math.max(hi,r.bar.h);lo=Math.min(lo,r.bar.l);}
             if(i>=2&&i<=20)volume+=r.bar.v/19;
         }
-        for(int i=1;i<=4;i++)if(!eligible(peer.get(o-i*MIN),at))return null;
+        for(int i=1;i<=4;i++)if(!DecisionHistory.eligible(peer.get(o-i*MIN),at))return null;
         double a=own.get(o-MIN).bar.c,r3=log(a,own.get(o-4*MIN).bar.c),r10=log(a,own.get(o-11*MIN).bar.c);
         double p3=log(peer.get(o-MIN).bar.c,peer.get(o-4*MIN).bar.c);
         if(hi<=lo||volume<=0)return null;
@@ -42,7 +41,7 @@ public final class ScalpV2Study {
     private static Sample example(NavigableMap<Long,ResearchDataset.Row> own,NavigableMap<Long,ResearchDataset.Row> peer,long o,long cutoff){
         double[] f=features(own,peer,o);if(f==null||o+10*MIN>cutoff)return null;
         double a=own.get(o-MIN).bar.c;double[] path=new double[5];long available=0;
-        for(int h=1;h<=5;h++){ResearchDataset.Row y=own.get(o+(h-1)*MIN);if(!eligible(y,cutoff))return null;path[h-1]=log(y.bar.c,a);if(!ModelAdapter.bounded(path[h-1]))return null;available=Math.max(available,y.available);}
+        for(int h=1;h<=5;h++){ResearchDataset.Row y=own.get(o+(h-1)*MIN);if(!DecisionHistory.eligible(y,cutoff))return null;path[h-1]=log(y.bar.c,a);if(!ModelAdapter.bounded(path[h-1]))return null;available=Math.max(available,y.available);}
         return new Sample(o,available,f,path);
     }
     private static final class Neighbor{

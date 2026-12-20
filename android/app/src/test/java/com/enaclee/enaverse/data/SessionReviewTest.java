@@ -20,10 +20,10 @@ public class SessionReviewTest {
         AutoScalpAudit a=new AutoScalpAudit("s",1);AutoScalp m=new AutoScalp();
         for(int i=0;i<=600;i++){
             long t=1000+i*5000L;
-            AutoScalp.Frame f=m.step(t,new AutoScalp.Sample(t,99.99,100.01,.8,.8,LiveMarketState.Direction.UP),false);
+            AutoScalp.Frame f=QuoteFixtures.tick(m,t,new AutoScalp.Sample(t,99.99,100.01,.8,.8,LiveMarketState.Direction.UP),false);
             a.attempt("spot:BTCUSDT",t);a.saved("spot:BTCUSDT",1,f,1,false);
         }
-        a.saved("spot:BTCUSDT",1,m.step(3100000,null,false),1,false,AutoScalpAudit.inputGap(true,false,true,null));
+        a.saved("spot:BTCUSDT",1,QuoteFixtures.tick(m,3100000,null,false),1,false,AutoScalpAudit.inputGap(true,false,true,null));
         JSONObject row=a.json(3100000).getJSONArray("markets").getJSONObject(0);
         JSONObject independent=row.getJSONObject("nonoverlap_60s");
         assertEquals(1,row.getJSONObject("no_input_reasons").getInt("UNCERTAIN_TRADES"));

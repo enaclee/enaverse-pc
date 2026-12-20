@@ -87,7 +87,7 @@ final class SealedQualificationReplay {
     private static void require(boolean ok, String field) {
         if (!ok) throw new IllegalArgumentException("Qualification replay: " + field);
     }
-    private static boolean same(Object a, Object b) throws JSONException {
+    static boolean same(Object a, Object b) throws JSONException {
         if (a == JSONObject.NULL || b == JSONObject.NULL) return a == b;
         if (a instanceof Number && b instanceof Number)
             return new BigDecimal(a.toString()).compareTo(new BigDecimal(b.toString())) == 0;

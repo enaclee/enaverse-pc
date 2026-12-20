@@ -108,6 +108,10 @@ public final class Store extends SQLiteOpenHelper {
         }
         return result;
     }
+    // Writers are serialized by Store. A calculation may also read this fence on a
+    // non-publishing path under Engine's monitor, where taking the store lock would invert order.
+    private volatile long conflictRevision;
+    public long conflictRevision(){return conflictRevision;}
     public enum BarSource { WS_CONFIRMED, REST_HISTORY, REST_RESEARCH }
     public static final class WriteResult {
         public final NavigableMap<Long,Market.Bar> canonical;public final int inserted,conflicts;
@@ -158,6 +162,7 @@ public final class Store extends SQLiteOpenHelper {
             }
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
+        if(conflicts>0)conflictRevision++;
         // Timestamp only after successful bar transaction: store-readable, not exchange availability.
         // After a crash, only an exact observed retry can confirm availability now; never backdate it.
         if(!observed.isEmpty()||!reobserved.isEmpty()){

@@ -17,7 +17,7 @@ public class MinuteContestTest {
     }
     private static AutoScalp.Frame tick(AutoScalp m,int i,boolean replay){
         long at=T+i*5000L;
-        return m.step(at,sample(at,100+Math.cos(i*.1)*.025),replay);
+        return QuoteFixtures.tick(m,at,sample(at,100+Math.cos(i*.1)*.025),replay);
     }
     private static AutoScalp.Forecast ticket(AutoScalp.Frame f){
         for(AutoScalp.Forecast d:f.decisions)if(d.adaptive!=null)return d;
@@ -57,24 +57,24 @@ public class MinuteContestTest {
         assertEquals(Choice.CURRENT,reset.adaptive.selected);
     }
 
-    @Test public void oldMemoryRestoresWithoutInventingPriorContestsAndNewDataExpires()throws Exception{
+    @Test public void oldLabelPolicyIsRejectedAndNewDataExpires()throws Exception{
         AutoScalp m=new AutoScalp();for(int i=0;i<=600;i++)tick(m,i,false);
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         long t=T+600*5000L;m.writeMemory(new DataOutputStream(bytes),t);
-        byte[] v2=bytes.toByteArray();
-        AutoScalp restored=AutoScalp.readMemory(new DataInputStream(new ByteArrayInputStream(v2)),t+5000);
+        byte[] currentBytes=bytes.toByteArray();
+        AutoScalp restored=AutoScalp.readMemory(new DataInputStream(new ByteArrayInputStream(currentBytes)),t+5000);
         AutoScalp.Forecast live=ticket(tick(restored,601,false));assertEquals(10,live.adaptive.prior);
-        int start=new String(v2,"ISO-8859-1").indexOf(MinuteContest.VERSION)-2;assertTrue(start>0);
-        byte[] v1=Arrays.copyOf(v2,start);v1[3]=1;
-        AutoScalp previous=AutoScalp.readMemory(new DataInputStream(new ByteArrayInputStream(v1)),t+5000);
-        AutoScalp.Forecast old=ticket(tick(previous,601,false));
-        assertEquals(live.estimateBps,old.estimateBps,0);assertEquals(live.ridgeN,old.ridgeN);
-        assertEquals(0,old.adaptive.prior);
+        int start=new String(currentBytes,"ISO-8859-1").indexOf(MinuteContest.VERSION)-2;assertTrue(start>0);
+        for(byte format:new byte[]{1,2}){
+            byte[] legacy=Arrays.copyOf(currentBytes,start);legacy[3]=format;
+            try{AutoScalp.readMemory(new DataInputStream(new ByteArrayInputStream(legacy)),t+5000);fail("Old target policy");}
+            catch(IOException expected){assertTrue(expected.getMessage().contains("version"));}
+        }
         long late=t+AGE+1;
-        AutoScalp expired=AutoScalp.readMemory(new DataInputStream(new ByteArrayInputStream(v2)),late);
+        AutoScalp expired=AutoScalp.readMemory(new DataInputStream(new ByteArrayInputStream(currentBytes)),late);
         assertEquals(0,ticket(expired.step(late,sample(late,100),false)).adaptive.prior);
-        v2[start+2]=0;
-        try{AutoScalp.readMemory(new DataInputStream(new ByteArrayInputStream(v2)),t+5000);fail();}
+        currentBytes[start+2]=0;
+        try{AutoScalp.readMemory(new DataInputStream(new ByteArrayInputStream(currentBytes)),t+5000);fail();}
         catch(IOException expected){assertTrue(expected.getMessage().contains("policy"));}
     }
 
@@ -112,7 +112,7 @@ public class MinuteContestTest {
         }
         AutoScalp.Score score=f.scores.get(2);
         long time=f.at+5000;
-        log.attempt(MARKET,time);log.saved(MARKET,0,m.step(time,null,100,false),1,false,AutoScalpAudit.InputGap.TOO_FEW_TRADES);
+        log.attempt(MARKET,time);log.saved(MARKET,0,QuoteFixtures.tick(m,time,null,100,false),1,false,AutoScalpAudit.InputGap.TOO_FEW_TRADES);
         JSONObject row=log.progress().getJSONObject(1),whole=row.getJSONObject("nonoverlap_60s");
         assertEquals(score.rangeN,whole.getInt("adaptive_n"));
         assertEquals(score.adaptiveMae,whole.getDouble("adaptive_mae_bps"),1e-10);

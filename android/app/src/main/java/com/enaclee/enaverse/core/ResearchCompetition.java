@@ -35,9 +35,11 @@ public final class ResearchCompetition {
         String value=j.getString(key);need(value.matches("[0-9a-f]{64}"),key);return value;
     }
     private static double number(JSONObject j,String key)throws JSONException{
+        need(j.opt(key) instanceof Number,key);
         double value=j.getDouble(key);need(ModelAdapter.bounded(value),key);return value;
     }
     private static double number(JSONArray j,int key)throws JSONException{
+        need(j.opt(key) instanceof Number,"prediction");
         double value=j.getDouble(key);need(ModelAdapter.bounded(value),"prediction");return value;
     }
     private static RegimeDetector.State regime(JSONObject observed,long origin,long decision){
@@ -49,6 +51,7 @@ public final class ResearchCompetition {
     }
     private static boolean sameLoss(JSONObject existing,String key,double sum,int count)throws JSONException{
         if(count==0)return existing.has(key)&&existing.isNull(key);
+        if(!(existing.opt(key) instanceof Number))return false;
         double expected=sum/count,reported=existing.getDouble(key);
         return reported>=0&&Double.isFinite(reported)&&Math.abs(expected-reported)<=1e-10*Math.max(1,expected);
     }
@@ -71,6 +74,7 @@ public final class ResearchCompetition {
         need(start>0&&start%STEP==0&&start<=Long.MAX_VALUE-(SLOTS+1L)*STEP&&end==start+SLOTS*STEP&&
             cutoff==end+STEP&&seal.getLong("sealed_at")>=cutoff&&slots.length()==SLOTS&&seal.getInt("scheduled")==SLOTS,"schedule/seal");
         boolean incompleteIncumbent=false;
+        double allCandidateLoss=0,allPersistenceLoss=0;
         Counts all=new Counts();EnumMap<RegimeDetector.State,Counts> groups=new EnumMap<>(RegimeDetector.State.class);
         for(RegimeDetector.State state:RegimeDetector.State.values())groups.put(state,new Counts());
         for(int i=0;i<SLOTS;i++){
@@ -110,6 +114,7 @@ public final class ResearchCompetition {
             double lo=number(prediction,0),mid=number(prediction,1),hi=number(prediction,2),actual=number(slot,"actual");
             need(lo<=mid&&mid<=hi,"prediction quantiles");
             all.scored++;group.scored++;
+            allCandidateLoss+=Math.abs(actual-mid);allPersistenceLoss+=Math.abs(actual);
             double prior=0;
             if(incumbentId!=null){
                 boolean priorIssued="ISSUED".equals(o.optString("comparator_state"));
@@ -126,6 +131,11 @@ public final class ResearchCompetition {
             if(incumbentId!=null){all.incumbent+=reference;group.incumbent+=reference;}
         }
         need(seal.getInt("scored")==all.scored,"challenger scored mismatch");
+        // Historical descriptive-only receipts may omit aggregates. If present, both
+        // must agree with every scored origin, even without an incumbent.
+        if(seal.has("mae")||seal.has("zero_mae"))
+            need(sameLoss(seal,"mae",allCandidateLoss,all.scored)&&sameLoss(seal,"zero_mae",allPersistenceLoss,all.scored),
+                "challenger aggregate mismatch");
         if(incumbentId!=null){
             JSONObject historical=seal.optJSONObject("paired_champion");
             if(historical==null||incompleteIncumbent)

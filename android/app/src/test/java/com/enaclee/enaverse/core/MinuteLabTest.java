@@ -65,7 +65,7 @@ public class MinuteLabTest {
         AutoScalp model=new AutoScalp();AutoScalpAudit log=new AutoScalpAudit("s",T);
         AutoScalp.Frame f=null;String market="linear:BTCUSDT";
         for(int i=0;i<=600;i++){
-            long t=T+i*5000;f=model.step(t,new AutoScalp.Sample(t,99.99,100.01,.8,.8,LiveMarketState.Direction.UP),false);
+            long t=T+i*5000;f=QuoteFixtures.tick(model,t,new AutoScalp.Sample(t,99.99,100.01,.8,.8,LiveMarketState.Direction.UP),false);
             log.attempt(market,t);log.saved(market,1,f,1,false);
             if(i==480){log.endpoint(market,t);log.endpoint(market,t);log.endpoint("spot:BTCUSDT",t);}
         }

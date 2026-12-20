@@ -5,7 +5,8 @@ import java.util.function.IntSupplier;
  * Each cycle invokes each eligible node at most once; worker-level identity/dedup remains authoritative. */
 public final class ResearchTaskGraph{
     public enum Node{VALIDATOR,MARKET_STATE,SHADOW,RESEARCH,MEMORY}
-    public enum State{NOT_RUN,COMPLETED,FAILED,DEPENDENCY,RESOURCE_DEFERRED,CANCELLED}
+    public enum State{NOT_RUN,NO_PLAN,WAITING_WINDOW,DATA_UNAVAILABLE,RECORDED,ALREADY_RECORDED,COMPLETED,FAILED,DEPENDENCY,RESOURCE_DEFERRED,CANCELLED}
+    public interface ShadowWork{State run()throws Exception;}
     public interface Work{void run()throws Exception;}
     private final EnumMap<Node,State> last=new EnumMap<>(Node.class);
     private final EnumMap<Node,Long> count=new EnumMap<>(Node.class);
@@ -17,7 +18,10 @@ public final class ResearchTaskGraph{
     public ResearchTaskGraph(){for(Node n:Node.values()){last.put(n,State.NOT_RUN);count.put(n,0L);latency.put(n,new LatencyWindow(128));}}
     private synchronized void record(Node n,State s,String r,long elapsed){last.put(n,s);reason.put(n,r);count.put(n,count.get(n)+1);if(elapsed>=0)latency.get(n).add(elapsed);}
     public void run(IntSupplier budget,Work validator,Work market,Work shadow,Work research,Work memory){
-        Work[] tasks={validator,market,shadow,research,memory};EnumMap<Node,State> states=new EnumMap<>(Node.class);synchronized(this){cycles++;}
+        runObserved(budget,validator,market,()->{shadow.run();return State.COMPLETED;},research,memory);
+    }
+    public void runObserved(IntSupplier budget,Work validator,Work market,ShadowWork shadow,Work research,Work memory){
+        Work[] tasks={validator,market,null,research,memory};EnumMap<Node,State> states=new EnumMap<>(Node.class);synchronized(this){cycles++;}
         boolean cancelled=false;
         for(Node n:Node.values()){
             State state;String why="";long elapsed=-1;
@@ -30,7 +34,11 @@ public final class ResearchTaskGraph{
                 else if(n==Node.MEMORY&&states.get(Node.RESEARCH)!=State.COMPLETED){state=State.DEPENDENCY;why="research node not completed";}
                 else if(n.ordinal()>=Node.RESEARCH.ordinal()&&resource==1){state=State.RESOURCE_DEFERRED;why="optional work";}
                 else{
-                    long start=System.nanoTime();try{tasks[n.ordinal()].run();state=Thread.currentThread().isInterrupted()?State.CANCELLED:State.COMPLETED;if(state==State.CANCELLED)why="interrupted";}
+                    long start=System.nanoTime();try{
+                        if(n==Node.SHADOW)state=Objects.requireNonNull(shadow.run(),"Missing shadow outcome");
+                        else {tasks[n.ordinal()].run();state=State.COMPLETED;}
+                        if(Thread.currentThread().isInterrupted()){state=State.CANCELLED;why="interrupted";}
+                    }
                     catch(InterruptedException e){Thread.currentThread().interrupt();state=State.CANCELLED;why="interrupted";}
                     catch(java.util.concurrent.CancellationException e){state=State.CANCELLED;why="cooperative cancellation";}
                     catch(Exception e){state=State.FAILED;why=e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());if(why.length()>160)why=why.substring(0,160);}

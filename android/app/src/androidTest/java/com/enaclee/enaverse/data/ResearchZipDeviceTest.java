@@ -21,7 +21,7 @@ public class ResearchZipDeviceTest{
             AutoScalp m=new AutoScalp();long start=System.currentTimeMillis()-3600000;
             for(int i=0;i<=600;i++){
                 long t=start+5000L*i;
-                m.step(t,new AutoScalp.Sample(t,99.99,100.01,.8,.6,LiveMarketState.Direction.UP,.4,.5,.1,0,0,0,0,0,.2),false);
+                m.step(t,new AutoScalp.Sample(t,99.99,100.01,.8,.6,LiveMarketState.Direction.UP,.4,.5,.1,0,0,0,0,0,.2),100,false,null,f->new Market.Quote(t,t,99.99,100.01,0));
             }
             long saved=start+3000000L;
             AutoScalpMemory.save(c,id,m,saved);
@@ -68,6 +68,23 @@ public class ResearchZipDeviceTest{
             File blocked=new File(root,"blocked");
             assertTrue(blocked.createNewFile());
             assertNull(DeviceBudget.databaseDirectory(c,"blocked/fixture.db"));
+        }finally{removeTree(root);}
+    }
+    @Test public void legacyLearningFilesArePreservedWithoutSeedingTheNewPolicy()throws Exception{
+        Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File root=new File(app.getCacheDir(),"legacy-learning-"+UUID.randomUUID());
+        Context c=new ContextWrapper(app){@Override public File getFilesDir(){return root;}};
+        try{
+            File legacy=new File(root,AutoScalpMemory.LEGACY_DIR);assertTrue(legacy.mkdirs());
+            File prior=new File(legacy,"linear-BTCUSDT.json");
+            byte[] evidence="legacy checkpoint fixture".getBytes(StandardCharsets.UTF_8);
+            java.nio.file.Files.write(prior.toPath(),evidence);
+            long now=System.currentTimeMillis();String market="linear:BTCUSDT";
+            AutoScalp fresh=AutoScalpMemory.read(c,market,now);
+            assertEquals(-1,fresh.restoredThrough());
+            AutoScalpMemory.save(c,market,fresh,now);
+            assertEquals(now,AutoScalpMemory.read(c,market,now+1).restoredThrough());
+            assertArrayEquals(evidence,java.nio.file.Files.readAllBytes(prior.toPath()));
         }finally{removeTree(root);}
     }
     @Test public void corruptLearningMemoryCannotBecomeTrainingState()throws Exception{

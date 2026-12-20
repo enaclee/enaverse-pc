@@ -99,6 +99,13 @@ public class WorkspaceDeviceTest{
             screenshot(inst,"market-chart-offline");
             inst.runOnMainSync(()->{scrollParent(chart).scrollTo(0,0);View research=find(root,"Экспорт");assertNotNull(research);research.performClick();assertFalse(chart.isShown());assertTrue(root.findViewWithTag("panel-EXPORT").isShown());});
             inst.runOnMainSync(()->{assertTrue(find(root,"Сохранить ZIP").isShown());assertNull(find(root,"Дополнительные исследования"));assertNull(find(root,"История и запись событий"));assertNull(root.findViewWithTag("panel-RESEARCH"));assertNull(root.findViewWithTag("panel-HISTORY"));});
+            inst.runOnMainSync(()->{
+                android.widget.Switch control=root.findViewWithTag("background-research-switch");
+                TextView state=root.findViewWithTag("background-research-status");
+                assertNotNull(control);assertTrue(control.isShown());
+                assertEquals("Фоновые исследования",control.getText().toString());
+                assertNotNull(state);assertTrue(state.isShown());assertTrue(state.length()>0);
+            });
             screenshot(inst,"export");
             // Real Android Back returns to market.
             inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);inst.waitForIdleSync();

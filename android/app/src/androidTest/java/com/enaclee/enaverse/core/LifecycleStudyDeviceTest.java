@@ -76,34 +76,59 @@ public class LifecycleStudyDeviceTest{
         catch(IllegalArgumentException expected){}
 
     }
-    private static JSONObject referenceFixture(boolean shadow,long start,int n)throws Exception{
+    /** Synthetic fixed receipts with diagnostic blocks spread over both halves. */
+    private static JSONObject referenceFixture(boolean shadow,long start,int n,String incumbent)throws Exception{
         long step=shadow?ChampionChallenger.FORWARD_STEP:LifecycleQualification.STEP;
         int scheduled=shadow?ChampionChallenger.FORWARD_SLOTS:LifecycleQualification.SLOTS;
         long end=start+scheduled*step,cutoff=end+30*MIN;
         JSONArray slots=new JSONArray();
+        ValidationStatistics stats=new ValidationStatistics(),pairs=new ValidationStatistics();
+        List<DriftMonitor.Row> drift=new ArrayList<>();
+        String cohort=TestStrings.repeat('d',64);
+        int seen=0;
         for(int i=0;i<scheduled;i++){
             long origin=start+i*step;
-            JSONObject row=new JSONObject().put("origin",origin).put("state",i<n?"SCORED":"INPUT_UNAVAILABLE");
-            if(i<n){
-                row.put("actual",2);
-                if(shadow)row.put("confirmed",origin+6000).put("target_available",origin+MIN+1).put("target_received",origin+MIN);
-                else row.put("available",origin+MIN+1);
+            boolean scored=seen*scheduled<(i+1)*n;
+            JSONObject row=new JSONObject().put("origin",origin).put("state",scored?"SCORED":shadow?"UNOBSERVED":"INPUT_UNAVAILABLE");
+            double hi=seen%5==4?1.5:2;
+            if(scored){
+                seen++;row.put("actual",2);
+                stats.add(origin,2,1);
+                JSONObject o=shadow?new JSONObject():row;
+                o.put("input_sha",H).put("prediction",new JSONArray().put(0).put(1).put(hi));
+                if(shadow){
+                    o.put("origin",origin).put("cohort",cohort).put("artifact_sha",H).put("state","ISSUED")
+                        .put("decision",origin+5000).put("completed",origin+5500).put("elapsed_ms",20)
+                        .put("train_median",0).put("features",new JSONArray().put(1).put(2).put(3)).put("latest",origin);
+                    if(incumbent!=null){
+                        o.put("comparator_state","ISSUED").put("comparator_sha",TestStrings.repeat('f',64)).put("comparator_median",0);
+                        pairs.add(origin,2,1);
+                    }
+                    row.put("observation",o).put("confirmed",origin+6000).put("target_available",origin+MIN+1).put("target_received",origin+MIN);
+                }else row.put("available",origin+MIN+1);
             }
+            if(shadow)drift.add(new DriftMonitor.Row(origin,scored?origin+MIN+1:0,scored?new double[]{1,2,3}:null,
+                scored,2,0,1,hi,scored,null));
             slots.put(row);
         }
-        return new JSONObject().put("version",shadow?ChampionChallenger.FORWARD_VERSION:LifecycleQualification.VERSION)
+        JSONObject r=new JSONObject().put("version",shadow?ChampionChallenger.FORWARD_VERSION:LifecycleQualification.VERSION)
             .put("artifact_sha",H).put("market",M).put("horizon",1)
             .put("state",shadow?"RESEARCH_REVIEW_REQUIRED":"OOS_RESEARCH_ELIGIBLE")
             .put("start",start).put("end",end).put("cutoff",cutoff).put(shadow?"sealed_at":"evaluated_at",cutoff)
-            .put("scheduled",scheduled).put("issued",n).put("scored",n).put("slots",slots).put("promotion_allowed",false);
+            .put("scheduled",scheduled).put("issued",n).put("scored",n).put("slots",slots).put("promotion_allowed",false)
+            .put("statistics",stats.json(scheduled,n,1)).put("mae",1).put("zero_mae",2).put("median_mae",2).put("coverage",.8);
+        if(!shadow)return r.put("raw_interval_score",2.9).put("expanded_interval_score",2.9).put("registered",T);
+        return r.put("drift",DriftMonitor.evaluate(drift,1,start+(end-start)/2,cutoff)).put("mean_calc_ms",20)
+            .put("comparator",incumbent==null?JSONObject.NULL:incumbent).put("reference_revision",incumbent==null?0:1)
+            .put("paired_champion",new JSONObject().put("n",pairs.count()).put("candidate_mae",incumbent==null?JSONObject.NULL:1)
+                .put("champion_mae",incumbent==null?JSONObject.NULL:2).put("diagnostics",pairs.json(scheduled,pairs.count(),1)))
+            .put("cohort",cohort).put("candidate",TestStrings.repeat('c',64)).put("build",TestStrings.repeat('e',40));
     }
     @Test public void researchChampionGateRejectsWeakOrUnmatchedEvidence()throws Exception{
         String old=TestStrings.repeat('b',64),candidate=TestStrings.repeat('c',64),cohort=TestStrings.repeat('d',64),build=TestStrings.repeat('e',40);
-        JSONObject q=referenceFixture(false,LifecycleQualification.startAfter(T),350).put("registered",T);
-        long start=q.getLong("end")+ChampionChallenger.FORWARD_STEP;
-        JSONObject f=referenceFixture(true,start,400).put("drift",new JSONObject().put("state","NO_WARNING")).put("mean_calc_ms",20).put("coverage",.8)
-            .put("comparator",JSONObject.NULL).put("reference_revision",0).put("paired_champion",new JSONObject().put("n",0))
-            .put("cohort",cohort).put("candidate",candidate).put("build",build);
+        JSONObject q=referenceFixture(false,LifecycleQualification.startAfter(T),350,null);
+        long start=q.getLong("end")+2*ChampionChallenger.FORWARD_STEP;
+        JSONObject f=new JSONObject(referenceFixture(true,start,400,null).toString());
         assertTrue(ChampionChallenger.eligible(q,f,H,null)); assertFalse(ChampionChallenger.eligible(q,f,H,old));
         assertTrue(ChampionChallenger.forwardBinding(f,cohort,candidate,M,1,build,start,f.getLong("end"),null,0));
         assertFalse(ChampionChallenger.forwardBinding(f,cohort,candidate,"linear:ETHUSDT",1,build,start,f.getLong("end"),null,0));
@@ -113,12 +138,21 @@ public class LifecycleStudyDeviceTest{
         f.put("issued",399); assertFalse(ChampionChallenger.eligible(q,f,H,null));f.put("issued",400);
         f.put("scored",399); assertFalse(ChampionChallenger.eligible(q,f,H,null));f.put("scored",400);
         long cutoff=f.getLong("cutoff");f.put("sealed_at",cutoff-1);assertFalse(ChampionChallenger.eligible(q,f,H,null));f.put("sealed_at",cutoff);
-        JSONObject overlap=referenceFixture(true,q.getLong("end"),400).put("drift",new JSONObject().put("state","NO_WARNING"))
-            .put("mean_calc_ms",20).put("coverage",.8).put("comparator",JSONObject.NULL).put("reference_revision",0).put("paired_champion",new JSONObject().put("n",0));
+        JSONObject overlap=referenceFixture(true,q.getLong("end"),400,null);
         assertFalse(ChampionChallenger.eligible(q,overlap,H,null));
         JSONObject row=f.getJSONArray("slots").getJSONObject(0);row.put("target_available",cutoff+1);assertFalse(ChampionChallenger.eligible(q,f,H,null));row.put("target_available",start+MIN+1);
-        f.put("comparator",old).put("reference_revision",1).put("paired_champion",new JSONObject().put("n",400).put("candidate_mae",1).put("champion_mae",2)
-            .put("diagnostics",new JSONObject().put("state","REPLICATION_REQUIRED").put("promotion_allowed",false).put("scheduled",672).put("issued",400).put("scored",400)));
+        assertFalse(ChampionChallenger.eligible(q,f,H,null,1)); // fitted median mismatch
+        f.put("median_mae",.5);assertFalse(ChampionChallenger.eligible(q,f,H,null));f.put("median_mae",2);
+        f.getJSONObject("statistics").put("skill",.9);assertFalse(ChampionChallenger.eligible(q,f,H,null));f.getJSONObject("statistics").put("skill",.5);
+        row.getJSONObject("observation").put("elapsed_ms",500);assertFalse(ChampionChallenger.eligible(q,f,H,null));
+        // A self-consistent tie with persistence cannot pass on the stored positive state.
+        f=referenceFixture(true,start,400,null);
+        for(int i=0;i<672;i++){
+            JSONObject obs=f.getJSONArray("slots").getJSONObject(i).optJSONObject("observation");
+            if(obs!=null)obs.getJSONArray("prediction").put(1,0);
+        }
+        f.put("mae",2);assertFalse(ChampionChallenger.eligible(q,f,H,null));
+        f=referenceFixture(true,start,400,old);
         assertTrue(ChampionChallenger.eligible(q,f,H,old));assertFalse(ChampionChallenger.eligible(q,f,H,candidate));
         f.getJSONObject("paired_champion").put("n",401);assertFalse(ChampionChallenger.eligible(q,f,H,old));
         f.getJSONObject("paired_champion").put("n",400).put("candidate_mae",2);assertFalse(ChampionChallenger.eligible(q,f,H,old));

@@ -37,7 +37,7 @@ public class ProjectionDeviceTest {
     @Test public void readyEstimatePaintsPortraitFutureAreaAndStaleInputRemovesIt() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         long now=System.currentTimeMillis();AutoScalp model=new AutoScalp();AutoScalp.Frame frame=null;
-        for(int i=0;i<=600;i++){long at=now-(600-i)*5000L;frame=model.step(at,new AutoScalp.Sample(at,99.99,100.01,.8,.8,LiveMarketState.Direction.UP),false);}
+        for(int i=0;i<=600;i++){long at=now-(600-i)*5000L;frame=model.step(at,new AutoScalp.Sample(at,99.99,100.01,.8,.8,LiveMarketState.Direction.UP),100,false,null,f->new Market.Quote(at,at,99.99,100.01,0));}
         AutoScalp.Sample sample=new AutoScalp.Sample(now,99.99,100.01,.8,.8,LiveMarketState.Direction.UP);
         AutoScalpDisplay ready=AutoScalpDisplay.select(frame,sample,now,"");assertNotNull(ready.forecast);
         AutoScalpDisplay stale=AutoScalpDisplay.select(frame,sample,now+3000,"Нет свежих данных");assertNull(stale.forecast);

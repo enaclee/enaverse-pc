@@ -37,13 +37,13 @@ public class MarketSamplingTest {
         Map<String,AutoScalp.Frame> frames=new HashMap<>();long start=1800000000000L;
         for(int i=0;i<=30;i++)for(Map.Entry<String,AutoScalp> e:models.entrySet()){
             long at=start+i*5000;double price=100+i*.01;
-            frames.put(e.getKey(),e.getValue().step(at,new AutoScalp.Sample(at,price,price+.01,.5,.5,LiveMarketState.Direction.UP),false));
+            frames.put(e.getKey(),QuoteFixtures.tick(e.getValue(),at,new AutoScalp.Sample(at,price,price+.01,.5,.5,LiveMarketState.Direction.UP),false));
         }
         int n=frames.get("linear:BTCUSDT").scores.get(2).n;assertTrue(n>0);
         for(AutoScalp.Frame f:frames.values())assertEquals(n,f.scores.get(2).n);
         models.get("linear:BTCUSDT").breakContinuity();long at=start+155000;
         for(Map.Entry<String,AutoScalp> e:models.entrySet()){
-            AutoScalp.Frame f=e.getValue().step(at,new AutoScalp.Sample(at,101,101.01,.5,.5,LiveMarketState.Direction.UP),false);
+            AutoScalp.Frame f=QuoteFixtures.tick(e.getValue(),at,new AutoScalp.Sample(at,101,101.01,.5,.5,LiveMarketState.Direction.UP),false);
             assertEquals(e.getKey().equals("linear:BTCUSDT"),f.outcomes.stream().anyMatch(o->o.status.equals("GAP_OR_INVALID")));
         }
     }

@@ -16,7 +16,7 @@ public final class AutoScalpAudit {
         final Map<String,Integer> choices=new TreeMap<>();
         final Map<String,Integer> reasons=new TreeMap<>();
         void observe(AutoScalp.Outcome o){
-            if(!"MATURED".equals(o.status)||!Double.isFinite(o.actualBps)){
+            if(!o.matured()){
                 missing++;reasons.merge(o.status,1,Integer::sum);return;
             }
             n++;
@@ -81,6 +81,7 @@ public final class AutoScalpAudit {
         final Map<String,Results> byKind=new TreeMap<>();
         final Map<String,Integer> inputGaps=new TreeMap<>();
         final Map<String,Results> byModel=new TreeMap<>(),byRegime=new TreeMap<>();
+        MinuteSpecialists.Ticket lastSpecialists;
         MinuteContest.Ticket lastTicket;long lastOrigin;
         void accept(AutoScalp.Frame frame,InputGap gap){
             rows++;
@@ -90,6 +91,7 @@ public final class AutoScalpAudit {
             prior=frame.at;state=frame.qualityState;
             AutoScalp.Score score=frame.scores.get(frame.scores.size()-1);
             trained=score.ridgeTrainN;calibrated=score.ridgeCalN;
+            for(AutoScalp.Forecast f:frame.decisions)if(f.specialists!=null)lastSpecialists=f.specialists;
             for(AutoScalp.Forecast f:frame.decisions)if(f.adaptive!=null){
                 lastTicket=f.adaptive;lastOrigin=f.at;
             }
@@ -115,6 +117,7 @@ public final class AutoScalpAudit {
             for(Map.Entry<String,Results> e:byModel.entrySet())models.put(e.getKey(),e.getValue().json());
             for(Map.Entry<String,Results> e:byKind.entrySet())groups.put(e.getKey(),e.getValue().json());
             return new JSONObject().put("market",id).put("samples",rows).put("no_input",noInput).put("no_input_reasons",new JSONObject(inputGaps)).put("by_model",models)
+                .put("last_specialists",lastSpecialists==null?JSONObject.NULL:lastSpecialists.json())
                 .put("by_regime",regimes).put("last_adaptive",lastTicket==null?JSONObject.NULL:lastTicket.json().put("origin",lastOrigin))
                 .put("failed",failed).put("storage_pauses",storage).put("resource_pauses",resources)
                 .put("last_input",lastReason).put("last_at",prior).put("max_gap_ms",maxGap).put("continuity_gaps",gaps)
@@ -196,7 +199,7 @@ public final class AutoScalpAudit {
     public synchronized JSONObject json(long at)throws JSONException{
         JSONArray p=new JSONArray(),f=new JSONArray(),charts=new JSONArray();for(JSONObject x:pending.values())p.put(x);for(JSONObject x:failures)f.put(x);for(JSONObject x:chartSamples)charts.put(x);
         return new JSONObject().put("schema","autoscalp-session-audit-v1").put("session",session).put("started_at",started).put("captured_at",at)
-            .put("markets",byMarket()).put("policy",AutoScalp.POLICY).put("attempts",attempts).put("saved",saved).put("failed",failed).put("skipped_after_start",skipped).put("in_flight_or_unaccounted",Math.max(0,attempts-saved-failed-skipped))
+            .put("markets",byMarket()).put("policy",AutoScalp.POLICY).put("label_policy",TargetQuotes.POLICY).put("attempts",attempts).put("saved",saved).put("failed",failed).put("skipped_after_start",skipped).put("in_flight_or_unaccounted",Math.max(0,attempts-saved-failed-skipped))
             .put("first_attempt",first).put("last_attempt",last).put("uncaptured_intervening_5s_buckets",missingSlots).put("clock_regressions",clockRegressions)
             .put("invalid_input_rows",invalidInputs).put("memory_saved",memorySaved).put("memory_failed",memoryFailed).put("retention_warnings",retentionWarnings)
             .put("decisions",decisions).put("outcomes",outcomes).put("outcomes_without_tracked_decision",orphanOutcomes).put("unresolved_count",pending.size()).put("unresolved_tracking_evicted",pendingEvicted)

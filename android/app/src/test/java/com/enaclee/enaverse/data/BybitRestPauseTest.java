@@ -26,7 +26,7 @@ public final class BybitRestPauseTest {
     }
 
     @Test public void httpRefusalsKeepTheirOriginalStatus()throws Exception{
-        for(int status:new int[]{403,429}){
+        for(int status:new int[]{403,429,451}){
             RestPause pause=new RestPause();
             HttpError error=new HttpError(status);
             require(error.progressCode().equals("HTTP_"+status),"Wrong HTTP event");
@@ -52,7 +52,7 @@ public final class BybitRestPauseTest {
     }
 
     @Test public void repairRefusalBetweenCyclesResumesAtTheDeadline(){
-        for(HttpError error:new HttpError[]{new HttpError(403),new HttpError(429),
+        for(HttpError error:new HttpError[]{new HttpError(403),new HttpError(429),new HttpError(451),
                 rejection(10006),rejection(10009),rejection(10024)}){
             RestPause pause=new RestPause();
             int[] calls={0};

@@ -1,0 +1,9 @@
+/android/.gradle/
+/android/local.properties
+/android/app/build/
+/android/app/.cxx/
+/android/build/
+__pycache__/
+*.jks
+*.keystore
+*.p12

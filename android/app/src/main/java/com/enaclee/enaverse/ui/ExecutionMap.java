@@ -9,7 +9,7 @@ import static com.enaclee.enaverse.core.Market.MIN;
  * fill, never to the group. No cross-side netting, inferred owners or invented prices. */
 public final class ExecutionMap {
     private ExecutionMap(){}
-    public static String code(boolean exceptional){return exceptional?"Ю":"Ф";}
+    public static String code(boolean exceptional){return exceptional?"К+":"К";}
     public static boolean eligible(OrderFlow.Marker m,int filter,long now){
         return m.time<=now&&m.time>0&&m.price>0&&Double.isFinite(m.price)&&
             CandleFlow.tier(m.notional,m.threshold)>0&&m.notional>=m.threshold*filter;
@@ -35,22 +35,23 @@ public final class ExecutionMap {
         public final long bar;
         public final boolean buy,large;
         private long first=Long.MAX_VALUE,last;
-        private double notional,volume,lo=Double.MAX_VALUE,hi;
+        private double notional;
         private int count,twice;
         private Group(Key k){key=k;bar=k.bar;buy=k.buy;large=k.large;}
         private void add(OrderFlow.Marker m){
-            notional+=m.notional;volume+=m.notional/m.price;
+            notional+=m.notional;
             first=Math.min(first,m.time);last=Math.max(last,m.time);
-            lo=Math.min(lo,m.price);hi=Math.max(hi,m.price);count++;
+            count++;
             if(m.notional>=m.threshold*2)twice++;
         }
         public double sum(){return notional;}
-        public double price(){return lo==hi?lo:Math.min(hi,Math.max(lo,notional/volume));}
-        public double low(){return lo;}
-        public double high(){return hi;}
+        public double price(){return Double.longBitsToDouble(key.level);}
+        public double low(){return price();}
+        public double high(){return price();}
         public int count(){return count;}
         public int twice(){return twice;}
-        public long time(){return first+(last-first)/2;}
+        /** Overview groups are anchored to their last actual fill on this exact price. */
+        public long time(){return last;}
         public long first(){return first;}
         public long last(){return last;}
         public String code(){return ExecutionMap.code(large);}
@@ -67,18 +68,18 @@ public final class ExecutionMap {
         public final int trades,groups,dropped;
         public final double sum;
         private final long interval,cutoff,start,end;
-        private final int filter,slots;
-        private final double step;
+        private final int filter;
+        public final boolean detailed;
         Frame(List<Point> points,int trades,int groups,int dropped,double sum,ChartViewport.Time tv,
-              long cutoff,int filter,int slots,double step){
+              long cutoff,int filter,boolean detailed){
             this.points=Collections.unmodifiableList(points);this.trades=trades;this.groups=groups;
             this.dropped=dropped;this.sum=sum;this.interval=tv.width;this.start=tv.start;this.end=tv.end;
-            this.cutoff=cutoff;this.filter=filter;this.slots=slots;this.step=step;
+            this.cutoff=cutoff;this.filter=filter;this.detailed=detailed;
         }
         public Point nearest(float x,float y,float padding){
             Point found=null;double best=Double.POSITIVE_INFINITY;
             for(Point p:points){
-                double dx=x-p.x,dy=y-p.y,dist=dx*dx+dy*dy;
+                double dx=Math.min(Math.abs(x-p.x),Math.abs(x-p.anchorX)),dy=y-p.y,dist=dx*dx+dy*dy;
                 if(dist<=Math.pow(p.radius+padding,2)&&dist<best){best=dist;found=p;}
             }
             return found;
@@ -91,28 +92,24 @@ public final class ExecutionMap {
                 if(row.t+MIN<=point.group.bar||row.t>=point.group.bar+interval)continue;
                 for(OrderFlow.Marker m:row.markers){
                     if(m.time<start||m.time>=end||!eligible(m,filter,cutoff))continue;
-                    if(point.group.key.equals(key(m,interval,slots,step)))rows.add(m);
+                    if(point.group.key.equals(key(m,interval,detailed)))rows.add(m);
                 }
             }
             rows.sort(Comparator.comparingLong(a->a.time));
             return rows;
         }
     }
-    private static Key key(OrderFlow.Marker m,long interval,int slots,double step){
+    private static Key key(OrderFlow.Marker m,long interval,boolean detailed){
         long bar=m.time-m.time%interval;
-        return new Key(bar,(m.time-bar)*slots/interval,(long)Math.floor(Math.log(m.price)/step),
-                m.buy,m.notional>=5*m.threshold);
+        return new Key(bar,detailed?m.time:bar,Double.doubleToLongBits(m.price),m.buy,m.notional>=5*m.threshold);
     }
-    /** The price grid is logarithmic and anchored to price, never to the screen origin.
-     * Powers of two make finer grids subdivisions. A pan cannot move groups between bins. */
+    /** Never merge distinct trade prices. At readable candle widths separate timestamps
+     * to the exchange millisecond, even when they fall on the same display pixel. */
     static Frame layout(List<OrderFlow.Candle> flow,List<ChartSeries.Candle> candles,
                         ChartViewport.Time tv,ChartViewport.Price pv,float top,float bottom,
                         float d,long now,int filter,long selection){
         float pitch=(float)((tv.right-tv.left)*(double)tv.width/tv.span);
-        int slots=1;
-        while(slots<32&&pitch>=slots*32*d)slots*=2;
-        double relative=Math.max(1e-12,pv.extent/pv.center*(12*d/(bottom-top)));
-        double step=Math.scalb(1.,Math.getExponent(relative));
+        boolean detailed=pitch>=28*d;
         Set<Long> bars=new HashSet<>();
         for(ChartSeries.Candle c:candles)bars.add(c.t);
         Map<Key,Group> map=new LinkedHashMap<>();
@@ -122,13 +119,23 @@ public final class ExecutionMap {
             drops+=row.markerDrops;
             for(OrderFlow.Marker m:row.markers){
                 if(m.time<tv.start||m.time>=tv.end||!eligible(m,filter,now))continue;
-                Key k=key(m,tv.width,slots,step);
+                Key k=key(m,tv.width,detailed);
                 if(!bars.contains(k.bar))continue;
                 map.computeIfAbsent(k,Group::new).add(m);sum+=m.notional;n++;
             }
         }
         ArrayList<Group> ranked=new ArrayList<>(map.values());
+        // A newly observed trade must get a place even when an older candle is
+        // selected or an earlier, larger print filled the current candle.
+        Group latest=null;
+        if(tv.end>now&&tv.end-tv.width<=now)for(Group g:ranked){
+            if(g.bar!=tv.end-tv.width||latest!=null&&latest.time()>=g.time())continue;
+            float y=pv.y(g.price(),top,bottom);
+            if(y>=top&&y<=bottom)latest=g;
+        }
+        final Group current=latest;
         ranked.sort((a,b)->{
+            if((a==current)!=(b==current))return a==current?-1:1;
             if((a.bar==selection)!=(b.bar==selection))return a.bar==selection?-1:1;
             int bySize=Double.compare(b.sum(),a.sum());
             return bySize!=0?bySize:Long.compare(b.time(),a.time());
@@ -146,30 +153,28 @@ public final class ExecutionMap {
             if(!(y>=top&&y<=bottom))continue;
             float raw=tv.x(g.time()),left=Math.max(tv.left,tv.x(g.bar)),right=Math.min(tv.right,tv.x(g.bar+tv.width));
             float preferred=(g.large?7f:g.twice()>0||pitch>=28*d?6.1f:4.7f)*d;
-            float radius=Math.min(preferred,Math.min(Math.max(1,pitch*.20f),Math.min(y-top,bottom-y)));
-            if(radius<1||right-left<2*radius)continue;
-            float x=place(drawn,g,raw,y,radius,left,right,d,pitch);
+            // The canvas clips the glyph at the edge, never the anchor itself.
+            float radius=Math.min(preferred,Math.max(1,pitch*.20f));
+            float x=place(drawn,raw,y,radius,left,right,d,pitch);
             if(!Float.isFinite(x)&&radius>2*d){
                 radius=Math.max(1,2*d);
-                x=place(drawn,g,raw,y,radius,left,right,d,pitch);
+                x=place(drawn,raw,y,radius,left,right,d,pitch);
             }
             if(!Float.isFinite(x))continue;
             drawn.add(new Point(g,raw,x,y,radius));represented.add(g.bar);
         }
-        return new Frame(drawn,n,map.size(),drops,sum,tv,now,filter,slots,step);
+        return new Frame(drawn,n,map.size(),drops,sum,tv,now,filter,detailed);
     }
-    private static String value(double n){
-        return java.math.BigDecimal.valueOf(n).setScale(10,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+    static String value(double n){
+        return java.math.BigDecimal.valueOf(n).stripTrailingZeros().toPlainString();
     }
     private static String amount(double n){return n>=.01?String.format(Locale.US,"%,.2f",n):value(n);}
-    public static final String KEY="Ф · крупные, выше P99 и ниже 5×P99\nЮ · особо крупные, от 5×P99\nЭто условные группы по сумме одной сделки. Владелец и открытие или закрытие позиции неизвестны.";
+    public static final String KEY="К · крупные, выше P99 и ниже 5×P99\nК+ · особо крупные, от 5×P99\nКатегория зависит от суммы одной сделки. Bybit не сообщает, кто торговал (физическое или юридическое лицо) и открывалась или закрывалась позиция.";
     public static String detail(List<OrderFlow.Marker> members,Group group,boolean clipped){
         StringBuilder text=new StringBuilder(group.buy?"Активная покупка":"Активная продажа");
         text.append(" · ").append(group.code()).append("\n").append(amount(group.sum())).append(" USDT");
         text.append("\nИсполнений · ").append(group.count());
-        if(group.low()==group.high())text.append("\nЦена · ").append(value(group.price()));
-        else text.append("\nЦены · ").append(value(group.low())).append(" – ").append(value(group.high()))
-                .append("\nСредняя по объёму · ").append(value(group.price()));
+        text.append("\nЦена · ").append(value(group.price()));
         text.append("\n\nСнимок на момент касания\nВремя · цена · сумма в USDT");
         java.text.SimpleDateFormat clock=new java.text.SimpleDateFormat("HH:mm:ss.SSS",Locale.US);
         int n=0;
@@ -199,7 +204,7 @@ public final class ExecutionMap {
             }
         }
         if(rows.isEmpty()&&lost==0)return "Нет сохранённых меток по этому фильтру";
-        StringBuilder result=new StringBuilder("Крупные · Ф ").append(rows.size()-exceptional).append("   Ю ").append(exceptional)
+        StringBuilder result=new StringBuilder("Крупные · К ").append(rows.size()-exceptional).append("   К+ ").append(exceptional)
             .append("\nПокупки ").append(amount(buy)).append(" · продажи ").append(amount(sell)).append(" USDT");
         if(lost>0)result.append("\nВ затронутых минутах список ограничен.");
         if(detail){
@@ -224,20 +229,10 @@ public final class ExecutionMap {
         }
         return true;
     }
-    private static float place(List<Point> points,Group g,float raw,float y,float radius,
+    private static float place(List<Point> points,float raw,float y,float radius,
                                float left,float right,float d,float pitch){
         float lo=left+radius,hi=right-radius,gap=Math.min(d,pitch*.04f);
-        float near=Math.max(lo,Math.min(hi,raw));
-        float body=Math.min(8*d,pitch*.36f);
-        float center=right-pitch/2;
-        float offset=body+radius+d;
-        boolean space=offset+radius<=pitch/2;
-        if(space&&Math.abs(near-center)<offset){
-            float side=raw<center?-1:1;
-            float x=center+side*offset;
-            if(x>=lo&&x<=hi&&free(points,x,y,radius,gap))return x;
-        }
-        if(free(points,near,y,radius,gap))return near;
+        if(free(points,raw,y,radius,gap))return raw;
         // Try the closest edge of each colliding circle. The earlier point may
         // have a different radius. Stay in this candle and keep the original price.
         float reach=Math.min(pitch,18*d),best=Float.NaN,dist=Float.POSITIVE_INFINITY;

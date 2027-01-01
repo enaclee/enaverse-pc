@@ -29,7 +29,36 @@ public final class BybitFeed implements AutoCloseable {
     private final Map<String,Long> repairedAt=new ConcurrentHashMap<>();
     private final Set<String> scheduled=ConcurrentHashMap.newKeySet();
     private volatile String priorityMarket;
-    /** One small recent history request per market, coalesced and rate limited.
+    /** Set the first market before start, without racing a second network request. */
+    public void prioritizeMarket(String market){
+        if(Market.validId(market))priorityMarket=market;
+    }
+    static List<Market> prioritized(List<Market> markets,String first){
+        List<Market> ordered=new ArrayList<>(markets);
+        for(int i=1;i<ordered.size();i++)if(ordered.get(i).id.equals(first)){
+            ordered.add(0,ordered.remove(i));break;
+        }
+        return ordered;
+    }
+    /** Never request the forming candle. The response is also checked against exchange time. */
+    static HistoryPlan closedWindow(long now,int minutes){
+        if(minutes<1||minutes>HistoryPlan.PAGE_MINUTES)throw new IllegalArgumentException("Invalid M1 page size");
+        long end=now/MIN*MIN;
+        return new HistoryPlan(Math.max(MIN,end-minutes*MIN),end,end);
+    }
+    /** A request can straddle a minute boundary, or the latest closed row can lag.
+     * Keep valid older data, but retry the missing right edge once on the repair lane. */
+    static boolean currentPage(HistoryPage page,long now){
+        return !page.bars.isEmpty()&&page.bars.get(page.bars.size()-1).t==now/MIN*MIN-MIN;
+    }
+    private HistoryPage recentPage(Market m,HistoryPlan window)throws Exception{
+        Map<String,String> p=new HashMap<>();
+        p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");
+        p.put("start",Long.toString(window.pageStart()));p.put("end",Long.toString(window.pageEndInclusive()));
+        p.put("limit",Long.toString((window.cursor-window.pageStart())/MIN));
+        return HistoryPage.parse(m.category,m.symbol,window,get("/v5/market/kline",p),System.currentTimeMillis());
+    }
+    /** One recent history request per market, coalesced and rate limited.
      * Never fabricate volume sides or seconds from a recovered M1 candle. */
     public void resumeMarket(String market){
         if(closed||market==null)return;
@@ -50,12 +79,16 @@ public final class BybitFeed implements AutoCloseable {
                 long clock=SystemClock.elapsedRealtime();
                 if(closed||restPause.active(clock)||clock-repairedAt.getOrDefault(m.id,-60000L)<15000)return;
                 repairedAt.put(m.id,clock);
-                Map<String,String> p=new HashMap<>();
-                p.put("category",m.category);p.put("symbol",m.symbol);p.put("interval","1");p.put("limit","360");
-                long end=System.currentTimeMillis();p.put("end",Long.toString(end));
-                HistoryPage page=HistoryPage.parseRecent(m.category,m.symbol,end,get("/v5/market/kline",p),System.currentTimeMillis());
+                InstrumentRegistry.View meta=core.instrument(m.id);
+                if(meta==null)return;
+                if(meta.fetch==InstrumentRegistry.Fetch.ERROR)refreshInstrument(m);
+                if(closed||Thread.currentThread().isInterrupted())return;
+                int size=core.contiguousCount(m.id)<MinuteLab.MIN_BARS?HistoryPlan.PAGE_MINUTES:360;
+                HistoryPage page=recentPage(m,closedWindow(System.currentTimeMillis(),size));
                 if(!closed&&!page.bars.isEmpty())core.backfill(m.id,page.bars,page.received,page.published);
+                else if(!closed)core.rest(m.id,"M1 · нет закрытых свечей в ответе");
             }catch(HttpError e){if(!closed)core.rest(m.id,"Восстановление M1 · "+e.getMessage()+(e.pausesRest()?" · пауза REST 15 мин":""));}
+            catch(InterruptedException e){Thread.currentThread().interrupt();}
             catch(Exception e){if(!closed)core.rest(m.id,"Восстановление M1 · "+e.getClass().getSimpleName());}
             finally{scheduled.remove(m.id);}
         },delay,TimeUnit.MILLISECONDS);}catch(RejectedExecutionException ex){scheduled.remove(m.id);}
@@ -85,7 +118,7 @@ public final class BybitFeed implements AutoCloseable {
                     long utc=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
                     if(closed||g!=generation)return;last=elapsed;queue.offer(category,g,raw,utc,elapsed,()->core.markIngressGap(category));
                 }
-                @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429)?900000:0);}
+                @Override public void onFailure(WebSocket s,Throwable e,Response r){if(current(g))retry(g,"WS "+(r!=null?"HTTP "+r.code():e.getClass().getSimpleName()+": "+e.getMessage()),r!=null&&(r.code()==403||r.code()==429||r.code()==451)?900000:0);}
                 @Override public void onClosed(WebSocket s,int code,String reason){if(current(g))retry(g,"WS closed "+code);}
                 @Override public void onClosing(WebSocket s,int code,String reason){s.close(code,reason);}
             });
@@ -232,7 +265,7 @@ public final class BybitFeed implements AutoCloseable {
             this.bybit=bybit;
         }
         boolean pausesRest(){
-            return bybit ? code==10006||code==10009||code==10024 : code==403||code==429;
+            return bybit ? code==10006||code==10009||code==10024 : code==403||code==429||code==451;
         }
         static void checkRetCode(int code,String detail)throws HttpError{
             if(code==0)return;
@@ -284,8 +317,7 @@ public final class BybitFeed implements AutoCloseable {
         }
     }
     /** Exact symbol lookup: empty list does not imply delisting, failure retains last spec. */
-    private void refreshInstruments()throws InterruptedException,HttpError{
-        for(Market m:core.markets()){
+    private void refreshInstrument(Market m)throws InterruptedException,HttpError{
             if(closed||Thread.currentThread().isInterrupted())return;
             Map<String,String> p=new HashMap<>();p.put("category",m.category);p.put("symbol",m.symbol);
             try{
@@ -295,28 +327,51 @@ public final class BybitFeed implements AutoCloseable {
             }catch(HttpError ex){core.instrumentResult(m.id,null,InstrumentRegistry.Fetch.ERROR,System.currentTimeMillis());if(ex.pausesRest())throw ex;}
             catch(Exception ex){core.instrumentResult(m.id,null,InstrumentRegistry.Fetch.ERROR,System.currentTimeMillis());}
             Thread.sleep(250);
-        }
     }
     private int gapCursor;
     private void backfill(){
         if(closed)return;
         core.discovery("6 криптоактивов · 12 потоков");
-        try{refreshInstruments();}catch(HttpError e){for(Market m:core.markets())core.rest(m.id,e.getMessage()+" · пауза REST 15 мин");return;}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
-        for(Market m:core.markets()){
+        // First pass: each market gets its own specification and latest full M1 page
+        // before any market consumes the budget for deeper history. Continue older
+        // windows in round-robin order. Empty or failed pages never advance a cursor.
+        List<Market> order=prioritized(core.markets(),priorityMarket);
+        Map<String,Long> cursors=new HashMap<>();
+        Map<String,Integer> totals=new HashMap<>();
+        for(int pass=0;pass<5;pass++)for(Market m:order){
             if(closed||Thread.currentThread().isInterrupted())return;
+            if(pass>0&&!cursors.containsKey(m.id))continue;
             try{
-                Map<String,String> params=new HashMap<>();params.put("category",m.category);params.put("symbol",m.symbol);params.put("interval","1");params.put("limit","1000");long end=System.currentTimeMillis();int pages=core.contiguousCount(m.id)>=4000?1:5;int total=0;
-                for(int page=0;page<pages&&!closed;page++){
-                    params.put("end",Long.toString(end));HistoryPage data=HistoryPage.parseRecent(m.category,m.symbol,end,get("/v5/market/kline",params),System.currentTimeMillis());
-                    if(data.bars.isEmpty())break;
-                    core.backfill(m.id,data.bars,data.received,data.published);total+=data.bars.size();
-                    long oldest=data.bars.get(0).t;if(oldest>=end)break;end=oldest-1;Thread.sleep(250);
-                    if(data.responseRows<HistoryPlan.PAGE_MINUTES)break;
+                if(pass==0)refreshInstrument(m);
+                if(closed||Thread.currentThread().isInterrupted())return;
+                long end=pass==0?System.currentTimeMillis():cursors.remove(m.id);
+                HistoryPlan page=closedWindow(end,HistoryPlan.PAGE_MINUTES);
+                HistoryPage data=recentPage(m,page);
+                if(closed)return;
+                if(!data.bars.isEmpty()){
+                    core.backfill(m.id,data.bars,data.received,data.published);
+                    int total=totals.getOrDefault(m.id,0)+data.bars.size();
+                    totals.put(m.id,total);
+                    int retained=core.contiguousCount(m.id);
+                    if(data.bars.get(0).t==page.pageStart()&&retained<MinuteLab.MAX_BARS)
+                        cursors.put(m.id,page.pageStart());
+                    core.rest(m.id,"REST M1 · получено "+total+" · непрерывно "+retained);
+                }else if(pass==0){
+                    core.rest(m.id,"M1 · нет закрытых свечей в ответе");
                 }
-                core.rest(m.id,"REST: "+total+" получено · непрерывно "+core.contiguousCount(m.id));
-            }catch(HttpError e){core.rest(m.id,e.getMessage());if(e.pausesRest()){for(Market x:core.markets())core.rest(x.id,e.getMessage()+" · пауза REST 15 мин");return;}}
+                if(pass==0){
+                    InstrumentRegistry.View meta=core.instrument(m.id);
+                    if(meta!=null&&(!currentPage(data,System.currentTimeMillis())||meta.fetch==InstrumentRegistry.Fetch.ERROR))
+                        queueRecent(m,15000);
+                }
+                Thread.sleep(250);
+            }catch(HttpError e){
+                core.rest(m.id,e.getMessage());
+                if(e.pausesRest()){for(Market x:core.markets())core.rest(x.id,e.getMessage()+" · пауза REST 15 мин");return;}
+                if(pass==0&&!closed&&e.code>=500&&e.code<600)queueRecent(m,15000);
+            }
             catch(InterruptedException e){Thread.currentThread().interrupt();return;}
-            catch(Exception e){core.rest(m.id,e.getClass().getSimpleName()+": "+e.getMessage());}
+            catch(Exception e){core.rest(m.id,"M1 · "+e.getClass().getSimpleName());if(pass==0&&!closed)queueRecent(m,15000);}
         }
         try{
             historyWork("M1 gaps",this::repairInteriorGaps);

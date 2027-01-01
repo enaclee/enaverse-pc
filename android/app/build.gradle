@@ -2,25 +2,28 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.enaclee.enaverse'
     compileSdk 35
+    if (System.getenv('ENA_VENUE_SMOKE') == '1') {
+        sourceSets { androidTest { java.setSrcDirs(['src/venueSmoke/java']) } }
+    }
     buildFeatures { buildConfig true }
     ndkVersion '28.2.13676358'
     externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
     defaultConfig {
         applicationId 'com.enaclee.enaverse'
         manifestPlaceholders = [enaAppLabel:'Enaverse']
-        if (System.getenv('ENA_SIDE_BY_SIDE') == '1') testApplicationId 'com.enaclee.enaverse.studio.test'
+        if (System.getenv('ENA_SIDE_BY_SIDE') == '1') testApplicationId (System.getenv('ENA_VENUE_PREVIEW') == '1' ? 'com.enaclee.enaverse.venues.test' : 'com.enaclee.enaverse.studio.test')
         minSdk 26
         targetSdk 35
         def sourceSha = System.getenv('ENA_SOURCE_SHA') ?: 'UNKNOWN'
         if (!(sourceSha == 'UNKNOWN' || sourceSha ==~ /[0-9a-f]{40}/)) throw new GradleException('Invalid ENA_SOURCE_SHA')
         buildConfigField 'String', 'SOURCE_SHA', '"' + sourceSha + '"'
-        versionCode 70049
-        versionName '7.0.0-alpha49-research'
+        versionCode 70050
+        versionName '7.0.0-alpha50-venues'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     if (System.getenv('ENA_SIDE_BY_SIDE') == '1') {
         sourceSets { debug { manifest.srcFile 'src/studio/AndroidManifest.xml' } }
-        buildTypes { debug { applicationIdSuffix '.studio'; manifestPlaceholders = [enaAppLabel:'ENAVERSE'] } }
+        buildTypes { debug { applicationIdSuffix (System.getenv('ENA_VENUE_PREVIEW') == '1' ? '.venues' : '.studio'); manifestPlaceholders = [enaAppLabel:System.getenv('ENA_VENUE_PREVIEW') == '1' ? 'ENAVERSE 50' : 'ENAVERSE'] } }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     if (System.getenv('ENA_DEBUG_KEYSTORE')) {

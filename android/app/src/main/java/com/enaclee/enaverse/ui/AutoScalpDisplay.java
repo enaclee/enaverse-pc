@@ -7,8 +7,7 @@ public final class AutoScalpDisplay {
     private AutoScalpDisplay(AutoScalp.Forecast f,String state,String detail){forecast=f;this.state=state;this.detail=detail;}
     public static MinuteLab.Result reference(Engine.View v,long now,long elapsed){
         if(v==null||v.minuteLab==null||!v.minuteLab.current(now)||!v.analysisPause.isEmpty()
-            ||!v.instrument.confirmed(now,elapsed)||v.quote==null||v.quote.publishedAt>now
-            ||v.quote.age(now,elapsed)>2000||v.bars.isEmpty()
+            ||!v.instrument.confirmed(now,elapsed)||!QuickReadings.freshQuote(v.quote,now,elapsed)||v.bars.isEmpty()
             ||v.bars.get(v.bars.size()-1).t+Market.MIN!=v.minuteLab.origin)return null;
         return v.minuteLab;
     }
@@ -24,9 +23,9 @@ public final class AutoScalpDisplay {
         String reason=null;AutoScalp.Sample sample=null;
         if(!v.analysisPause.isEmpty())reason=v.analysisPause;
         else if(!v.instrument.confirmed(now,elapsed))reason=v.instrument.blocksResearch(now)?"Торги по инструменту недоступны":"Ждём подтверждения параметров рынка от Bybit";
-        else if(v.quote==null||!v.quote.fresh(now,elapsed))reason="Нет свежей котировки";
-        else if(v.livePressure==null||now<v.livePressure.at||now-v.livePressure.at>2000)reason="Быстрый анализ устарел";
-        else if(v.livePressure.l1AgeMs<0||v.livePressure.l1AgeMs>2000)reason="Стакан L1 устарел";
+        else if(!QuickReadings.freshQuote(v.quote,now,elapsed))reason="Нет свежей котировки";
+        else if(!QuickReadings.validPressure(v.livePressure,now))reason="Нет свежего снимка потока";
+        else if(!QuickReadings.freshLevel(v.livePressure,now))reason="Нет свежего стакана L1";
         else if(v.livePressure.trades5<LivePressure.MIN_TRADES)reason="Сделки за 5с: "+v.livePressure.trades5+" / "+LivePressure.MIN_TRADES;
         else sample=AutoScalp.Sample.from(v.livePressure,v.quote,v.observed);
         return select(v.autoScalp,sample,now,reason==null?"Неполное окно наблюдений":reason);

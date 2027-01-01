@@ -4,6 +4,8 @@ import android.content.*;
 import android.os.*;
 import com.enaclee.enaverse.core.Engine;
 import com.enaclee.enaverse.data.BybitFeed;
+import com.enaclee.enaverse.data.VenueSession;
+import com.enaclee.enaverse.core.VenueMatrix;
 import com.enaclee.enaverse.data.EventRecorder;
 import java.io.File;
 import java.util.concurrent.*;
@@ -37,6 +39,20 @@ public final class AnalysisService extends Service {
     public String archiveReport(){BybitFeed f=feed;return f==null?"Расширенная история не активна; курсор сохраняется локально":f.archiveReport();}
     private volatile EventRecorder capture;private volatile String captureStatus="Запись событий не запрошена";
     public String captureReport(){EventRecorder r=capture;BybitFeed net=feed;return (r==null?captureStatus:r.report())+(net==null?"":"\n"+net.performanceReport());}
+    public static final String PRIMARY="primary_market",COMPARE="compare_public_venues";
+    private volatile VenueSession comparisons;
+    private volatile String focusMarket="linear:BTCUSDT";
+    private volatile boolean external=true;
+    public synchronized void compare(String id,boolean enabled){
+        if(focusMarket.equals(id)&&external==enabled)return;
+        focusMarket=id;external=enabled;
+        if(comparisons!=null)comparisons.select(enabled?id:"");
+    }
+    public VenueMatrix.Frame venueFrame(String id){
+        VenueSession session=comparisons;
+        return active&&external&&session!=null?session.get(id):null;
+    }
+    public String venueIssue(){VenueSession session=comparisons;return session==null?"":session.issue();}
     private volatile Engine engine;private volatile BybitFeed feed;
     private volatile boolean active=false, destroyed=false;
     private volatile String status="Остановлено";
@@ -90,6 +106,9 @@ public final class AnalysisService extends Service {
         if(active)return START_NOT_STICKY;
         if(maintenance){status="Выполняется резервное копирование";stopSelf();return START_NOT_STICKY;}
         background=intent.getBooleanExtra(BACKGROUND,false);
+        String selected=intent.getStringExtra(PRIMARY);
+        if(com.enaclee.enaverse.core.Market.validId(selected))focusMarket=selected;
+        external=intent.getBooleanExtra(COMPARE,external);
         try{startForeground(701,notification());}catch(RuntimeException e){status="Фоновый запуск недоступен: "+e.getClass().getSimpleName();stopSelf();return START_NOT_STICKY;}
         active=true;updateCpu();lastTermination="RUNNING_OR_UNKNOWN";status="Загрузка локальной истории…";int g=++generation;final long startup=SystemClock.elapsedRealtime();startupMs=-1;
         final String captureMarket=intent.getStringExtra(CAPTURE_MARKET),archiveMarket=intent.getStringExtra(ARCHIVE_MARKET);capture=null;captureStatus="Запись событий не запрошена";
@@ -106,9 +125,13 @@ public final class AnalysisService extends Service {
                 }
                 network=new BybitFeed(local,recorder,getApplicationContext(),archiveMarket);
                 if(!active||destroyed||g!=generation){finishStop(local,network,"START_CANCELLED");return;}
+                network.prioritizeMarket(focusMarket);
                 network.start();
                 boolean admitted;
-                synchronized(this){admitted=active&&!destroyed&&g==generation;if(admitted){engine=local;feed=network;startupMs=Math.max(0,SystemClock.elapsedRealtime()-startup);status="LIVE · Аналитическое ядро запущено";}}
+                synchronized(this){admitted=active&&!destroyed&&g==generation;if(admitted){
+                    comparisons=new VenueSession(local,getApplicationContext().getFilesDir());
+                    comparisons.select(external?focusMarket:"");
+                    engine=local;feed=network;startupMs=Math.max(0,SystemClock.elapsedRealtime()-startup);status="LIVE · Аналитическое ядро запущено";}}
                 // Never wait for socket/SQLite shutdown under the service monitor (UI lifecycle).
                 if(!admitted)finishStop(local,network,"START_CANCELLED");
             }catch(Exception e){if(network!=null||local!=null)finishStop(local,network,"START_FAILED");
@@ -120,7 +143,15 @@ public final class AnalysisService extends Service {
     private synchronized void shutdown(){
         active=false;updateCpu();generation++;Engine old=engine;BybitFeed net=feed;engine=null;feed=null;status="Остановлено";
         final String reason=lastTermination;
-        if(old!=null||net!=null)worker.execute(()->finishStop(old,net,reason));
+        VenueSession session=comparisons;comparisons=null;
+        if(old!=null||net!=null||session!=null)worker.execute(()->{
+            boolean stopped=false;
+            try{stopped=session==null||session.close();}
+            finally{
+                finishStop(old,net,reason);
+                if(!stopped){writersQuiescent=false;qualityStatus="VENUE_DRAIN_INCOMPLETE";}
+            }
+        });
     }
     private void finishStop(Engine old,BybitFeed net,String reason){
         writersQuiescent=false;boolean drained=false,closedCleanly=false;

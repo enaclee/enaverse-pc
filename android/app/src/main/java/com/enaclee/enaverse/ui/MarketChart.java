@@ -15,7 +15,7 @@ public final class MarketChart extends View{
     private Engine.View snapshot,pendingSnapshot;private boolean pendingUpdate=false,dark=true,scalp=false,flowLayer=true,profileLayer=false,structureLayer=true,scenarioLayer=true,gestureActive=false;
     private boolean footprintLayer=false,heatmapLayer=false;private long lastGroupTicks;
     private com.enaclee.enaverse.data.ChartEvidence chartEvidence,pendingEvidence;
-    private long selectedMinute=-1,chartFirst=0,chartSpan=0,anchor=Long.MAX_VALUE;
+    private long selectedMinute=-1,selectedPrintAt=-1,chartFirst=0,chartSpan=0,anchor=Long.MAX_VALUE;
     public interface DrawListener {void drawn(String market,long origin);}
     private DrawListener drawListener;
     private long lastReportedOrigin=-1;
@@ -37,6 +37,10 @@ public final class MarketChart extends View{
     };
     public void onPrint(java.util.function.Consumer<String> listener){printListener=listener;}
     private void cancelPrint(){removeCallbacks(openPrint);pendingDetail=null;}
+    private void resetPrintSelection(){
+        cancelPrint();clearPrintMap();
+        if(selectedPrintAt>=0){selectedPrintAt=-1;cursorPrice=Double.NaN;}
+    }
     private void clearPrintMap(){
         prints=null;amountHits.clear();drawnFlow=Collections.emptyList();
         displayedPrints=large2=large5=shownFills=shownLabels=0;
@@ -69,47 +73,77 @@ public final class MarketChart extends View{
         published=new PanelFrame(view,time,selected,width,theme,evidence);panelListener.accept(published);
     }
     public void onPanelFrame(java.util.function.Consumer<PanelFrame> listener){published=null;panelListener=Objects.requireNonNull(listener);postInvalidateOnAnimation();}
-    private final ScaleGestureDetector scale;
+    private final float pinchSlop;
+    private float pinchSpanX,pinchSpanY;
+    private boolean pinchStarted;
     private final GestureDetector taps;
     public MarketChart(Context c){super(c);setClickable(true);setContentDescription("График: два пальца — масштаб времени, шкала справа — масштаб цены, двойное касание — сброс");
-        scale=new ScaleGestureDetector(c,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
-            @Override public boolean onScaleBegin(ScaleGestureDetector d){scaled=moved=true;return true;}
-            @Override public boolean onScale(ScaleGestureDetector d){
-                float px=d.getPreviousSpanX(),py=d.getPreviousSpanY(),cx=d.getCurrentSpanX(),cy=d.getCurrentSpanY();
-                if(plotDrag&&px>12&&Math.abs(cx-px)>=Math.abs(cy-py)*.55f)zoomAt(cx/px,d.getFocusX());
-                if(plotDrag&&!volumeDrag&&py>12&&cy>12&&Math.abs(cy-py)>Math.abs(cx-px)*1.25f)scalePrice(py/cy,d.getFocusY());
-                return true;
-            }
-        });
-        scale.setQuickScaleEnabled(false);scale.setStylusScaleEnabled(false);
+        pinchSlop=2f*ViewConfiguration.get(c).getScaledTouchSlop();
         taps=new GestureDetector(c,new GestureDetector.SimpleOnGestureListener(){
             @Override public boolean onDown(MotionEvent e){return true;}
             @Override public boolean onDoubleTap(MotionEvent e){moved=true;resetViewport();selectionChanged.run();return true;}
             @Override public void onLongPress(MotionEvent e){if(gestureActive&&plotDrag&&!moved&&!scaled){inspectDrag=true;moved=true;inspect(e.getX(),e.getY());}}
         });
     }
+    /** ScaleGestureDetector can wait for a 32 mm span on tablets, then discard
+     * the displacement that got there. Measure from pointer-down instead and
+     * apply the first significant change once, including on a compact chart. */
+    private void pinch(MotionEvent event){
+        if(!plotDrag)return;
+        int action=event.getActionMasked(),count=event.getPointerCount();
+        int lifted=action==MotionEvent.ACTION_POINTER_UP?event.getActionIndex():-1;
+        int active=count-(lifted>=0?1:0);
+        if(active<2)return;
+        float fx=0,fy=0;
+        for(int i=0;i<count;i++)if(i!=lifted){fx+=event.getX(i);fy+=event.getY(i);}
+        fx/=active;fy/=active;
+        // Twice the mean deviation equals the finger separation for two fingers.
+        float x=0,y=0;
+        for(int i=0;i<count;i++)if(i!=lifted){
+            x+=Math.abs(event.getX(i)-fx);y+=Math.abs(event.getY(i)-fy);
+        }
+        x*=2f/active;y*=2f/active;
+        if(action!=MotionEvent.ACTION_MOVE){
+            // Rebase when a finger joins or leaves, without changing either axis.
+            pinchStarted=false;pinchSpanX=x;pinchSpanY=y;return;
+        }
+        float px=pinchSpanX,py=pinchSpanY;
+        if(!pinchStarted&&Math.abs(Math.hypot(x,y)-Math.hypot(px,py))<=pinchSlop)return;
+        pinchStarted=true;pinchSpanX=x;pinchSpanY=y;
+        float dx=Math.abs(x-px),dy=Math.abs(y-py);
+        if(Math.min(px,x)>pinchSlop&&dx>=dy*.55f)zoomAt(x/px,fx);
+        if(!volumeDrag&&Math.min(py,y)>pinchSlop&&dy>dx*1.25f)scalePrice(py/y,fy);
+    }
     public void expanded(boolean enabled){expanded=enabled;postInvalidateOnAnimation();}
     public int displayedPrints(){return displayedPrints;}
     public void indicators(boolean b,boolean e,boolean v,boolean r){if(boll==b&&ema==e&&vwap==v&&range==r)return;boll=b;ema=e;vwap=v;range=r;studySnapshot=null;postInvalidateOnAnimation();}
-    public void printFilter(int n){printFilter=Math.max(1,Math.min(5,n));postInvalidateOnAnimation();}
+    public void printFilter(int n){
+        int next=Math.max(1,Math.min(5,n));
+        if(printFilter==next)return;
+        resetPrintSelection();printFilter=next;postInvalidateOnAnimation();
+    }
     public double cursorPrice(){return cursorPrice;}
     public void interval(int sec){if(interval!=sec){interval=sec;resetViewport();}}
     public int interval(){return interval;}
     public void mode(boolean enabled){if(scalp!=enabled){scalp=enabled;postInvalidateOnAnimation();}}
     public boolean isScalpMode(){return scalp;}
-    public void layers(boolean flow,boolean profile,boolean structure,boolean scenario){flowLayer=flow;profileLayer=profile;structureLayer=structure;scenarioLayer=scenario;postInvalidateOnAnimation();}
+    public void layers(boolean flow,boolean profile,boolean structure,boolean scenario){
+        if(flowLayer&&!flow)resetPrintSelection();
+        flowLayer=flow;profileLayer=profile;structureLayer=structure;scenarioLayer=scenario;postInvalidateOnAnimation();
+    }
     public long footprintGroupTicks(){return lastGroupTicks;}
     public void footprint(boolean enabled){if(enabled&&!footprintLayer&&interval==60)visibleBars=Math.min(visibleBars,getWidth()>getHeight()&&getHeight()>0?8:4);footprintLayer=enabled;postInvalidateOnAnimation();}
     public void heatmap(boolean enabled){heatmapLayer=enabled;postInvalidateOnAnimation();}
-    public void resetViewport(){cancelPrint();clearPrintMap();anchor=Long.MAX_VALUE;selectedMinute=-1;cursorPrice=Double.NaN;visibleBars=footprintLayer?(getWidth()>getHeight()?8:4):(getWidth()>getHeight()?70:40);priceScale=1;manualPrice=lastPrice=null;timeViewport=null;postInvalidateOnAnimation();}
-    public void live(){anchor=Long.MAX_VALUE;selectedMinute=-1;cursorPrice=Double.NaN;priceScale=1;manualPrice=lastPrice=null;postInvalidateOnAnimation();selectionChanged.run();}
+    public void resetViewport(){cancelPrint();clearPrintMap();anchor=Long.MAX_VALUE;selectedMinute=selectedPrintAt=-1;cursorPrice=Double.NaN;visibleBars=footprintLayer?(getWidth()>getHeight()?8:4):(getWidth()>getHeight()?70:40);priceScale=1;manualPrice=lastPrice=null;timeViewport=null;postInvalidateOnAnimation();}
+    public void live(){anchor=Long.MAX_VALUE;selectedMinute=selectedPrintAt=-1;cursorPrice=Double.NaN;priceScale=1;manualPrice=lastPrice=null;postInvalidateOnAnimation();selectionChanged.run();}
     public void zoom(float factor){zoomAt(factor,chartRight);}
     private void zoomAt(float factor,float focus){
         if(!Float.isFinite(factor)||factor<=0)return;double next=ChartViewport.bars(visibleBars/factor);
         if(next==visibleBars)return;
         if(timeViewport!=null&&snapshot!=null&&!snapshot.chartCandles.isEmpty()){
             List<ChartSeries.Candle> a=snapshot.chartCandles;
-            anchor=timeViewport.zoomAnchor(next,focus,a.get(0).t,a.get(a.size()-1).t);
+            // Only scrolling should take the user away from the live candle.
+            if(!isLive())anchor=timeViewport.zoomAnchor(next,focus,a.get(0).t,a.get(a.size()-1).t);
             timeViewport=new ChartViewport.Time(anchor,a.get(0).t,a.get(a.size()-1).t,timeViewport.width,next,timeViewport.left,timeViewport.right);
         }
         visibleBars=next;postInvalidateOnAnimation();
@@ -131,7 +165,7 @@ public final class MarketChart extends View{
     public boolean isLive(){return anchor==Long.MAX_VALUE;}
     public long anchor(){return anchor;}
     public int visibleBars(){return (int)Math.round(visibleBars);}
-    public void restoreViewport(long at,int bars,long selection){anchor=at;visibleBars=ChartViewport.bars(bars);selectedMinute=selection;postInvalidateOnAnimation();}
+    public void restoreViewport(long at,int bars,long selection){anchor=at;visibleBars=ChartViewport.bars(bars);selectedMinute=selection;selectedPrintAt=-1;postInvalidateOnAnimation();}
     public static String label(int sec){return sec<60?sec+"с":sec<3600?sec/60+"м":sec/3600+"ч";}
     /** Detach ephemeral data without losing the user's time window or manual scale on resume. */
     public void releaseSnapshot(){
@@ -149,8 +183,12 @@ public final class MarketChart extends View{
     public void update(Engine.View s,boolean d){update(s,d,null);}
     public void update(Engine.View s,boolean d,com.enaclee.enaverse.data.ChartEvidence evidence){
         if(evidence!=null&&(s==null||!s.market.id.equals(evidence.market)))evidence=null;
-        dark=d;if(gestureActive&&s!=null&&snapshot!=null&&snapshot.market.id.equals(s.market.id)){pendingSnapshot=s;pendingEvidence=evidence;pendingUpdate=true;return;}
-        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){pendingUpdate=false;pendingSnapshot=null;pendingEvidence=null;resetViewport();publishPanels(null,null,-1,getWidth(),dark,null);}snapshot=s;chartEvidence=evidence;postInvalidateOnAnimation();
+        // Freeze a pending tap and history inspection on their drawn frame. Pinching
+        // a live chart can keep consuming snapshots because its right edge is fixed.
+        dark=d;if(gestureActive&&!(scaled&&isLive())&&s!=null&&snapshot!=null&&snapshot.market.id.equals(s.market.id)){pendingSnapshot=s;pendingEvidence=evidence;pendingUpdate=true;return;}
+        pendingUpdate=false;pendingSnapshot=null;pendingEvidence=null;
+        if(snapshot!=null&&(s==null||!snapshot.market.id.equals(s.market.id))){resetViewport();publishPanels(null,null,-1,getWidth(),dark,null);}
+        snapshot=s;chartEvidence=evidence;postInvalidateOnAnimation();
     }
     /** ScrollView may skip an offscreen price chart. Publish a coherent data viewport without waiting for onDraw.
      * Actual onDraw still publishes the exact geometry when it is visible. */
@@ -173,13 +211,19 @@ public final class MarketChart extends View{
     private void finishGesture(){gestureActive=false;inspectDrag=false;if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);if(pendingUpdate){snapshot=pendingSnapshot;chartEvidence=pendingEvidence;pendingSnapshot=null;pendingEvidence=null;pendingUpdate=false;}postInvalidateOnAnimation();selectionChanged.run();}
     @Override public boolean onTouchEvent(MotionEvent ev){
         int action=ev.getActionMasked();if(action==MotionEvent.ACTION_DOWN){cancelPrint();gestureActive=true;downX=lastX=ev.getX();downY=lastY=ev.getY();moved=scaled=inspectDrag=false;axisDrag=downX>=axisStart&&downX<=axisStart+axisWidth&&axisStart>0;volumeDrag=volume!=null&&downY>=volumeTop&&downY<volumeBottom;plotDrag=downX>=chartLeft&&downX<chartRight&&((downY>=plotTop&&downY<=plotBottom)||volumeDrag);if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);}
-        taps.onTouchEvent(ev);scale.onTouchEvent(ev);
+        taps.onTouchEvent(ev);
         switch(action){
             case MotionEvent.ACTION_DOWN:return true;
-            case MotionEvent.ACTION_POINTER_DOWN:scaled=moved=true;inspectDrag=false;return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                scaled=moved=true;inspectDrag=false;
+                pinch(ev);
+                if(isLive()&&pendingUpdate)update(pendingSnapshot,dark,pendingEvidence);
+                return true;
+            case MotionEvent.ACTION_POINTER_UP:pinch(ev);return true;
             case MotionEvent.ACTION_MOVE:
+                if(scaled&&ev.getPointerCount()>1){pinch(ev);return true;}
                 if(inspectDrag&&!scaled&&ev.getPointerCount()==1){inspect(ev.getX(),ev.getY());return true;}
-                if(!scale.isInProgress()&&!scaled&&ev.getPointerCount()==1&&chartSpan>0&&snapshot!=null&&!snapshot.chartCandles.isEmpty()){
+                if(!scaled&&ev.getPointerCount()==1&&chartSpan>0&&snapshot!=null&&!snapshot.chartCandles.isEmpty()){
                     float x=ev.getX(),y=ev.getY(),dx=x-lastX,dy=y-lastY;
                     if(!moved&&Math.hypot(x-downX,y-downY)>ViewConfiguration.get(getContext()).getScaledTouchSlop())moved=true;
                     if(moved){
@@ -209,6 +253,7 @@ public final class MarketChart extends View{
     }
     private void inspect(float x,float y){
         if(snapshot==null||timeViewport==null||lastPrice==null)return;
+        selectedPrintAt=-1;
         long key=timeViewport.bucket(Math.max(chartLeft,Math.min(chartRight-.01f,x)));int pos=lowerBound(snapshot.chartCandles,key);
         selectedMinute=pos<snapshot.chartCandles.size()&&snapshot.chartCandles.get(pos).t==key?key:-1;
         cursorPrice=volumeDrag?Double.NaN:lastPrice.value(Math.max(plotTop,Math.min(plotBottom,y)),plotTop,plotBottom);postInvalidateOnAnimation();
@@ -252,7 +297,8 @@ public final class MarketChart extends View{
             .put("large_visible_labels",shownLabels).put("large_groups_in_window",prints==null?0:prints.groups)
             .put("large_fills_in_window",prints==null?0:prints.trades).put("large_dropped_in_minutes",prints==null?0:prints.dropped)
             .put("large_sum_usdt",prints==null?0:prints.sum)
-            .put("large_policy","regular > prior P99, Ф below 5x / Ю at least 5x, no identity")
+            .put("large_detailed",prints!=null&&prints.detailed)
+            .put("large_policy","regular > prior P99, К below 5x / К+ at least 5x, no identity")
             .put("support_m1",levels!=null&&positive(levels.support)?levels.support:org.json.JSONObject.NULL)
             .put("resistance_m1",levels!=null&&positive(levels.resistance)?levels.resistance:org.json.JSONObject.NULL)
             .put("range_floor_30m",levels!=null&&levels.floor30&&positive(levels.support))
@@ -315,6 +361,17 @@ public final class MarketChart extends View{
         double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
         for(ChartSeries.Candle b:all){low=Math.min(low,b.l);high=Math.max(high,b.h);}
         if(live&&s.quote!=null&&s.quote.fresh(now,android.os.SystemClock.elapsedRealtime())){low=Math.min(low,s.quote.bid);high=Math.max(high,s.quote.ask);}
+        // A public fill can arrive before the next kline. Include its real level
+        // on the automatic axis without extending the OHLC or the manual scale.
+        if(flowLayer&&manualPrice==null&&live&&newest<=now&&now<end){
+            for(OrderFlow.Candle row:s.flow){
+                if(row.t+MIN<=newest||row.t>=end)continue;
+                for(OrderFlow.Marker m:row.markers){
+                    if(m.time<newest||!ExecutionMap.eligible(m,printFilter,now))continue;
+                    low=Math.min(low,m.price);high=Math.max(high,m.price);
+                }
+            }
+        }
         if((boll||ema||vwap||range)&&studySnapshot!=s){
             long at=s.observed==null?now:s.observed.at;
             studies=ChartStudies.calculate(source,width,at);weighted=vwap?ChartStudies.vwap(s.bars,at,s.disputedBars):Collections.emptyList();studySnapshot=s;
@@ -369,7 +426,8 @@ public final class MarketChart extends View{
         if(selectedMinute>=start&&selectedMinute<end){
             int selected=lowerBound(source,selectedMinute);
             if(selected<source.size()&&source.get(selected).t==selectedMinute){
-                ChartSeries.Candle chosen=source.get(selected);float xx=x.apply(selectedMinute+width/2),yy=y.apply(Double.isFinite(cursorPrice)?cursorPrice:chosen.c);
+                ChartSeries.Candle chosen=source.get(selected);
+                float xx=x.apply(selectedPrintAt>=0?selectedPrintAt:selectedMinute+width/2),yy=y.apply(Double.isFinite(cursorPrice)?cursorPrice:chosen.c);
                 p.setColor(dark?0x22ffffff:0x18181818);c.drawRect(x.apply(selectedMinute),top,x.apply(selectedMinute+width),bottom,p);
                 line(c,xx,top,xx,bottom,soft(),1,true);
                 if(yy>=top&&yy<=bottom)line(c,left,yy,split,yy,soft(),1,true);
@@ -417,7 +475,10 @@ public final class MarketChart extends View{
         if(selectedMinute>=start&&selectedMinute<end&&positive(cursorPrice)){
             float cy=y.apply(cursorPrice);
             if(cy>=top&&cy<=bottom&&(!Float.isFinite(liveY)||Math.abs(cy-liveY)>27*d)){
-                p.setColor(dark?0xff393939:0xffe4e4e4);c.drawRect(priceAxis,cy-8*d,right,cy+8*d,p);text(c,fmt(cursorPrice),priceAxis+3*d,cy+3*d,9*d,ink());
+                String label=selectedPrintAt>=0?ExecutionMap.value(cursorPrice):fmt(cursorPrice);
+                p.setTextSize(9*d);
+                float size=9*d*Math.min(1,(right-priceAxis-5*d)/Math.max(1,p.measureText(label)));
+                p.setColor(dark?0xff393939:0xffe4e4e4);c.drawRect(priceAxis,cy-8*d,right,cy+8*d,p);text(c,label,priceAxis+3*d,cy+3*d,size,ink());
             }
         }
         if(Float.isFinite(liveY)){
@@ -543,12 +604,11 @@ public final class MarketChart extends View{
             float x=pt.x,y=pt.y,r=pt.radius;
             ExecutionMap.Group g=pt.group;
             int color=DesignSystem.execution(dark,g.buy);
-            if(Math.abs(x-pt.anchorX)>r+d){
+            if(x!=pt.anchorX){
                 line(c,pt.anchorX,y,x,y,color,Math.max(1,d*.7f),false);
-                p.setColor(color);c.drawCircle(pt.anchorX,y,Math.max(1,d),p);
             }
             float pad=r+d;
-            overlayLabels.add(new RectF(x-pad,y-pad,x+pad,y+pad));
+            overlayLabels.add(new RectF(Math.min(pt.anchorX,x-pad),y-pad,Math.max(pt.anchorX,x+pad),y+pad));
             displayedPrints++;shownFills+=g.count();large2+=g.twice();
             if(g.large)large5+=g.count();
         }
@@ -565,12 +625,18 @@ public final class MarketChart extends View{
                 c.drawCircle(x,y,r-p.getStrokeWidth()/2,p);p.setStyle(Paint.Style.FILL);
             }
             if(r>=5.6f*d){
-                float size=8*d;
+                float size=(g.large?6.5f:8f)*d;
                 p.setTextSize(size);p.setFakeBoldText(true);
                 text(c,g.code(),x-p.measureText(g.code())/2,y-(p.ascent()+p.descent())/2,size,
                     g.buy?DesignSystem.background(dark):color);
                 p.setFakeBoldText(false);
             }
+        }
+        // In a collision only the badge moves. The leader terminates at the
+        // original timestamp, on the same price, even inside another badge.
+        for(ExecutionMap.Point pt:prints.points)if(pt.x!=pt.anchorX){
+            p.setColor(DesignSystem.execution(dark,pt.group.buy));
+            c.drawCircle(pt.anchorX,pt.y,Math.max(1,d),p);
         }
         float pitch=(float)((tv.right-tv.left)*tv.width/(double)tv.span);
         int max=Math.min(expanded?9:5,Math.max(1,(int)((tv.right-tv.left)/(67*d))));
@@ -614,7 +680,7 @@ public final class MarketChart extends View{
         List<OrderFlow.Marker> members=prints.members(drawnFlow,hit);
         ExecutionMap.Group g=hit.group;
         if(members.isEmpty()||members.size()!=g.count())return;
-        selectedMinute=g.bar;cursorPrice=g.price();
+        selectedMinute=g.bar;selectedPrintAt=g.time();cursorPrice=g.price();
         pendingDetail=ExecutionMap.detail(members,g,prints.dropped>0);
         // Keep double tap for viewport reset. Details describe the touched frame.
         postDelayed(openPrint,ViewConfiguration.getDoubleTapTimeout());
@@ -709,9 +775,11 @@ public final class MarketChart extends View{
         autoDrawState=display.state;autoDrawOrigin=display.forecast==null?-1:display.forecast.at;
         c.save();c.clipRect(left,0,getWidth(),top);
         AutoScalp.Forecast estimate=display.forecast;
-        String heading=estimate==null?(ref==null?"AutoScalp · 60 с":"M1 · разброс по истории")
+        boolean outside=ref!=null&&snapshot!=null&&snapshot.quote!=null&&ref.outside(snapshot.quote.mid());
+        String heading=estimate==null?(ref==null?"Поток · 60 с"
+                :"История M1 · "+fmt(ref.low())+" – "+fmt(ref.high())+(outside?" · цена вне диапазона":""))
             :"60 с   "+MarketPresentation.autoDirection(estimate);
-        String note=estimate==null?display.detail:MarketPresentation.forecastNote(estimate);
+        String note=estimate==null?(ref==null?"":"Поток · ")+display.detail:MarketPresentation.forecastNote(estimate);
         DesignSystem.label(c,p,heading,left,15*d,getWidth()-5*d,12*d,ink());
         DesignSystem.label(c,p,note,left,31*d,getWidth()-5*d,10*d,soft());c.restore();
         if(end-start<24*d){autoDrawState="NO_PANE";autoDrawOrigin=-1;return;}
@@ -801,10 +869,10 @@ public final class MarketChart extends View{
                     if(largest==null||m.notional>largest.notional)largest=m;
                 }
             }
-            if(largest!=null)rows.add("Макс. "+(largest.buy?"Пок. ":"Прод. ")+compact(largest.notional)+" @ "+fmt(largest.price));
+            if(largest!=null)rows.add("Макс. "+(largest.buy?"Пок. ":"Прод. ")+compact(largest.notional)+" @ "+ExecutionMap.value(largest.price));
         }
         if(interval==60&&scalp&&s.autoScalp!=null){for(int i=s.autoScalp.events.size()-1;i>=0;i--){ScalpTimeline.Event e=s.autoScalp.events.get(i);if(e.at>=b.t&&e.at<b.t+MIN){rows.add("AutoScalp: "+MarketPresentation.eventLabel(e));break;}}}
-        if(positive(cursorPrice))rows.add("Курсор "+fmt(cursorPrice));
+        if(positive(cursorPrice))rows.add("Курсор "+(selectedPrintAt>=0?ExecutionMap.value(cursorPrice):fmt(cursorPrice)));
         float size=10*d,lh=13*d;p.setTextSize(size);float boxW=0;for(String line:rows)boxW=Math.max(boxW,p.measureText(line));
         boxW+=12*d;float boxH=rows.size()*lh+8*d;
         if(boxW+8*d>tv.right-tv.left||boxH+4*d>bottom-top)return;

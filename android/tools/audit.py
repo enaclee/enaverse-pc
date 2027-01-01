@@ -16,6 +16,7 @@ expected={"AnalysisService","MainActivity","MarketChart","Market","Book","Volume
 expected.update({"ExecutionMap","FlowContext","MinuteContest","ChartKind","ImpactChart","ChartLevels","CandleFlow","DepthImpact","FlowOutlook","AutoScalpDisplay","PressureSeries","FlowGuard","MinuteLab"})
 expected.update({"ContradictionMemory","AdaptiveStudyWindow","ResearchCompetition","SealedQualificationReplay"})
 expected.update({"DecisionHistory","MinuteCalibration","MinuteSpecialists","TargetQuotes","ResearchSchedule","BackgroundResearch","AutomaticQualification","ReplayTargets"})
+expected.update({"AppHealth","VenueRange","VenueMatrix","VenueStudy","VenueProtocol","VenueFeed","VenueSession","VenueHistory","VenueCard","MarketCards","QuickReadings"})
 assert expected=={p.stem for p in files}, "inventory mismatch"
 for p in sorted(files):
     s=p.read_text()

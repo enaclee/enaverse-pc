@@ -4,9 +4,13 @@ ENAVERSE is a native Android analytical application. The only supported product 
 
 - Platform: Android 8.0+ (API 26), Java 17 and the native C++ component.
 - Package: `com.enaclee.enaverse`.
-- Market data: public Bybit feeds; no exchange API secrets or private account access.
+- Bybit supplies the primary market data. Optional cross-exchange comparisons use public WebSocket trades for the same USDT market. No exchange credentials are required.
 - Purpose: market observation, CScalp research, historical analysis, calibration and evidence collection.
 - No automatic order execution, no built-in AI assistant, no PC/desktop client, no desktop worker, no Python web server and no HTML/WebView product interface.
+
+## Версия 70050
+
+[Как читать график, результаты проверки и сведения о биржах](android/docs/VENUES_70050.md)
 
 ## Build and verification
 

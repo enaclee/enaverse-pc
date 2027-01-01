@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.*;
 import android.widget.Button;
+import android.widget.Switch;
 import android.widget.TextView;
 /** Native design tokens. Neutral shell. Execution colours are distinct from chart directions. */
 public final class DesignSystem {
@@ -16,8 +17,9 @@ public final class DesignSystem {
     public static int background(boolean dark){return dark?0xff000000:0xfffafafa;}
     public static int surface(boolean dark){return dark?0xff111111:0xffffffff;}
     public static int ink(boolean dark){return dark?0xfffafafa:0xff111111;}
-    public static int muted(boolean dark){return dark?0xffbdbdbd:0xff575757;}
+    public static int muted(boolean dark){return dark?0xffcacaca:0xff474747;}
     public static int border(boolean dark){return dark?0xff333333:0xffdddddd;}
+    private static int controlEdge(boolean dark){return dark?0xff767676:0xff808080;}
     public static int grid(boolean dark){return dark?0xff2b2b2b:0xffe5e5e5;}
     public static int buy(boolean dark){return execution(dark,true);}
     public static int sell(boolean dark){return execution(dark,false);}
@@ -61,9 +63,28 @@ public final class DesignSystem {
         v.setTextSize(sp);v.setTextColor(secondary?muted(dark):ink(dark));
         v.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
         v.setFontFeatureSettings("tnum");v.setLineSpacing(dp(v.getContext(),XS),1f);v.setIncludeFontPadding(true);
+        if(v instanceof Switch)styleSwitch((Switch)v,dark);
+    }
+    /** The Activity's Material theme stays dark even when the user chooses the light palette. */
+    static void styleSwitch(Switch toggle,boolean dark){
+        Context c=toggle.getContext();
+        int edge=controlEdge(dark);
+        GradientDrawable track=shape(c,surface(dark),edge,8);
+        track.setColor(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},
+                new int[]{edge,surface(dark)}));
+        track.setSize(dp(c,40),dp(c,16));
+        LayerDrawable rail=new LayerDrawable(new Drawable[]{track});
+        rail.setLayerGravity(0,android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.FILL_HORIZONTAL);
+        toggle.setTrackDrawable(rail);
+        GradientDrawable thumb=new GradientDrawable();
+        thumb.setShape(GradientDrawable.OVAL);
+        thumb.setSize(dp(c,20),dp(c,20));
+        thumb.setColor(ink(dark));
+        toggle.setThumbDrawable(thumb);
+        toggle.setSwitchMinWidth(dp(c,40));
     }
     public static int execution(boolean dark,boolean buy){
-        return buy?(dark?0xff33e798:0xff006c41):(dark?0xffff696e:0xffbc1931);
+        return buy?(dark?0xff33e798:0xff006c41):(dark?0xffff8085:0xffa7122a);
     }
     public static int candleEdge(boolean dark){return dark?0xffffffff:0xff000000;}
     public static int candleBody(boolean dark){return dark?0xff000000:0xffffffff;}
@@ -79,7 +100,7 @@ public final class DesignSystem {
         b.setStateListAnimator(null);b.setElevation(0);
         GradientDrawable base=new GradientDrawable();
         base.setCornerRadius(dp(c,CONTROL_RADIUS));base.setColor(fill);
-        if(!solid&&role==Role.BUTTON)base.setStroke(Math.max(1,dp(c,1)),border(dark));
+        if(!solid&&role==Role.BUTTON)base.setStroke(Math.max(1,dp(c,1)),controlEdge(dark));
         Drawable background=new InsetDrawable(base,dp(c,role==Role.BUTTON?0:XS/2),dp(c,role==Role.PRIMARY?7:6),
                 dp(c,role==Role.BUTTON?0:XS/2),dp(c,role==Role.PRIMARY?7:6));
         if(tab){

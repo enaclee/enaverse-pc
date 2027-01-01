@@ -28,7 +28,12 @@ public final class LiveCrossContext{
         /** Recheck both legs when rendering a queued snapshot. */
         public boolean basisFresh(long now){return now>=at&&now-at<=pair.basisRemainingMs;}
         public boolean currentClose(long now){return now>=at&&now/MIN*MIN==closedAt;}
+        public final Map<String,Double> returns3ByMarket;
         Snapshot(long at,long closedAt,Pair pair,int expected,int n,int up,int down,int flat,List<String> votes){
+            this(at,closedAt,pair,expected,n,up,down,flat,votes,Collections.emptyMap());
+        }
+        private Snapshot(long at,long closedAt,Pair pair,int expected,int n,int up,int down,int flat,List<String> votes,Map<String,Double> returns){
+            returns3ByMarket=Collections.unmodifiableMap(new TreeMap<>(returns));
             this.at=at;this.closedAt=closedAt;this.pair=pair;breadthExpected=expected;breadthObserved=n;this.up=up;this.down=down;this.flat=flat;breadth=n>=4?(up-down)/(double)n:Double.NaN;this.votes=Collections.unmodifiableList(new ArrayList<>(votes));
         }
     }
@@ -86,6 +91,15 @@ public final class LiveCrossContext{
             if(r>0)up++;else if(r<0)down++;else flat++;
             votes.add(g.getKey()+":"+g.getValue());
         }
-        return new Snapshot(now,now/MIN*MIN,pair(selected.symbol,inputs,now,elapsed),groups.size(),votes.size(),up,down,flat,votes);
+        Map<String,Double> returns=new TreeMap<>();
+        for(Map.Entry<String,Input> entry:inputs.entrySet()){
+            Input i=entry.getValue();
+            InstrumentRegistry.Spec s=spec(i,now,elapsed);
+            if(s==null||!entry.getKey().equals(i.market.id)||!Double.isFinite(i.return3))continue;
+            String contract="spot".equals(i.market.category)?"Spot":"LinearPerpetual";
+            if(contract.equals(s.contract)&&"USDT".equals(s.quote)&&i.market.symbol.equals(s.base+s.quote))
+                returns.put(i.market.id,i.return3);
+        }
+        return new Snapshot(now,now/MIN*MIN,pair(selected.symbol,inputs,now,elapsed),groups.size(),votes.size(),up,down,flat,votes,returns);
     }
 }

@@ -39,6 +39,9 @@ import com.enaclee.enaverse.core.*;
 import com.enaclee.enaverse.ui.MarketChart;
 import com.enaclee.enaverse.ui.Workspace;
 import com.enaclee.enaverse.ui.MarketPresentation;
+import com.enaclee.enaverse.ui.MarketCards;
+import com.enaclee.enaverse.ui.VenueCard;
+import com.enaclee.enaverse.data.AppHealth;
 import static com.enaclee.enaverse.core.Market.*;
 
 public final class MainActivity extends Activity {
@@ -57,16 +60,34 @@ public final class MainActivity extends Activity {
         EvidenceSnapshot(String owner,com.enaclee.enaverse.data.ChartEvidence evidence){this.owner=owner;this.evidence=evidence;}
     }
     private volatile EvidenceSnapshot evidenceSnapshot;
-    private Engine.View lastView;private com.enaclee.enaverse.data.ChartEvidence lastChartEvidence;private boolean scalpMode=false;private boolean[] layers={false,false,false,false};private Button scalpButton;private TextView scalpInfo;private LinearLayout scalpCard;
+    private Engine.View lastView;private com.enaclee.enaverse.data.ChartEvidence lastChartEvidence;private boolean scalpMode=false;private boolean[] layers={false,false,false,false};
+    private MarketCards marketCards;
     private AnalysisService service;private Engine listening;private boolean bound=false;private volatile boolean visible=false;
+    private VenueCard venueCard;
+    private final AppHealth health=new AppHealth();
+    private boolean venuesEnabled;
+    private void updateVenues(){
+        boolean active=service!=null&&service.active();
+        if(service!=null)service.compare(selected,venuesEnabled);
+        if(venueCard!=null&&!full&&!gallery()&&workspace.chart()){
+            String issue=active?service.venueIssue():"";
+            if(active&&venuesEnabled&&lastView!=null&&selected.equals(lastView.market.id)
+                    &&!lastView.instrument.confirmed(System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime())){
+                String bybit=bybitStatus(lastView);
+                issue="Параметры Bybit не подтверждены"+(bybit.startsWith("Bybit · ")?bybit.substring(5):"")
+                    +(issue.isEmpty()?"":"\n"+issue);
+            }
+            venueCard.bind(selected,active,active?service.venueFrame(selected):null,issue);
+        }
+    }
     private boolean dark=true,full=false,showCross=false,showFoot=false,showResearch=false,orderFlow=true;
     private boolean boll=false,ema=false,vwap=false,range=false;private int printFilter=1,heatPreset=300;
     private String selected="linear:BTCUSDT",sourceKey="";
-    private Button sessionButton;private TextView sessionContext,marketLinks;
+    private Button sessionButton;private TextView sessionContext;
     private Workspace workspace=Workspace.MARKET;
     private final EnumMap<Workspace,LinearLayout> panels=new EnumMap<>(Workspace.class);
     private final EnumMap<Workspace,Button> navigation=new EnumMap<>(Workspace.class);
-    private LinearLayout chartPanel,marketHeader;private Button zipButton;private TextView exportNote,exportSpace;private ScrollView workspaceScroll;private TextView marketFacts,marketUnknown,historyIntro;
+    private LinearLayout chartPanel,marketHeader;private Button zipButton;private TextView exportNote,exportSpace;private ScrollView workspaceScroll;private TextView historyIntro;
     private Switch researchSwitch;
     private TextView researchStatus;
     private boolean researchSaving, researchEnabled, researchLoaded;
@@ -100,7 +121,7 @@ public final class MainActivity extends Activity {
         @Override public void onServiceDisconnected(ComponentName n){detach();service=null;render();}
     };
     private final Runnable tick=new Runnable(){@Override public void run(){if(!visible)return;render();ui.postDelayed(this,1000);}};
-    @Override public void onCreate(Bundle b){super.onCreate(b);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);orderFlow=getPreferences(MODE_PRIVATE).getBoolean("orderFlowOverlay",true);
+    @Override public void onCreate(Bundle b){super.onCreate(b);venuesEnabled=getPreferences(MODE_PRIVATE).getBoolean("compareVenues",true);dark=getPreferences(MODE_PRIVATE).getBoolean("dark",true);orderFlow=getPreferences(MODE_PRIVATE).getBoolean("orderFlowOverlay",true);
         boll=getPreferences(MODE_PRIVATE).getBoolean("chartBoll",false);ema=getPreferences(MODE_PRIVATE).getBoolean("chartEma",false);vwap=getPreferences(MODE_PRIVATE).getBoolean("chartVwap",false);range=getPreferences(MODE_PRIVATE).getBoolean("chartRange",false);
         printFilter=getPreferences(MODE_PRIVATE).getInt("printFilter",1);if(printFilter!=1&&printFilter!=2&&printFilter!=5)printFilter=1;
         heatPreset=getPreferences(MODE_PRIVATE).getInt("heatPreset",300);if(heatPreset!=60&&heatPreset!=180&&heatPreset!=300&&heatPreset!=600)heatPreset=300;
@@ -147,10 +168,21 @@ public final class MainActivity extends Activity {
         }catch(Exception e){android.util.Log.w("ENAVERSE","Legacy chat cleanup will retry on next launch");}
     }
     @Override protected void onSaveInstanceState(Bundle b){saveViewport();b.putString("market",selected);b.putString("workspace",workspace.name());b.putInt("modelHorizon",modelHorizon);b.putString("historyMarket",historyMarket);b.putString("pendingCaptureName",pendingCaptureName);b.putString("pendingDatasetName",pendingDatasetName);b.putString("pendingZipMarket",pendingZipMarket);b.putLong("pendingCohortId",pendingCohortId);b.putString("pendingHistoryFile",pendingHistoryFile);b.putInt("interval",interval);b.putBoolean("full",full);b.putBoolean("scalp",scalpMode);b.putLong("anchor",savedAnchor);b.putInt("bars",savedBars);b.putDouble("priceScale",savedPriceScale);b.putDouble("priceCenter",savedPriceCenter);b.putDouble("priceExtent",savedPriceExtent);b.putLong("selection",savedSelection);super.onSaveInstanceState(b);}
-    @Override protected void onStart(){super.onStart();visible=true;bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
-    @Override protected void onStop(){saveViewport();visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
+    @Override protected void onStart(){super.onStart();visible=true;getWindow().getDecorView().post(()->{if(visible&&!isDestroyed())health.start(getWindow());});bound=bindService(new Intent(this,AnalysisService.class),connection,BIND_AUTO_CREATE);ui.post(tick);}
+    @Override protected void onStop(){health.stop(getWindow());saveViewport();clearCards("Ждём свежие данные");visible=false;ui.removeCallbacks(tick);detach();if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override protected void onDestroy(){if(Build.VERSION.SDK_INT>=33)updateBackCallback(false);snapshots.shutdownNow();liveSnapshots.shutdownNow();super.onDestroy();}
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);windowMode();if(!full&&chart!=null){saveViewport();build();render();}}
+    @Override public void onConfigurationChanged(Configuration c){
+        super.onConfigurationChanged(c);
+        if(chart==null){windowMode();return;}
+        // Rotation can change both screenLayout and width on tablets. Remeasure
+        // controls for the new window and carry the selected market and viewport over.
+        int top=workspaceScroll==null?0:workspaceScroll.getScrollY();
+        saveViewport();
+        build();
+        render();
+        ScrollView owner=workspaceScroll;
+        if(owner!=null&&top>0)owner.post(()->{if(owner==workspaceScroll)owner.scrollTo(0,top);});
+    }
     private boolean handleInternalBack(){if(!full&&assetRow!=null&&assetRow.getVisibility()==View.VISIBLE){assetPicker(false);return true;}if(full){toggleFull();return true;}if(workspace!=Workspace.MARKET){selectWorkspace(workspace==Workspace.RESEARCH||workspace==Workspace.HISTORY?Workspace.EXPORT:Workspace.MARKET);return true;}return false;}
     // Android 8–12 have no OnBackInvokedDispatcher; keep their framework Back behavior.
     @SuppressWarnings("deprecation")
@@ -184,7 +216,7 @@ public final class MainActivity extends Activity {
     private GradientDrawable shape(int color,int edge,int radius){return DesignSystem.shape(this,color,edge,radius);}
     private AlertDialog.Builder dialog(){return new AlertDialog.Builder(this,dark?R.style.NightDialog:R.style.DayDialog);}
     private TextView text(String s,int size,boolean secondary){TextView v=new TextView(this);v.setText(s);DesignSystem.typography(v,size,secondary,dark);v.setPadding(0,dp(DesignSystem.XS),0,dp(DesignSystem.XS));return v;}
-    private void set(TextView v,String s){if(v!=null&&!s.contentEquals(v.getText()))v.setText(s);if(v!=null&&(v==maintenanceStatus||v==marketUnknown||v==pulseSummary||v==footprint||v==quoteNote))v.setVisibility(s.isEmpty()?View.GONE:View.VISIBLE);}
+    private void set(TextView v,String s){if(v!=null&&!s.contentEquals(v.getText()))v.setText(s);if(v!=null&&(v==maintenanceStatus||v==pulseSummary||v==footprint||v==quoteNote))v.setVisibility(s.isEmpty()?View.GONE:View.VISIBLE);}
     private Button btn(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);DesignSystem.typography(b,DesignSystem.CONTROL,false,dark);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setGravity(Gravity.CENTER);b.setElevation(0);style(b,false);return b;}
     private void style(Button b,boolean active){if(b.getTag()!=null&&b.isSelected()==active)return;if(b.getTag()==null)b.setTag(Role.BUTTON);DesignSystem.control(b,dark,active);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
@@ -235,8 +267,8 @@ public final class MainActivity extends Activity {
         }
     }
     private static boolean activeMarket(String id){for(Market m:Market.activeDefaults())if(m.id.equals(id))return true;return false;}
-    private void choose(String id){if(!activeMarket(id))return;if(!selected.equals(id)){layoutRevision++;selected=id;getPreferences(MODE_PRIVATE).edit().putString("market",id).apply();lastView=null;lastChartEvidence=null;chart.update(null,dark);updateLivePanels(null,null);chart.resetViewport();applyWorkspace();populateSources(Market.activeDefaults(),id);render();}}
-    private void setInterval(int sec){if(!ChartSeries.valid(sec))return;interval=sec;scalpMode=sec==60;getPreferences(MODE_PRIVATE).edit().putInt("interval",sec).putBoolean("cscalp",scalpMode).apply();lastView=null;chart.update(null,dark);updateLivePanels(null,null);chart.interval(sec);syncChartMode();syncDeck();syncIntervalTools();render();}
+    private void choose(String id){if(!activeMarket(id))return;if(!selected.equals(id)){layoutRevision++;selected=id;getPreferences(MODE_PRIVATE).edit().putString("market",id).apply();lastView=null;lastChartEvidence=null;clearCards("Ждём данные выбранного рынка");chart.update(null,dark);updateLivePanels(null,null);chart.resetViewport();applyWorkspace();populateSources(Market.activeDefaults(),id);render();}}
+    private void setInterval(int sec){if(!ChartSeries.valid(sec))return;interval=sec;scalpMode=sec==60;getPreferences(MODE_PRIVATE).edit().putInt("interval",sec).putBoolean("cscalp",scalpMode).apply();lastView=null;clearCards("Обновляем данные интервала");chart.update(null,dark);updateLivePanels(null,null);chart.interval(sec);syncChartMode();syncDeck();syncIntervalTools();render();}
     private void syncChartMode(){if(chart!=null){chart.mode(scalpMode);chart.layers(orderFlow,layers[1],layers[2],scalpMode);chart.footprint(false);chart.heatmap(false);chart.indicators(boll,ema,vwap,range);chart.printFilter(printFilter);syncPriceHint();}}
     private void toggleOrderFlow(){orderFlow=!orderFlow;getPreferences(MODE_PRIVATE).edit().putBoolean("orderFlowOverlay",orderFlow).apply();syncChartMode();}
     private void saveStudies(){
@@ -253,7 +285,7 @@ public final class MainActivity extends Activity {
     }
     private void showPrintFilter(){
         int[] values={1,2,5};int index=printFilter==5?2:printFilter==2?1:0;
-        dialog().setTitle("Порог крупных сделок · P99").setSingleChoiceItems(new String[]{"Выше P99   ·   Ф и Ю","От 2 × P99   ·   Ф и Ю","От 5 × P99   ·   только Ю"},index,(dialog,i)->{
+        dialog().setTitle("Порог крупных сделок · P99").setSingleChoiceItems(new String[]{"Выше P99   ·   К и К+","От 2 × P99   ·   К и К+","От 5 × P99   ·   только К+"},index,(dialog,i)->{
             printFilter=values[i];saveStudies();dialog.dismiss();
         }).setNegativeButton("Отмена",null).show();
     }
@@ -271,7 +303,6 @@ public final class MainActivity extends Activity {
     private ChartKind focus=ChartKind.PRICE;
     private Button selector,previousChart,nextChart;
     private LinearLayout focusTools,priceTools,heatTools,marketReadings;
-    private TextView depthText,flowText;
     private ImpactChart depthPlot;
     private int expandedHeight;
     private boolean gallery(){return !full&&workspace==Workspace.CHARTS;}
@@ -371,23 +402,25 @@ public final class MainActivity extends Activity {
         }
     }
     private void printGuide(){
-        String info=ExecutionMap.KEY+"\n\nP99 — 99-й процентиль оборота последних 128–512 обычных сделок этого рынка. Порог фиксируется до сделки. Блочные сделки исключены.";
+        String info=ExecutionMap.KEY+"\n\nP99 — порог верхнего 1 % по сумме. Сначала нужны 128 обычных сделок. Потом порог обновляется каждые 32 сделки по выборке до 512 последних сделок. Каждую сделку сравниваем с порогом, известным до неё. Блочные сделки исключены.";
         Engine.View view=lastView;
         if(view!=null&&view.market.id.equals(selected)){
-            info+="\n\n"+(positive(view.largeThreshold)?"Текущий P99 · "+f(view.largeThreshold)+" USDT":"Порог ещё рассчитывается");
+            info+="\n\n"+(positive(view.largeThreshold)?"Текущий P99 · "+f(view.largeThreshold)+" USDT":"Ждём 128 обычных сделок для порога");
             if(chart.selectedMinute()>0)info+="\n\n"+time(chart.selectedMinute())+" · "+MarketChart.label(interval)+"\n"+
                     ExecutionMap.summary(view.flow,chart.selectedMinute(),interval*1000L,System.currentTimeMillis(),printFilter,true);
         }
         dialog().setTitle("Крупные исполнения").setMessage(
-            "Столбцы включают все наблюдавшиеся обычные сделки. Точки показывают только крупные. Цена может расти даже при меньшей сумме покупок.\n\nЗелёный круг — активная покупка. Красное кольцо — активная продажа. Знак показывает сторону, × — число сделок в группе.\n\n"+
-            "Коснись точки или суммы для разбора. Приближение разделяет соседние сделки. Для обзора суммы показаны только там, где есть место.\n\n"+info)
+            "К и К+ показывают размер исполнения. По открытой ленте нельзя определить физическое или юридическое лицо. Столбцы учитывают все полученные обычные сделки.\n\nЗелёный круг — активная покупка. Красное кольцо — активная продажа. Знак показывает сторону, × — число сделок в группе.\n\n"+
+            "Коснись метки, чтобы увидеть цену, время и сумму. Приближай график, чтобы разделить близкие сделки. Если метки пересекаются, кружок может сдвинуться вдоль той же цены. Время отмечает точка. В разборе свечи учтены и скрытые метки.\n\n"+info)
             .setNeutralButton("Порог",(d,w)->showPrintFilter()).setPositiveButton("Закрыть",null).show();
     }
     private void syncPriceHint(){
         TextView hint=graphHints.get(ChartKind.PRICE);
         if(hint==null)return;
-        if(!orderFlow){hint.setText(ChartKind.PRICE.hint);hint.setOnClickListener(null);hint.setClickable(false);return;}
-        String label="● Покупки     ○ Продажи     "+(printFilter==5?"Ю":"Ф / Ю")+"  ·  Разбор ›";
+        if(!orderFlow){hint.setText(ChartKind.PRICE.hint);hint.setContentDescription(null);hint.setOnClickListener(null);hint.setClickable(false);hint.setFocusable(false);return;}
+        String label="● Покупки    ○ Продажи    "+(printFilter==5?"К+":"К / К+")+"  ·  Разбор ›";
+        hint.setContentDescription("Разбор крупных сделок. Круг — покупка, кольцо — продажа. Размер сделки от "+printFilter+" порогов P99");
+        hint.setFocusable(true);
         android.text.SpannableString legend=new android.text.SpannableString(label);
         for(int i=0;i<2;i++){
             int start=i==0?0:label.indexOf('○');
@@ -456,7 +489,7 @@ public final class MainActivity extends Activity {
         for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.standalone(!all);
         if(focusTools!=null)focusTools.setVisibility(all?View.GONE:View.VISIBLE);
         if(marketReadings!=null)marketReadings.setVisibility(all?View.GONE:View.VISIBLE);
-        if(scalpCard!=null)scalpCard.setVisibility(scalpMode?View.VISIBLE:View.GONE);
+        if(marketCards!=null)marketCards.showMinute(scalpMode);
         set(selector,focus.label+" ▾");selector.setContentDescription("Выбрать график · "+focus.title);
         for(ChartKind kind:ChartKind.values()){
             View group=charts.get(kind),plot=graphs.get(kind);
@@ -503,10 +536,15 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);workspaceScroll=scroll;
         scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);scroll.addView(root);
         setContentView(scroll);protectInsets(root,true);
-        LinearLayout row=horizontal();root.addView(row);
+        LinearLayout toolbar=column();root.addView(toolbar);
+        LinearLayout row=horizontal();toolbar.addView(row);
         price=text(selected,14,false);price.setMaxLines(2);price.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row.addView(price,new LinearLayout.LayoutParams(0,-2,1.15f));
-        LinearLayout choice=horizontal();row.addView(choice,new LinearLayout.LayoutParams(dp(220),-2));addSelector(choice);
+        LinearLayout choice=horizontal();
+        if(widthDp()<510||getResources().getConfiguration().fontScale>1.3f){
+            toolbar.addView(choice,new LinearLayout.LayoutParams(-1,-2));
+        }else row.addView(choice,new LinearLayout.LayoutParams(dp(220),-2));
+        addSelector(choice);
         Button lower=action("Расчёты ↓","Показать расчёты",()->scroll.smoothScrollTo(0,fullInfo.getTop()));
         addButton(row,lower);addButton(row,action("Выйти","Выйти из полноэкранного режима",this::toggleFull));
         buildDeck(root);
@@ -514,24 +552,25 @@ public final class MainActivity extends Activity {
         fullInfo.setPadding(dp(12),dp(10),dp(12),dp(10));fullInfo.setBackground(shape(surface(),border(),DesignSystem.CARD_RADIUS));
         section(root,fullInfo,-2);
         Button upper=action("↑ К графику","Вернуться к графику",()->scroll.smoothScrollTo(0,0));root.addView(upper);
-        marketLinks=cardBody("Связи рынков");
+        marketCards=new MarketCards(this,dark,true,this::showCardDetail);
+        root.addView(marketCards);
         final LinearLayout owner=root;
         Runnable resize=()->{
             if(root!=owner||!full)return;
-            int next=scroll.getHeight()-owner.getPaddingTop()-owner.getPaddingBottom()-row.getHeight();
+            int next=scroll.getHeight()-owner.getPaddingTop()-owner.getPaddingBottom()-toolbar.getHeight();
             if(next>0&&expandedHeight!=next){expandedHeight=next;syncDeck();}
         };
         scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->resize.run());
-        row.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->resize.run());
+        toolbar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->resize.run());
         scroll.post(resize);syncDeck();
     }
     private void build(){
         layoutRevision++;exportSpace=null;panels.clear();navigation.clear();chartPanel=null;workspaceScroll=null;
         researchSwitch=null;researchStatus=null;
-        marketFacts=marketUnknown=historyIntro=marketLinks=sessionContext=depthText=flowText=null;
+        historyIntro=sessionContext=null;marketCards=null;
         sessionButton=null;pulse=null;analytics.clear();liveFootprint=liveHeatmap=null;pulseSummary=null;footprint=null;fullInfo=null;
-        marketReadings=focusTools=marketHeader=assetRow=sourceRow=null;pairButton=null;status=quoteNote=null;zipButton=null;
-        windowMode();sourceKey="";assets.clear();sources.clear();scalpCard=null;scalpInfo=null;
+        venueCard=null;marketReadings=focusTools=marketHeader=assetRow=sourceRow=null;pairButton=null;status=quoteNote=null;zipButton=null;
+        windowMode();sourceKey="";assets.clear();sources.clear();
         root=column();root.setBackgroundColor(bg());root.setPadding(dp(pageInset()),dp(4),dp(pageInset()),dp(16));
         if(full){buildExpanded();return;}
         LinearLayout content=root,shell=column();shell.setBackgroundColor(bg());setContentView(shell);protectInsets(shell,false);
@@ -590,36 +629,17 @@ public final class MainActivity extends Activity {
         root.addView(focusTools);
         buildDeck(root);
         marketReadings=column();root.addView(marketReadings);root=marketReadings;
-        footprint=text("",12,true);footprint.setVisibility(View.GONE);root.addView(footprint);
-        scalpInfo=text("Ожидание свежих данных",DesignSystem.BODY,false);
-        scalpCard=card("Скальпинг · 1 минута");scalpCard.addView(scalpInfo);
-        Button explain=smallControl("Как идёт обучение");
-        explain.setOnClickListener(v->{
-            Engine.View view=lastView;
-            String detail=view!=null&&view.market.id.equals(selected)?MarketPresentation.autoScalp(view,System.currentTimeMillis()):"Сначала запустите анализ на минутном графике.";
-            dialog().setTitle("Обучение · "+selected).setMessage(
-                "Приложение проверяет цену через 15, 30 и 60 секунд. В статистику ошибок входят готовые оценки. Обучение использует и завершённые учебные примеры.\n\n"+
-                "Чем меньше средняя ошибка, тем лучше. Для сравнения берётся вариант, при котором цена не меняется. 1 б.п. = 0,01 %.\n\n"+
-                "Знак показывает сдвиг центра от цены при расчёте. Слабый уклон означает, что направление не прошло проверку. Время до закрытия свечи и горизонт оценки могут различаться.\n\n"+detail)
-                .setNeutralButton("Все рынки",(d,which)->showAllLearning())
-                .setPositiveButton("Закрыть",null).show();
+        venueCard=new VenueCard(this,dark,venuesEnabled,on->{
+            venuesEnabled=on;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("compareVenues",on).apply();
+            updateVenues();
         });
-        scalpCard.addView(explain);
-        scalpCard.addView(action("Ошибки и пропуски","Ошибки и пропуски",this::showModelReview));
-        LinearLayout depthCard=card("Проскальзывание · 10 000 USDT");
-        depthText=text("Ожидание L50",13,false);depthCard.addView(depthText);
-        depthCard.addView(text("От лучшей цены до средней по видимым заявкам. Комиссии и задержка не учтены.",12,true));
-        depthCard.addView(action("Глубина за 5 минут","Показать график проскальзывания",()->{
-            selectChart(ChartKind.IMPACT);workspaceScroll.smoothScrollTo(0,chartPanel.getTop());
-        }));
-        LinearLayout facts=card("Поток и контекст");
-        flowText=text("Ожидание данных",13,false);facts.addView(flowText);
-        Button details=action("Разбор рынка","Данные стакана, сделки и уровни",this::showMarketDetail);
-        facts.addView(details);
-        marketFacts=text("",13,false);marketUnknown=text("",12,true);facts.addView(marketFacts);facts.addView(marketUnknown);
+        root.addView(venueCard);
+        footprint=text("",12,true);footprint.setVisibility(View.GONE);root.addView(footprint);
+        marketCards=new MarketCards(this,dark,false,this::showCardDetail);
+        root.addView(marketCards);
         sessionButton=action("Сессии","Торговые сессии и ликвидность",this::showSessions);
-        section(facts,sessionButton,-2);sessionContext=text("",DesignSystem.CAPTION,true);facts.addView(sessionContext);
-        marketLinks=cardBody("Связи рынков");
+        section(root,sessionButton,-2);sessionContext=text("",DesignSystem.CAPTION,true);root.addView(sessionContext);
         root=panel(content,Workspace.EXPORT);
         LinearLayout export=card("Экспорт для проверки");
         exportNote=text("В архив войдут история, ошибки прогнозов и диагностика всех рынков. Анализ остановится. Отправьте ZIP вручную после проверки.",13,true);export.addView(exportNote);
@@ -775,7 +795,7 @@ public final class MainActivity extends Activity {
             String result;
             try{result=com.enaclee.enaverse.data.ResearchZip.estimate(application);}
             catch(RuntimeException unavailable){result="Не удалось оценить размер архива";}
-            String value=result;
+            String value=result+"\n\nРабота приложения\n"+AppHealth.summary(application)+"\nОтчёт сохраняется локально. Автоотправки нет.";
             ui.post(()->{if(!isDestroyed()&&target==exportSpace)target.setText(value);});
         });
     }
@@ -1364,7 +1384,8 @@ public final class MainActivity extends Activity {
     private void launchSession(boolean background){
         if(!visible||AnalysisService.maintenance()||service!=null&&service.active())return;
         try{
-            startForegroundService(new Intent(this,AnalysisService.class).putExtra(AnalysisService.BACKGROUND,background));
+            startForegroundService(new Intent(this,AnalysisService.class).putExtra(AnalysisService.BACKGROUND,background)
+                    .putExtra(AnalysisService.PRIMARY,selected).putExtra(AnalysisService.COMPARE,venuesEnabled));
             set(status,"Запуск анализа…");
             Toast.makeText(this,background?"Выбран фоновый сбор":"Сбор до сворачивания",Toast.LENGTH_SHORT).show();
         }catch(RuntimeException e){set(status,"Не удалось запустить анализ");}
@@ -1434,21 +1455,50 @@ public final class MainActivity extends Activity {
         body.append("\nПн–пт; летнее время учитывается автоматически. Праздники и торговые перерывы биржи не учтены. Сессии не меняют расчёт прогноза.");
         dialog().setTitle(s.title()).setMessage(body.toString()).setPositiveButton("Закрыть",null).show();
     }
-    private String flowBrief(Engine.View view,long now){
-        String message=MarketPresentation.livePressure(view,now);
-        int newline=message.indexOf('\n');
-        return (newline<0?message:message.substring(0,newline))+"\n"+MarketPresentation.contextNote(view,now);
+    private void clearCards(String reason){
+        if(marketCards!=null)marketCards.clear(reason);
     }
-    private void showMarketDetail(){
+    private void showCardDetail(MarketCards.Section section){
         Engine.View view=lastView;
-        if(view==null||!selected.equals(view.market.id)){Toast.makeText(this,"Нет активных данных",Toast.LENGTH_SHORT).show();return;}
-        long at=System.currentTimeMillis();
-        dialog().setTitle("Снимок · "+view.market.symbol).setMessage(
-            MarketPresentation.livePressure(view,at)+"\n\n"+MarketPresentation.contextNote(view,at)
-            +"\nСравниваем снимки L50. Изменение объёма не объясняет причину. Возможное поглощение — расхождение цены и сделок."
-            +"\nСвязь спота и фьючерса оценивается на соседних отрезках по 3 минуты. Корреляция не доказывает причинность.\n\n"+corridor(view,at)+"\n\n"+MarketPresentation.flowSummary(view,at)
-            +"\n\nЭто снимок на момент открытия. Закрой окно для возврата к потоку.")
-            .setPositiveButton("Закрыть",null).show();
+        if(view==null||engine()==null||!selected.equals(view.market.id)){
+            dialog().setTitle(section.title).setMessage("Запусти анализ и дождись данных выбранного рынка.")
+                .setPositiveButton("Закрыть",null).show();
+            return;
+        }
+        long at=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+        String title=view.market.symbol+(view.market.category.equals("spot")?" · спот":" · фьючерс");
+        AlertDialog.Builder details=dialog().setTitle(title).setPositiveButton("Закрыть",null);
+        String body;
+        switch(section){
+            case FLOW:
+                body=MarketPresentation.flowDetail(view,at,elapsed)+"\n\n"+corridor(view,at);
+                break;
+            case LINKS:
+                body=MarketPresentation.linksDetail(view,at);
+                break;
+            case DEPTH:
+                body=MarketPresentation.impactBrief(view.impact,at,elapsed)
+                    +"\n\nСумма расчёта 10 000 USDT. Сравниваем лучшую цену со средней по видимым заявкам на 50 уровнях. "
+                    +"Если заявок не хватает, показываем доступный объём. 1 б.п. = 0,01 %. Комиссии и задержка не учтены.";
+                details.setNeutralButton("Глубина за 5 минут",(d,i)->{
+                    selectChart(ChartKind.IMPACT);workspaceScroll.smoothScrollTo(0,chartPanel.getTop());
+                });
+                break;
+            case SCALP:
+                body="Поток сделок и стакан · 60 секунд\n"
+                    +"Проверяем только готовые оценки. Для сравнения берём вариант без изменения цены. "
+                    +"Чем меньше средняя ошибка, тем лучше. 1 б.п. = 0,01 %.\n\n"
+                    +MarketPresentation.autoScalp(view,at);
+                details.setNeutralButton("Ошибки и пропуски",(d,i)->showModelReview())
+                    .setNegativeButton("Все рынки",(d,i)->showAllLearning());
+                break;
+            case CANDLES:
+                body=MarketPresentation.candleCheck(view,at,elapsed);
+                break;
+            default:return;
+        }
+        String stamp=new java.text.SimpleDateFormat("HH:mm:ss",Locale.US).format(new Date(at));
+        details.setMessage(section.title+" · снимок на "+stamp+"\n\n"+body).show();
     }
     private void updateSessions(){
         long now=System.currentTimeMillis();MarketSessions.State s=MarketSessions.at(now);
@@ -1472,6 +1522,7 @@ public final class MainActivity extends Activity {
         finally{evidenceBusy.set(false);ui.post(this::requestRender);}});
     }
     private void render(){
+        updateVenues();
         updateSessions();
         if(captureStatus!=null&&service!=null)set(captureStatus,service.captureReport());
         if(archiveStatus!=null&&service!=null)set(archiveStatus,service.archiveReport());
@@ -1480,14 +1531,15 @@ public final class MainActivity extends Activity {
         if(zipButton!=null)zipButton.setEnabled(service!=null&&!AnalysisService.maintenance()&&!researchSaving);
         renderResearch(e);
         if(!full&&!workspace.chart())return;
-        if(e==null){if(pulse!=null)pulse.update(null);for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.update(null);updateLivePanels(null,null);set(depthText,"Нет активных данных");set(flowText,"Ожидание свежего потока");lastView=null;set(status,service==null?"Подключение к ядру…":service.active()?"Загрузка истории…":service.startProblem().isEmpty()?"Анализ остановлен":service.startProblem());set(price,"—");set(quoteNote,"");set(marketFacts,"Нет активных данных");set(marketLinks,"Ожидание синхронных данных рынков");set(marketUnknown,"Запусти анализ, чтобы получить свежие наблюдения.");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,scalpInfo,regimeText))set(v,"Нет активных данных");return;}
+        if(e==null){if(pulse!=null)pulse.update(null);for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.update(null);updateLivePanels(null,null);clearCards(service!=null&&service.active()?"Ждём данные рынка":"Анализ не запущен");lastView=null;set(status,service==null?"Подключение к ядру…":service.active()?"Загрузка истории…":service.startProblem().isEmpty()?"Анализ остановлен":service.startProblem());set(price,"—");set(quoteNote,"");chart.update(null,dark);if(full)set(fullInfo,"Анализ не запущен");else for(TextView v:Arrays.asList(forecast,structure,flow,profile,deriv,frames,footprint,cross,research,diag,regimeText))set(v,"Нет активных данных");return;}
         if(lastView!=null&&lastView.livePressure!=null&&System.currentTimeMillis()-lastView.livePressure.at>2000){
-            set(full?fullInfo:scalpInfo,"Быстрый анализ: ожидание свежего снимка");
+            set(fullInfo,"Быстрый анализ: ожидание свежего снимка");
             chart.postInvalidateOnAnimation();if(pulse!=null)pulse.postInvalidateOnAnimation();for(com.enaclee.enaverse.ui.AnalyticsPanel panel:analytics)panel.postInvalidateOnAnimation();
             if(liveFootprint!=null)liveFootprint.postInvalidateOnAnimation();if(liveHeatmap!=null)liveHeatmap.postInvalidateOnAnimation();
-            set(depthText,"Ожидаем свежий стакан");set(flowText,"Ожидание свежего потока");
+            // Each card expires on its own clock. A short gap in the order book
+            // must not erase a valid closed-minute comparison.
             if(depthPlot!=null)depthPlot.postInvalidateOnAnimation();
-            set(marketLinks,"Проверка свежести межрыночных данных…");if(!full)set(quoteNote,"Проверка свежести…");
+            if(!full)set(quoteNote,"Проверка свежести…");
         }
         if(!visible||isDestroyed()||!snapshotBusy.compareAndSet(false,true))return;
         final String wanted=selected;final long layout=layoutRevision;final int tf=interval;final boolean mode=scalpMode,archiveLayers=full||workspace.chart(),pairArchive=archiveLayers;
@@ -1499,13 +1551,15 @@ public final class MainActivity extends Activity {
                 if(!found)id=fallback(id);
                 e.requestRegime(id);
                 e.requestScalp(mode&&tf==60?id:null);
-                Engine.View v=e.view(id,now,tf);String overview=e.overview(now);Quote peer=v==null?null:e.quote(v.market.peer(),now);
+                Engine.View v=e.view(id,now,tf);
+                // Format the diagnostic archive separately from Android layout and input handling.
+                final String archiveText=v==null?"":diagnosticText(v,now,e.overview(now));
                 EvidenceSnapshot cache=evidenceSnapshot;com.enaclee.enaverse.data.ChartEvidence cached=cache==null?null:cache.evidence;
                 final com.enaclee.enaverse.data.ChartEvidence evidence=archiveLayers&&cache!=null&&cache.owner.equals(e.sessionId())&&cached!=null&&id.equals(cached.market)&&cached.readAt<=now?cached:null;
                 final String actual=id;
                 ui.post(()->{snapshotBusy.set(false);if(!visible||isDestroyed()||engine()!=e)return;if(layout!=layoutRevision||!selected.equals(wanted)||interval!=tf||scalpMode!=mode){render();return;}
-                    if(v==null)return;if(!wanted.equals(actual)){selected=actual;getPreferences(MODE_PRIVATE).edit().putString("market",actual).apply();chart.resetViewport();sourceKey="";Toast.makeText(this,"Источник недоступен. Выбран основной рынок.",Toast.LENGTH_SHORT).show();}
-                    lastView=v;lastChartEvidence=evidence;renderSnapshot(v,now,markets,overview,peer,evidence);
+                    if(v==null){lastView=null;clearCards("Нет снимка выбранного рынка");return;}if(!wanted.equals(actual)){selected=actual;getPreferences(MODE_PRIVATE).edit().putString("market",actual).apply();chart.resetViewport();sourceKey="";Toast.makeText(this,"Источник недоступен. Выбран основной рынок.",Toast.LENGTH_SHORT).show();}
+                    lastView=v;lastChartEvidence=evidence;renderSnapshot(v,now,markets,archiveText,evidence);
                 });
             }catch(RuntimeException ex){ui.post(()->{snapshotBusy.set(false);if(!isDestroyed()&&engine()==e)set(full?fullInfo:status,"Ошибка чтения данных: "+ex.getClass().getSimpleName());});}
         });
@@ -1530,7 +1584,19 @@ public final class MainActivity extends Activity {
     private static String derivativeStatus(DerivativeState.Snapshot s,DerivativeState.Field field){
         switch(s.get(field).quality){case FRESH:return "";case STALE:return " · устарело";case INVALID:return " · неверные данные";case CLOCK_SKEW:return " · часы";default:return " · нет наблюдения";}
     }
-    private void renderSnapshot(Engine.View v,long now,List<Market> markets,String overview,Quote peer,com.enaclee.enaverse.data.ChartEvidence evidence){
+    private static String bybitStatus(Engine.View v){
+        String status=v.error+" "+v.rest;
+        for(String code:new String[]{"451","403","429","503"})
+            if(status.contains("HTTP "+code)||status.contains("HTTP_"+code))return "Bybit · HTTP "+code;
+        return "Ждём данные Bybit";
+    }
+    private static String diagnosticText(Engine.View v,long now,String overview){
+        return "\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)
+            +"\n"+MarketPresentation.movement(v,now)+"\n"+MarketPresentation.livePressure(v,now)
+            +"\n"+MarketPresentation.autoScalp(v,now)+"\n"+MarketPresentation.scenario(v,now)
+            +"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
+    }
+    private void renderSnapshot(Engine.View v,long now,List<Market> markets,String archiveText,com.enaclee.enaverse.data.ChartEvidence evidence){
         try{
             String name=v.market.symbol+(v.market.category.equals("spot")?" · спот":" · фьючерс");
             String q=v.quote==null?(v.bars.isEmpty()?"—":price(v.bars.get(v.bars.size()-1).c)):price(v.quote.mid());
@@ -1539,15 +1605,16 @@ public final class MainActivity extends Activity {
             long displayedAt=System.currentTimeMillis();String summary=scalpMode?MarketPresentation.learningBrief(v,displayedAt):"Скальпинг доступен на интервале 1м";
             if(full)summary=focus.hint+"\n\n"+summary+"\n\nПроскальзывание · 10 000 USDT\n"+MarketPresentation.impactBrief(v.impact,displayedAt,elapsed)+"\n\n"+MarketPresentation.livePressure(v,displayedAt)+"\n"+corridor(v,displayedAt);
             lastSnapshotSession=activeEngine==null?"":activeEngine.sessionId();lastSnapshotAt=now;
-            lastMarketSnapshot=v.market.id+"\n"+MarketPresentation.contextNote(v,displayedAt)+"\nЭкран · "+(gallery()?"Все графики":focus.title)+"\n"+summary+"\nНаблюдение UTC: "+java.time.Instant.ofEpochMilli(now)+"\n"+MarketPresentation.quote(v.quote,now)+"\n"+MarketPresentation.movement(v,now)+"\n"+MarketPresentation.livePressure(v,now)+"\n"+MarketPresentation.autoScalp(v,displayedAt)+"\n"+MarketPresentation.scenario(v,now)+"\n"+MarketPresentation.flowSummary(v,now)+"\n"+overview;
-            set(marketLinks,MarketPresentation.marketLinks(v,displayedAt));
+            lastMarketSnapshot=v.market.id+"\n"+MarketPresentation.contextNote(v,displayedAt)+"\nЭкран · "+(gallery()?"Все графики":focus.title)+"\n"+summary+archiveText;
+            if(marketCards!=null&&!gallery())marketCards.update(v,displayedAt,elapsed);
             if(full){set(price,name+"   "+q+(v.quote==null&&!v.bars.isEmpty()?" · закрытие":v.quote!=null&&!v.quote.fresh(displayedAt,android.os.SystemClock.elapsedRealtime())?" · устарело":""));set(fullInfo,summary+(chart.selectedMinute()<0?"":"\n"+candleDetail(v,false)));return;}
-            boolean quoteFresh=v.quote!=null&&v.quote.fresh(displayedAt,android.os.SystemClock.elapsedRealtime());set(status,quoteFresh?"Рынок онлайн":"Нет свежей котировки");set(price,q);set(quoteNote,quoteFresh?Math.max(0,displayedAt-v.quote.publishedAt)+" мс назад":v.quote==null?"Последнее закрытие":"Котировка устарела");
-            set(marketFacts,MarketPresentation.contextBrief(v));set(marketUnknown,"");
-            populateSources(markets,selected);set(scalpInfo,summary);updateSessions();
-            set(depthText,MarketPresentation.impactBrief(v.impact,displayedAt,elapsed));
-            set(flowText,flowBrief(v,displayedAt));
-            if(scalpCard!=null)scalpCard.setVisibility(scalpMode?View.VISIBLE:View.GONE);
+            long quoteClock=android.os.SystemClock.elapsedRealtime();
+            boolean quoteFresh=v.quote!=null&&v.quote.fresh(displayedAt,quoteClock);
+            set(status,quoteFresh?"Середина спреда Bybit":"Нет свежей котировки");
+            set(price,q);
+            set(quoteNote,quoteFresh?v.quote.age(displayedAt,quoteClock)+" мс назад":
+                v.quote==null?(v.bars.isEmpty()?bybitStatus(v):"Последнее закрытие"):"Котировка устарела");
+            populateSources(markets,selected);updateSessions();
             set(footprint,focus!=ChartKind.PRICE||chart.selectedMinute()<0?"":candleDetail(v,true));
 
 

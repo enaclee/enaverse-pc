@@ -38,9 +38,14 @@ public final class MarketPresentation{
     public static String livePressure(Engine.View v,long now){
         if(v==null||v.livePressure==null)return "Нет свежего потока";
         LivePressure.Result r=v.livePressure;
-        if(now<r.at||now-r.at>2000||r.state==LivePressure.State.NO_DATA)return "Нет свежих котировок для быстрого анализа";
+        long elapsed=android.os.SystemClock.elapsedRealtime();
+        if(!v.analysisPause.isEmpty())return v.analysisPause;
+        if(!QuickReadings.validPressure(r,now)||!QuickReadings.freshQuote(v.quote,now,elapsed))
+            return "Нет свежих котировок для быстрого анализа";
+        boolean level=QuickReadings.freshLevel(r,now);
         String state;
-        switch(r.state){
+        if(!level)state="Нет свежего первого уровня стакана";
+        else switch(r.state){
             case BUY_PRESSURE:state="Давление покупателей подтверждается ценой";break;
             case SELL_PRESSURE:state="Давление продавцов подтверждается ценой";break;
             case BUY_BUILDING:state="Покупатели активны; цена ещё в спреде";break;
@@ -50,8 +55,10 @@ public final class MarketPresentation{
             default:state="Набор наблюдений / нет свежего L1";
         }
         String out=state+" · наблюдение, не прогноз";
-        out+="\nΔ 5с "+percent(r.delta5)+" · 15с "+percent(r.delta15)+" · 30с "+percent(r.delta30)+" · "+r.trades5+" сделок / 5с";
-        out+="\nL1 "+percent(r.queue)+" · взвеш. mid "+price(r.microprice)+" · спред "+String.format(Locale.US,"%.2f",r.spreadBps)+" б.п.";
+        out+="\nΔ 5с "+percent(r.delta5)+" · 15с "+percent(r.delta15)+" · 30с "+percent(r.delta30)
+            +(r.trades5>0?" · сделок за 5 с "+r.trades5:" · нет наблюдений сделок за 5 с");
+        if(level)out+="\nL1 "+percent(r.queue)+" · взвеш. mid "+price(r.microprice);
+        out+="\nСпред "+QuickReadings.cost(r.spreadBps);
         if(Double.isFinite(r.ofi))out+="\nOFI L50 (60с) "+String.format(Locale.US,"%+.3f",r.ofi)+(r.ofiPartial?" · неполный":"");
         LivePressure.Liquidity liq=LivePressure.liquidity(v.tape,v.market.id,now);
         if(liq!=null){
@@ -64,7 +71,7 @@ public final class MarketPresentation{
             if(Market.positive(sup))out+="\n"+(levels.floor30?"Минимум 30 м ":"Поддержка ")+price(sup)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),sup));
             if(Market.positive(res))out+="\n"+(levels.ceiling30?"Максимум 30 м ":"Сопротивление ")+price(res)+" · "+String.format(Locale.US,"%+.2f б.п.",Market.bps(v.quote.mid(),res));
         }
-        return out+"\nВозраст котировки "+r.quoteAgeMs+" мс · прогнозная сила не проверена";
+        return out+"\nВозраст котировки "+v.quote.age(now,elapsed)+" мс · прогнозная сила не проверена";
     }
     public static String autoKind(AutoScalp.Sample sample){
         if(sample==null)return "Нет свежего согласованного входа";
@@ -96,7 +103,7 @@ public final class MarketPresentation{
     }
     public static String impactSide(DepthImpact.Side side){
         if(!side.complete)return Double.isFinite(side.covered)?
-            String.format(Locale.US,"видно %.0f USDT · мало глубины",Math.floor(side.covered)):"нет оценки";
+            "видно "+(side.covered<1?"<1":Long.toString((long)Math.floor(side.covered)))+" USDT · мало глубины":"нет оценки";
         return (side.bps>0&&side.bps<.01?"<0.01":String.format(Locale.US,"%.2f",side.bps))+
             " б.п. · "+side.levels+" ур. · "+price(side.vwap);
     }
@@ -372,13 +379,15 @@ public final class MarketPresentation{
     }
     public static String autoScalp(Engine.View v,long now){
         if(v==null)return "AutoScalp: нет данных";
-        AutoScalp.Sample sample=v.quote!=null&&v.quote.fresh(now,android.os.SystemClock.elapsedRealtime())&&v.instrument.confirmed(now,android.os.SystemClock.elapsedRealtime())?AutoScalp.Sample.from(v.livePressure,v.quote,v.observed):null;
-        if(sample!=null&&(sample.at>now||now-sample.at>2000))sample=null;
+        long elapsed=android.os.SystemClock.elapsedRealtime();
+        AutoScalp.Sample sample=v.analysisPause.isEmpty()&&QuickReadings.freshQuote(v.quote,now,elapsed)
+            &&QuickReadings.freshLevel(v.livePressure,now)&&v.instrument.confirmed(now,elapsed)
+            ?AutoScalp.Sample.from(v.livePressure,v.quote,v.observed):null;
         AutoScalp.Frame frame=v.autoScalp;
         StringBuilder out=new StringBuilder("AutoScalp +60с · ").append(autoKind(sample)).append("\nЭкспериментальная оценка, не подтверждённый прогноз");
-        AutoScalpDisplay display=AutoScalpDisplay.from(v,now,android.os.SystemClock.elapsedRealtime());
-        out.append(researchBrief(AutoScalpDisplay.reference(v,now,android.os.SystemClock.elapsedRealtime()))).append("\n");
-        if(frame==null||now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return out.append("\n").append(display.detail).toString();
+        AutoScalpDisplay display=AutoScalpDisplay.from(v,now,elapsed);
+        out.append(researchBrief(AutoScalpDisplay.reference(v,now,elapsed))).append("\n");
+        if(frame==null||frame.replay||now<frame.at||now-frame.at>AutoScalp.MAX_GAP)return out.append("\n").append(display.detail).toString();
         int i=AutoScalp.HORIZONS.length-1;AutoScalp.Forecast f=display.forecast;AutoScalp.Score score=frame.scores.get(i);
         if(f!=null)out.append("\n").append(autoDirection(f)).append(" · центр ").append(price(f.center())).append(" · ").append(price(f.low())).append("–").append(price(f.high())).append(" · ").append(f.model).append("\nВклад в оценку: ").append(autoFactors(f,7)).append("\nВклады модели не доказывают причинность.");
         else out.append("\n").append(display.detail);
@@ -389,7 +398,7 @@ public final class MarketPresentation{
             .append("\nИсходы одного режима за прошлые минуты развёрнуты по знаку дельты. Граница — спред в момент оценки. Это частоты наблюдений.");
         if(f!=null&&f.guard.weight<1)out.append("\nСдвиг от начальной цены уменьшен в 4 раза. Устойчивого преимущества не видно.");
         if(f!=null)out.append("\nКалибровка: ").append(f.intervalScope.equals("FLOW_KIND")?"по состоянию потока":"общая").append(" · n=").append(f.calibrationN);
-        out.append("\nОбучение M1: ").append(score.ridgeTrainN).append("/").append(MinuteRidge.MIN_TRAIN).append(" · калибровка ").append(score.ridgeCalN).append("/").append(AutoScalp.MIN_CAL);
+        out.append("\nОбучение Ridge · ").append(score.ridgeTrainN).append("/").append(MinuteRidge.MIN_TRAIN).append(" · калибровка Ridge ").append(score.ridgeCalN).append("/").append(AutoScalp.MIN_CAL);
         out.append("\n").append(readyScore(score));
         if(score.rangeN>0)out.append(String.format(Locale.US,"\nБез ослабления %.2f б.п.",score.eligibleRawMae));
         for(int j=0;j<2;j++){
@@ -418,6 +427,53 @@ public final class MarketPresentation{
         }
         return out.toString();
     }
+    public static String flowDetail(Engine.View v,long now,long elapsed){
+        String key="За 5, 15 и 30 завершённых секунд сравниваем суммы наблюдаемых сделок по стороне инициатора. "
+            +"В строке стакана сравниваем объёмы заявок по лучшим ценам. Заявка может остаться без исполнения. "
+            +"На шкалах показаны доли сторон. Δ показывает разницу между долями покупок и продаж.";
+        if(!v.analysisPause.isEmpty())return v.analysisPause+"\n\n"+key;
+        LivePressure.Result p=v.livePressure;
+        String closed=closedContext(v.closedFrames,v.disputedBars,now);
+        if(!QuickReadings.validPressure(p,now)||!QuickReadings.freshQuote(v.quote,now,elapsed))
+            return "Поток устарел. Ждём новый снимок.\n\n"+key+"\n\n"+closed;
+        return key+"\n\n"+observed(v.observed)+"\n\n"+livePressure(v,now)
+            +"\n\n"+contextNote(v,now)+"\nИзменение видимого объёма не объясняет его причину. "
+            +"Возможное поглощение отмечаем при расхождении цены и сделок."
+            +"\n\n"+flowSummary(v,now)+"\n\n"+closed;
+    }
+    public static String linksDetail(Engine.View v,long now){
+        QuickReadings.Reading r=QuickReadings.links(v,now);
+        StringBuilder text=new StringBuilder(r.summary);
+        if(!r.rows.isEmpty()){
+            text.append("\n\nИзменение за 3 закрытые минуты и связь с ").append(v.market.asset)
+                .append(v.market.category.equals("spot")?" на споте":" на фьючерсах").append("\n");
+            for(QuickReadings.Row row:r.rows)text.append("\n").append(row.label).append("    r = ").append(row.value);
+            text.append("\n\nСтрелки показывают направление цены. Шкала показывает историческую корреляцию минутных изменений без сдвига по времени. "
+                +"До 120 минут, минимум 40 совпадений. Значения около +1 означают движение вместе, около −1 — в разные стороны. "
+                +"При значениях около нуля линейная связь слабая. Прочерк означает, что сравнение недоступно.");
+            if(QuickReadings.current(v.crossCalculatedAt,now,2*Market.MIN))
+                text.append("\nРасчёт обновлён ").append(java.time.Instant.ofEpochMilli(v.crossCalculatedAt)).append(" UTC.");
+        }
+        return text+"\n\nСовпадение движений не доказывает, что один актив влияет на другой.\n\n"+marketLinks(v,now);
+    }
+    public static String candleCheck(Engine.View v,long now,long elapsed){
+        MinuteLab.Result ref=AutoScalpDisplay.reference(v,now,elapsed);
+        if(ref==null)return "Нет свежего расчёта. Нужны подтверждённые закрытия минутных свечей и свежая котировка.";
+        return QuickReadings.historyStatus(ref.outside(v.quote.mid()),ref.degraded,ref.disagreement,ref.supported)
+            +"\nИсторический диапазон к закрытию минуты\n"+price(ref.low())+" — "+price(ref.high())
+            +"\nТекущая середина котировок "+price(v.quote.mid())
+            +"\n\nИсходные данные — только закрытые минутные свечи. История не пополняет счётчики сделок и стакана."
+            +"\n\nОбучение · "+ref.training+" наблюдений"
+            +"\nКалибровка · "+ref.calibrationN+" наблюдений в "+ref.folds+" блоках"
+            +"\n\nСредняя абсолютная ошибка (MAE)\nМодель и сравнение с неизменной ценой. Меньше — лучше. 1 б.п. = 0,01 %."
+            +"\n\nКалибровка · "+QuickReadings.cost(ref.calibrationMae)+" / "+QuickReadings.cost(ref.calibrationFlatMae)
+            +"\nПроверка на "+MinuteLab.TEST+" отложенных минутах · "+QuickReadings.cost(ref.testMae)+" / "+QuickReadings.cost(ref.flatMae)
+            +"\nПоследние "+ref.recentN+" из них · "+QuickReadings.cost(ref.recentMae)+" / "+QuickReadings.cost(ref.recentFlatMae)
+            +"\n\nВ диапазоне "+ref.hits+" из "+MinuteLab.TEST+", за последние "+ref.recentN+" — "+ref.recentHits+"."
+            +"\nРасхождения моделей · "+ref.disagreements+" из "+MinuteLab.TEST+"."
+            +"\n\nДиапазон описывает прошлый разброс. Он не задаёт направление и не гарантирует, что цена останется внутри.";
+    }
+
     public static String contextBrief(Engine.View v){
         if(v==null)return "Нет наблюдений";
         StringBuilder s=new StringBuilder();for(MarketContext.ClosedFrame f:v.closedFrames){
@@ -445,7 +501,7 @@ public final class MarketPresentation{
     public static String movement(Engine.View v,long now){
         if(v==null)return "Нет свежих наблюдений.";
         String live=observed(v.observed);
-        String context=closedContext(v.closedFrames)+"\n"+crossContext(v.crossObserved,now);
+        String context=closedContext(v.closedFrames,v.disputedBars,now)+"\n"+crossContext(v.crossObserved,now);
         if(v.quote==null||!v.barsFresh(now)||v.bars.isEmpty())return live+"\n"+context+"\nНет свежей цены и закрытых минут для M1-контекста.";
         double close=v.bars.get(v.bars.size()-1).c,mid=v.quote.mid(),pct=(mid/close-1)*100;
         String s="Цена "+(pct>0?"выше":pct<0?"ниже":"на уровне")+" последнего закрытия: "+String.format(Locale.US,"%+.3f%%",pct)+".";
@@ -478,10 +534,14 @@ public final class MarketPresentation{
         return s.append("\nНаблюдения, не сигнал и не прогноз.").toString();
     }
     public static String closedContext(java.util.List<MarketContext.ClosedFrame> frames){
+        return closedContext(frames,java.util.Collections.emptySet(),-1);
+    }
+    static String closedContext(List<MarketContext.ClosedFrame> frames,java.util.Set<Long> disputed,long now){
         StringBuilder s=new StringBuilder("Последние завершённые интервалы UTC · не прогноз");
         for(MarketContext.ClosedFrame f:frames){
             s.append("\n").append(f.minutes==60?"H1":"M"+f.minutes).append(": ");
             if(f.direction==MarketContext.Direction.UNAVAILABLE)s.append("неполный интервал ").append(f.observed).append('/').append(f.minutes);
+            else if(now>=0&&!QuickReadings.usableFrame(f,disputed,now))s.append("интервал устарел или закрытия расходятся");
             else s.append(f.direction==MarketContext.Direction.UP?"рост":f.direction==MarketContext.Direction.DOWN?"снижение":"без изменения").append(" · ").append(String.format(Locale.US,"%+.2f б.п.",f.changeBps)).append(" · диапазон ").append(String.format(Locale.US,"%.2f",f.rangeBps)).append(" б.п.");
         }return s.toString();
     }

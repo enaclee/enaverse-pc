@@ -36,6 +36,10 @@
 
 ## Сборка
 
+Ветка `android-enaverse-70050` собирает отдельный вариант «ENAVERSE GitHub» с идентификатором `com.enaclee.enaverse.github`. Для этого варианта задайте `ENA_SIDE_BY_SIDE=1` и `ENA_GITHUB_PREVIEW=1`, оставьте `ENA_VENUE_PREVIEW` и `ENA_VENUE_SMOKE` выключенными. GitHub Actions запускает стандартные тесты на этом же APK. Артефакт `ENAVERSE-70050-GITHUB-TEST` содержит только файл установки. Эта сборка не переносит данные из других вариантов и не требует удаления приложения с другой подписью.
+
+### Отдельная сборка «ENAVERSE 50» для проверки бирж
+
 Нужны JDK 17, Android SDK 35, Gradle 8.9, NDK 28.2.13676358 и CMake 3.22.1. Выполните в каталоге android. Для архива без .git используйте SHA из комментария ZIP, который показывает unzip -z, либо оставьте ENA_SOURCE_SHA незаданной.
 
 ```bash

@@ -26,7 +26,8 @@ jobs:
     timeout-minutes: 25
     env:
       ENA_CENTRAL_MIRROR: '1'
-      ENA_SIDE_BY_SIDE: ${{ (github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal') && '1' || '0' }}
+      ENA_SIDE_BY_SIDE: ${{ (github.ref == 'refs/heads/android-enaverse-70050' || github.ref == 'refs/heads/android-field-audit-r09-focused-terminal' || github.base_ref == 'android-field-audit-r09-focused-terminal') && '1' || '0' }}
+      ENA_GITHUB_PREVIEW: ${{ github.ref == 'refs/heads/android-enaverse-70050' && '1' || '0' }}
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
       preview_only: ${{ steps.signing.outputs.preview_only }}
@@ -253,8 +254,25 @@ jobs:
           path: ENAVERSE-70048-STUDIO.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Stage isolated GitHub test APK
+        if: github.ref == 'refs/heads/android-enaverse-70050' && steps.signing.outputs.signed != 'true' && steps.signing.outputs.preview_only != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")"
+          grep -F "package: name='com.enaclee.enaverse.github' versionCode='${{ steps.signing.outputs.version }}'" <<< "$BADGING"
+          cp "$APK" "ENAVERSE-${{ steps.signing.outputs.version }}-GitHub.apk"
+      - name: Upload isolated GitHub test APK
+        if: github.ref == 'refs/heads/android-enaverse-70050' && steps.signing.outputs.signed != 'true' && steps.signing.outputs.preview_only != 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ENAVERSE-${{ steps.signing.outputs.version }}-GITHUB-TEST
+          path: ENAVERSE-${{ steps.signing.outputs.version }}-GitHub.apk
+          if-no-files-found: error
+          retention-days: 30
       - name: Publish test APK artifact
-        if: steps.signing.outputs.signed != 'true' && steps.signing.outputs.preview_only != 'true'
+        if: github.ref != 'refs/heads/android-enaverse-70050' && steps.signing.outputs.signed != 'true' && steps.signing.outputs.preview_only != 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ENAVERSE-${{ steps.signing.outputs.version }}-UNACCEPTED-BUILD

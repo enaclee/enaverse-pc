@@ -10,6 +10,10 @@ ENAVERSE is a native Android analytical application. The only supported product 
 
 ## Версия 70050
 
+[Сборки Android 70050 на GitHub](https://github.com/enaclee/enaverse-pc/actions/workflows/android.yml?query=branch%3Aandroid-enaverse-70050) · В разделе **Artifacts** успешного запуска выберите **ENAVERSE-70050-GITHUB-TEST**, распакуйте ZIP и откройте `ENAVERSE-70050-GitHub.apk`. В этом архиве один установочный файл.
+
+Тестовое приложение «ENAVERSE GitHub» устанавливается отдельно от «Enaverse» и «ENAVERSE 50». У каждого приложения своя история. Удалять прежнюю версию для установки этой сборки не нужно.
+
 [Как читать график, результаты проверки и сведения о биржах](android/docs/VENUES_70050.md)
 
 ## Build and verification

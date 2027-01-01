@@ -1,4 +1,15 @@
 plugins { id 'com.android.application' }
+
+// Keep preview data separate even when two builds use different debug certificates.
+def separateDebug = System.getenv('ENA_SIDE_BY_SIDE') == '1'
+def venuePreview = System.getenv('ENA_VENUE_PREVIEW') == '1'
+def githubPreview = System.getenv('ENA_GITHUB_PREVIEW') == '1'
+if (githubPreview && (!separateDebug || venuePreview)) {
+    throw new GradleException('GitHub preview requires ENA_SIDE_BY_SIDE=1 and ENA_VENUE_PREVIEW unset')
+}
+def previewSuffix = githubPreview ? '.github' : (venuePreview ? '.venues' : '.studio')
+def previewLabel = githubPreview ? 'ENAVERSE GitHub' : (venuePreview ? 'ENAVERSE 50' : 'ENAVERSE')
+
 android {
     namespace 'com.enaclee.enaverse'
     compileSdk 35
@@ -11,7 +22,7 @@ android {
     defaultConfig {
         applicationId 'com.enaclee.enaverse'
         manifestPlaceholders = [enaAppLabel:'Enaverse']
-        if (System.getenv('ENA_SIDE_BY_SIDE') == '1') testApplicationId (System.getenv('ENA_VENUE_PREVIEW') == '1' ? 'com.enaclee.enaverse.venues.test' : 'com.enaclee.enaverse.studio.test')
+        if (separateDebug) testApplicationId ("com.enaclee.enaverse${previewSuffix}.test")
         minSdk 26
         targetSdk 35
         def sourceSha = System.getenv('ENA_SOURCE_SHA') ?: 'UNKNOWN'
@@ -21,9 +32,14 @@ android {
         versionName '7.0.0-alpha50-venues'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
-    if (System.getenv('ENA_SIDE_BY_SIDE') == '1') {
+    if (separateDebug) {
         sourceSets { debug { manifest.srcFile 'src/studio/AndroidManifest.xml' } }
-        buildTypes { debug { applicationIdSuffix (System.getenv('ENA_VENUE_PREVIEW') == '1' ? '.venues' : '.studio'); manifestPlaceholders = [enaAppLabel:System.getenv('ENA_VENUE_PREVIEW') == '1' ? 'ENAVERSE 50' : 'ENAVERSE'] } }
+        buildTypes {
+            debug {
+                applicationIdSuffix previewSuffix
+                manifestPlaceholders = [enaAppLabel:previewLabel]
+            }
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     if (System.getenv('ENA_DEBUG_KEYSTORE')) {

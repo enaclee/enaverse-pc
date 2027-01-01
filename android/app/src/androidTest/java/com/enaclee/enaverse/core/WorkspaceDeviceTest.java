@@ -125,7 +125,7 @@ public class WorkspaceDeviceTest{
     @Test public void sixCryptoAssetsOnlyAndRetiredSelectionMigrates()throws Exception{
         Instrumentation inst=InstrumentationRegistry.getInstrumentation();Context c=inst.getTargetContext();
         // Activity.getPreferences() uses getLocalClassName(), which is the fully qualified
-        // class name when the preview applicationId has a .studio suffix.
+        // class name when the preview applicationId has a suffix.
         String cls=MainActivity.class.getName(),prefix=c.getPackageName()+".";
         String preferenceName=cls.startsWith(prefix)?cls.substring(prefix.length()):cls;
         android.content.SharedPreferences prefs=c.getSharedPreferences(preferenceName,Context.MODE_PRIVATE);
@@ -169,7 +169,12 @@ public class WorkspaceDeviceTest{
         try{
             activity=(MainActivity)inst.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));MainActivity actual=activity;
             int min=com.enaclee.enaverse.ui.DesignSystem.dp(actual,48);
-            android.content.pm.ApplicationInfo appInfo=c.getApplicationInfo();assertEquals(com.enaclee.enaverse.BuildConfig.APPLICATION_ID.endsWith(".studio")?"ENAVERSE":"Enaverse",c.getPackageManager().getApplicationLabel(appInfo).toString());assertTrue("Launcher icon must be explicitly installed",appInfo.icon!=0);assertEquals("ic_launcher",c.getResources().getResourceEntryName(appInfo.icon));
+            android.content.pm.ApplicationInfo appInfo=c.getApplicationInfo();
+            String expectedLabel="Enaverse";
+            if("com.enaclee.enaverse.studio".equals(c.getPackageName()))expectedLabel="ENAVERSE";
+            if("com.enaclee.enaverse.github".equals(c.getPackageName()))expectedLabel="ENAVERSE GitHub";
+            assertEquals(expectedLabel,c.getPackageManager().getApplicationLabel(appInfo).toString());
+            assertTrue("Launcher icon must be explicitly installed",appInfo.icon!=0);assertEquals("ic_launcher",c.getResources().getResourceEntryName(appInfo.icon));
             android.graphics.drawable.Drawable launcher=c.getPackageManager().getApplicationIcon(appInfo);assertNotNull(launcher);
             if(android.os.Build.VERSION.SDK_INT>=26)assertTrue("Adaptive launcher icon",launcher instanceof android.graphics.drawable.AdaptiveIconDrawable);
             inst.waitForIdleSync();inst.runOnMainSync(()->assertTouchTargets(actual.findViewById(android.R.id.content),min));

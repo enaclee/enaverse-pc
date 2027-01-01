@@ -411,8 +411,16 @@ public class StoreDeviceTest{
         assertFalse("AnalysisService must not be exported",s.exported);
         String expected=com.enaclee.enaverse.BuildConfig.APPLICATION_ID;
         assertTrue("Unexpected application ID: "+expected,
-                "com.enaclee.enaverse".equals(expected)||"com.enaclee.enaverse.studio".equals(expected));
+                "com.enaclee.enaverse".equals(expected)||"com.enaclee.enaverse.studio".equals(expected)
+                ||"com.enaclee.enaverse.github".equals(expected));
         assertEquals(expected,c.getPackageName());
         assertEquals(expected,s.packageName);
+        assertEquals(expected+".test",InstrumentationRegistry.getInstrumentation().getContext().getPackageName());
+        if("com.enaclee.enaverse.github".equals(expected)){
+            android.content.pm.ProviderInfo startup=c.getPackageManager().resolveContentProvider(expected+".androidx-startup",0);
+            assertNotNull("Missing GitHub-specific AndroidX startup authority",startup);
+            assertEquals(expected,startup.packageName);
+            assertFalse(startup.exported);
+        }
     }
 }

@@ -9,7 +9,9 @@ adb wait-for-device
 # Some older emulator images refuse logcat -c even after boot; preserve the run and collect bounded logs on exit.
 if ! adb logcat -c 2>/dev/null; then echo "WARNING: could not clear logcat buffer; report may include emulator boot records." >&2; fi
 pkg=com.enaclee.enaverse
-if [[ "${GITHUB_REF:-}" == refs/heads/android-field-audit-r09-focused-terminal || "${GITHUB_BASE_REF:-}" == android-field-audit-r09-focused-terminal ]]; then
+if [[ "${GITHUB_REF:-}" == refs/heads/android-enaverse-70050 ]]; then
+  pkg=com.enaclee.enaverse.github
+elif [[ "${GITHUB_REF:-}" == refs/heads/android-field-audit-r09-focused-terminal || "${GITHUB_BASE_REF:-}" == android-field-audit-r09-focused-terminal ]]; then
   pkg=com.enaclee.enaverse.studio
   original=previous-70010/ENAVERSE-70010-TEST.apk
   echo "82be84f55e4733ed8261e6dfb6fca6ea5605eab411367c563eaf9b3f3d9d7779  $original" | sha256sum -c -
@@ -92,6 +94,9 @@ if [[ "$pkg" == com.enaclee.enaverse.studio ]]; then
 fi
 adb install -t "$apks/app-debug-androidTest.apk" | tee "$reports/install-test.log"
 grep -Fxq Success "$reports/install-test.log"
+if [[ "$pkg" == com.enaclee.enaverse.github ]]; then
+  adb shell pm list instrumentation "$pkg" | tr -d '\r' | grep -Fx "instrumentation:$pkg.test/androidx.test.runner.AndroidJUnitRunner (target=$pkg)"
+fi
 # am instrument may exit zero on a JUnit failure; validate every result and final status.
 expected_sha="${GITHUB_SHA:?Expected checked-out commit is required}"
 [[ "$expected_sha" =~ ^[0-9a-f]{40}$ ]]

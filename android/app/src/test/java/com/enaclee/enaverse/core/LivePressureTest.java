@@ -17,6 +17,36 @@ public class LivePressureTest {
         assertEquals(LivePressure.State.SELL_PRESSURE,sell.state);assertEquals(-1,sell.delta5,1e-8);
         assertEquals(LivePressure.State.NO_DATA,LivePressure.assess(s.snapshot(current,T+16000,16000,false),current,current,null,T+16000,16000).state);
     }
+    @Test public void pressureRejectsPublicationAfterReceiptEvenWhenAnotherDepthSetsThePrice(){
+        LiveMarketState live=new LiveMarketState();
+        for(int i=0;i<6;i++){
+            long at=T+i*1000;
+            live.quote(q(at,100,.4,50),at,i*1000);
+            live.trade(at,100,1,true,at,i*1000);
+        }
+        long now=T+6000,elapsed=6000;
+        Market.Quote depth=q(now-500,101,.4,50);
+        live.quote(depth,now,elapsed);
+        LiveMarketState.Snapshot s=live.snapshot(depth,now,elapsed,false);
+        Market.Quote reversed=new Market.Quote(now-600,now-601,100.95,101.05,.5,1);
+        assertSame(depth,Market.Quote.prefer(depth,reversed,now,elapsed));
+        LivePressure.Result blocked=LivePressure.assess(s,depth,reversed,null,now,elapsed);
+        assertEquals(LivePressure.State.WARMING,blocked.state);
+        assertEquals(-1,blocked.l1AgeMs);
+        assertTrue(Double.isNaN(blocked.queue));
+        assertTrue(Double.isNaN(blocked.microprice));
+        assertNull(AutoScalp.Sample.from(blocked,depth,s));
+
+        // Exactly 2 s old and 1.5 s apart is still eligible when the clocks are ordered.
+        Market.Quote boundary=q(now-2000,101,.5,1);
+        LivePressure.Result valid=LivePressure.assess(s,depth,boundary,null,now,elapsed);
+        assertEquals(2000,valid.l1AgeMs);
+        assertNotNull(AutoScalp.Sample.from(valid,depth,s));
+        Market.Quote badDepth=new Market.Quote(now-500,now-501,100.95,101.05,.4,50);
+        live.quote(badDepth,now,elapsed);
+        LiveMarketState.Snapshot invalid=live.snapshot(badDepth,now,elapsed,false);
+        assertEquals(LivePressure.State.NO_DATA,LivePressure.assess(invalid,badDepth,boundary,null,now,elapsed).state);
+    }
     @Test public void actualLiquidityExpiresAndCannotCrossMarket(){
         Book book=new Book();ChartTape tape=new ChartTape();tape.select("linear:BTCUSDT");
         book.apply(true,1,T,T,new double[][]{{100,2},{99,9}},new double[][]{{101,3},{102,8}});

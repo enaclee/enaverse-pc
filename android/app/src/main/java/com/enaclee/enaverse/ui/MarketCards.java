@@ -75,7 +75,14 @@ public final class MarketCards extends LinearLayout {
         if (reason.equals(unavailable)) return;
         unavailable = reason;
         Reading empty = new Reading(reason);
-        for (int i = 0; i < getChildCount(); i++) ((Card) getChildAt(i)).bind(empty);
+        for (int i = 0; i < getChildCount(); i++) {
+            Card card = (Card) getChildAt(i);
+            if (card == scalp) {
+                Reading paused = new Reading(reason);
+                paused.learning = AutoScalpDisplay.LEARNING_PAUSED;
+                card.bind(paused);
+            } else card.bind(empty);
+        }
     }
 
     public void update(Engine.View view, long now, long elapsed) {
@@ -146,7 +153,8 @@ public final class MarketCards extends LinearLayout {
 
     private final class Card extends LinearLayout {
         final Section section;
-        final TextView summary, note;
+        final TextView summary, note, learning;
+        final Track comparisons;
         final LinearLayout rows, key;
         final List<MeterRow> pool = new ArrayList<>();
 
@@ -200,6 +208,18 @@ public final class MarketCards extends LinearLayout {
             if (section == Section.LINKS) addView(note, MATCH_PARENT, WRAP_CONTENT);
             addView(rows, MATCH_PARENT, WRAP_CONTENT);
             if (section != Section.LINKS) addView(note, MATCH_PARENT, WRAP_CONTENT);
+            if (section == Section.SCALP) {
+                learning = label(DesignSystem.CONTROL, true, false);
+                learning.setPadding(0, dp(8), 0, 0);
+                addView(learning, MATCH_PARENT, WRAP_CONTENT);
+                comparisons = new Track(true);
+                LayoutParams progress = new LayoutParams(MATCH_PARENT, dp(5));
+                progress.topMargin = dp(4);
+                addView(comparisons, progress);
+            } else {
+                learning = null;
+                comparisons = null;
+            }
         }
 
         @Override public CharSequence getAccessibilityClassName() { return Button.class.getName(); }
@@ -207,6 +227,10 @@ public final class MarketCards extends LinearLayout {
         void bind(Reading data) {
             set(summary, data.summary);
             set(note, data.note);
+            if (learning != null) {
+                set(learning, data.learning);
+                comparisons.bind(Scale.MODEL, data.comparisonProgress);
+            }
             int size = data.rows.size();
             rows.setVisibility(size == 0 ? GONE : VISIBLE);
             key.setVisibility(size == 0 ? GONE : VISIBLE);
@@ -241,7 +265,7 @@ public final class MarketCards extends LinearLayout {
             right = label(13, true, false);
             if (stacked) right.setPaddingRelative(dp(8), 0, 0, 0);
             right.setGravity(Gravity.END);
-            track = new Track();
+            track = new Track(stacked);
             boolean correlation = section == Section.LINKS;
             boolean split = section == Section.FLOW;
             line.addView(left, weight(stacked ? 1.5f : correlation ? 43 : 34));
@@ -272,18 +296,20 @@ public final class MarketCards extends LinearLayout {
     /** All information is also in the adjacent native text, including sign and missing values. */
     private final class Track extends View {
         private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final boolean fullWidth;
         private Scale scale;
         private double fraction = Double.NaN;
 
-        Track() {
+        Track(boolean fullWidth) {
             super(MarketCards.this.getContext());
+            this.fullWidth = fullWidth;
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
         void bind(Scale scale, double fraction) {
             if (this.scale == scale && Double.compare(fraction, this.fraction) == 0) return;
             this.scale = scale;
             this.fraction = fraction;
-            setVisibility(Double.isFinite(fraction) ? VISIBLE : stacked ? GONE : INVISIBLE);
+            setVisibility(Double.isFinite(fraction) ? VISIBLE : fullWidth ? GONE : INVISIBLE);
             invalidate();
         }
         private void fill(Canvas c, float from, float to, int color) {

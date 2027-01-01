@@ -47,12 +47,16 @@ public final class LivePressure {
         return Double.isFinite(total)&&total>0?(w.buyNotional-w.sellNotional)/total:Double.NaN;
     }
     private static boolean fresh(Market.Quote q,long now,long elapsed){return q!=null&&q.publishedAt<=now&&q.age(now,elapsed)<=2000;}
+    // Both the price and the independent L1 input must satisfy the replay clock order.
+    private static boolean pressureQuote(Market.Quote q,long now,long elapsed){
+        return fresh(q,now,elapsed)&&q.publishedAt<=q.received;
+    }
     public static Result assess(LiveMarketState.Snapshot s,Market.Quote q,Market.Quote l1,Book.Flow book,long now,long elapsed){
-        if(s==null||s.at!=now||!s.freshQuote||!fresh(q,now,elapsed))
+        if(s==null||s.at!=now||!s.freshQuote||!pressureQuote(q,now,elapsed))
             return new Result(now,State.NO_DATA,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,false,0,-1,-1);
         LiveMarketState.Window w=s.window(5);
         double d5=delta(w),d15=delta(s.window(15)),d30=delta(s.window(30));
-        boolean level1=fresh(l1,now,elapsed)&&l1.depth==1&&Math.abs(q.publishedAt-l1.publishedAt)<=1500;
+        boolean level1=pressureQuote(l1,now,elapsed)&&l1.depth==1&&Math.abs(q.publishedAt-l1.publishedAt)<=1500;
         double queue=level1?l1.imbalance:Double.NaN;
         // Size-weighted mid (not Stoikov's fitted micro-price estimator).
         double micro=level1?l1.mid()+(l1.ask-l1.bid)*queue/2:Double.NaN;

@@ -11,6 +11,8 @@ public final class AutoScalpAudit {
         double abs,base,signed,raw;long reduced;
         long shadowN,up,down,neutral,matchedDirection;
         double shadowAbs,shadowFlat,shadowCurrent;
+        long blendedN;
+        double blendedError,slowSameGuardError,blendedFlatError;
         long adaptiveN;
         double adaptiveError,adaptiveCurrent,adaptiveFlat;
         final Map<String,Integer> choices=new TreeMap<>();
@@ -24,6 +26,12 @@ public final class AutoScalpAudit {
             ready++;double diff=o.forecast.estimateBps-o.actualBps,err=Math.abs(diff),zero=Math.abs(o.actualBps);
             abs+=err;base+=zero;signed+=diff;raw+=Math.abs(o.forecast.rawEstimateBps-o.actualBps);
             if(o.forecast.guard.weight<1)reduced++;
+            if(o.forecast.fastUsed){
+                blendedN++;
+                blendedError+=err;
+                slowSameGuardError+=Math.abs(o.forecast.slowGuardedBps-o.actualBps);
+                blendedFlatError+=zero;
+            }
             int direction=o.forecast.direction();
             if(direction==0)neutral++;
             else{
@@ -47,6 +55,10 @@ public final class AutoScalpAudit {
                 .put("eligible",ready).put("interval_hits",hits).put("closer_than_flat",closer).put("worse_than_flat",worse)
                 .put("direction_up",up).put("direction_down",down).put("no_direction",neutral)
                 .put("direction_correct_beyond_origin_spread",matchedDirection)
+                .put("blended_n",blendedN)
+                .put("blended_mae_bps",blendedN==0?JSONObject.NULL:blendedError/blendedN)
+                .put("matched_slow_same_guard_mae_bps",blendedN==0?JSONObject.NULL:slowSameGuardError/blendedN)
+                .put("matched_blended_flat_mae_bps",blendedN==0?JSONObject.NULL:blendedFlatError/blendedN)
                 .put("adaptive_n",adaptiveN).put("adaptive_selected",new JSONObject(choices))
                 .put("adaptive_mae_bps",adaptiveN==0?JSONObject.NULL:adaptiveError/adaptiveN)
                 .put("adaptive_matched_current_mae_bps",adaptiveN==0?JSONObject.NULL:adaptiveCurrent/adaptiveN)
@@ -58,6 +70,16 @@ public final class AutoScalpAudit {
                 .put("mae_bps",ready==0?JSONObject.NULL:abs/ready).put("flat_mae_bps",ready==0?JSONObject.NULL:base/ready)
                 .put("bias_estimate_minus_actual_bps",ready==0?JSONObject.NULL:signed/ready);
         }
+    }
+    private static Object finite(double value){return Double.isFinite(value)?value:JSONObject.NULL;}
+    /** Pre-update raw comparisons from the live segment, separate from errors on ready forecasts. */
+    public static JSONObject adaptation(MinuteRidge.Adaptation a)throws JSONException{
+        return new JSONObject().put("model",MinuteRidge.VERSION).put("state",a.state)
+            .put("updates",a.updates).put("paired_n",a.checked).put("required",a.required)
+            .put("slow_mae_bps",finite(a.slowMae)).put("fast_mae_bps",finite(a.fastMae))
+            .put("blend_mae_bps",finite(a.blendMae)).put("flat_mae_bps",finite(a.flatMae))
+            .put("candidate_fast_weight",a.fastWeight).put("switches",a.switches)
+            .put("last_label_received_ms",a.lastUpdate>0?a.lastUpdate:JSONObject.NULL);
     }
     /** First observed blocking condition. One reason per suppressed sample, separate from missing labels. */
     public enum InputGap { INSTRUMENT_UNCONFIRMED, INGRESS_GAP, UNCERTAIN_TRADES, NO_FRESH_QUOTE, L1_UNAVAILABLE_OR_SKEWED, TOO_FEW_TRADES, INCOMPLETE_WINDOW, INVALID_FEATURES, UNKNOWN }
@@ -82,13 +104,14 @@ public final class AutoScalpAudit {
         final Map<String,Integer> inputGaps=new TreeMap<>();
         final Map<String,Results> byModel=new TreeMap<>(),byRegime=new TreeMap<>();
         MinuteSpecialists.Ticket lastSpecialists;
+        MinuteRidge.Adaptation lastAdaptation;
         MinuteContest.Ticket lastTicket;long lastOrigin;
         void accept(AutoScalp.Frame frame,InputGap gap){
             rows++;
             lastReason=frame.kind==null?(gap==null?InputGap.UNKNOWN:gap).name():"AVAILABLE";
             if(frame.kind==null){noInput++;inputGaps.merge((gap==null?InputGap.UNKNOWN:gap).name(),1,Integer::sum);}
             if(prior>=0){long dt=frame.at-prior;if(dt>AutoScalp.MAX_GAP)gaps++;maxGap=Math.max(maxGap,dt);}
-            prior=frame.at;state=frame.qualityState;
+            prior=frame.at;state=frame.qualityState;lastAdaptation=frame.adaptation;
             AutoScalp.Score score=frame.scores.get(frame.scores.size()-1);
             trained=score.ridgeTrainN;calibrated=score.ridgeCalN;
             for(AutoScalp.Forecast f:frame.decisions)if(f.specialists!=null)lastSpecialists=f.specialists;
@@ -117,6 +140,7 @@ public final class AutoScalpAudit {
             for(Map.Entry<String,Results> e:byModel.entrySet())models.put(e.getKey(),e.getValue().json());
             for(Map.Entry<String,Results> e:byKind.entrySet())groups.put(e.getKey(),e.getValue().json());
             return new JSONObject().put("market",id).put("samples",rows).put("no_input",noInput).put("no_input_reasons",new JSONObject(inputGaps)).put("by_model",models)
+                .put("live_adaptation",lastAdaptation==null?JSONObject.NULL:adaptation(lastAdaptation))
                 .put("last_specialists",lastSpecialists==null?JSONObject.NULL:lastSpecialists.json())
                 .put("by_regime",regimes).put("last_adaptive",lastTicket==null?JSONObject.NULL:lastTicket.json().put("origin",lastOrigin))
                 .put("failed",failed).put("storage_pauses",storage).put("resource_pauses",resources)

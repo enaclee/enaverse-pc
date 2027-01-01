@@ -51,6 +51,8 @@ final class QuickReadings {
     static final class Reading {
         final String summary;
         String note = "";
+        String learning = "";
+        double comparisonProgress = Double.NaN;
         final List<Row> rows = new ArrayList<>();
         Reading(String summary) { this.summary = summary; }
         Reading caption(String note) { this.note = note; return this; }
@@ -76,6 +78,7 @@ final class QuickReadings {
             StringBuilder out = new StringBuilder(title).append(". ").append(summary);
             if (!note.isEmpty()) out.append(". ").append(note);
             for (Row row : rows) out.append(". ").append(row.spoken());
+            if (!learning.isEmpty()) out.append(". ").append(learning.replace("\n", ". "));
             return out.append(". Подробности").toString().replace("↑ ", "рост на ").replace("↓ ", "снижение на ")
                     .replace("—", "нет данных").replace("✓", "достаточно").replace("≈", "около ")
                     .replace("<", "меньше ").replace(">", "больше ").replace("б.п.", "базисных пунктов");
@@ -210,6 +213,10 @@ final class QuickReadings {
                 + "\n" + MarketPresentation.price(f.low()) + " – " + MarketPresentation.price(f.high())
                 + " · осталось " + Math.max(1, (f.target - now + 999) / 1000) + " с";
         Reading r = new Reading(summary);
+        MinuteRidge.Adaptation a = display.liveLearning(frame, now);
+        r.learning = display.learningSummary(a);
+        if (a != null && a.updates > 0 && a.checked < a.required)
+            r.comparisonProgress = normalized(a.checked, a.required);
         if (frame == null || frame.replay || !current(frame.at, now, AutoScalp.MAX_GAP) || frame.scores.isEmpty())
             return r;
         AutoScalp.Score score = frame.scores.get(frame.scores.size() - 1);

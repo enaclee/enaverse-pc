@@ -79,12 +79,16 @@ public class ResearchZipDeviceTest{
             File prior=new File(legacy,"linear-BTCUSDT.json");
             byte[] evidence="legacy checkpoint fixture".getBytes(StandardCharsets.UTF_8);
             java.nio.file.Files.write(prior.toPath(),evidence);
+            File v4=new File(root,AutoScalpMemory.PREVIOUS_DIR);assertTrue(v4.mkdirs());
+            File previous=new File(v4,prior.getName());
+            java.nio.file.Files.write(previous.toPath(),evidence);
             long now=System.currentTimeMillis();String market="linear:BTCUSDT";
             AutoScalp fresh=AutoScalpMemory.read(c,market,now);
             assertEquals(-1,fresh.restoredThrough());
             AutoScalpMemory.save(c,market,fresh,now);
             assertEquals(now,AutoScalpMemory.read(c,market,now+1).restoredThrough());
             assertArrayEquals(evidence,java.nio.file.Files.readAllBytes(prior.toPath()));
+            assertArrayEquals(evidence,java.nio.file.Files.readAllBytes(previous.toPath()));
         }finally{removeTree(root);}
     }
     @Test public void corruptLearningMemoryCannotBecomeTrainingState()throws Exception{

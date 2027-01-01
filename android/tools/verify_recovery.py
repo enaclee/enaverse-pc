@@ -10,7 +10,7 @@ import sqlite3
 import tempfile
 import zipfile
 from pathlib import Path
-from evaluate_autoscalp import verify, LIMIT
+from evaluate_autoscalp import verify, LIMIT, AUTO_VERSION, POLICY, LABEL_POLICY
 
 DATABASES = {
     "02_market/enacore7.db",
@@ -27,7 +27,7 @@ DATABASES = {
     "04_research/regime-observed.db",
     "12_long_term/long-term-evidence.db",
 }
-MEMORY = re.compile(r"10_learning/autoscalp-memory(?:-v4)?/(spot|linear)-([A-Z0-9-]{2,45})[.]json")
+MEMORY = re.compile(r"10_learning/autoscalp-memory(?:-v[45])?/(spot|linear)-([A-Z0-9-]{2,45})[.]json")
 COLD = "12_long_term/long-term-evidence.db"
 MAX_COLD_ROW = 1024 * 1024
 
@@ -61,8 +61,11 @@ def check_memory(z, name, match):
         raise ValueError("Oversized learning checkpoint")
     row = json.loads(z.read(name))
     market = match[1]+":"+match[2]
-    if name.startswith("10_learning/autoscalp-memory-v4/") and row.get("label_policy") != "first-eligible-quote-v1":
+    if name.startswith(("10_learning/autoscalp-memory-v4/", "10_learning/autoscalp-memory-v5/")) and row.get("label_policy") != LABEL_POLICY:
         raise ValueError("Wrong target policy: "+name)
+    if name.startswith("10_learning/autoscalp-memory-v5/") and (
+            row.get("model") != AUTO_VERSION or row.get("policy") != POLICY):
+        raise ValueError("Wrong learning policy: "+name)
     raw = base64.b64decode(row["payload"], validate=True)
     if (row["schema"] != 1 or row["market"] != market
         or not isinstance(row["through"], int) or row["through"] <= 0
@@ -82,7 +85,7 @@ def trial(z, max_bytes=LIMIT, full=False):
     checked = []
     memories = []
     for name in sorted(names):
-        if name.startswith(("10_learning/autoscalp-memory/", "10_learning/autoscalp-memory-v4/")):
+        if name.startswith("10_learning/autoscalp-memory"):
             match = MEMORY.fullmatch(name)
             if not match:
                 raise ValueError("Unknown learning checkpoint name: "+name)
@@ -149,6 +152,19 @@ def self_test():
             with zipfile.ZipFile(bundle(dual)) as z:
                 r=trial(z)
                 assert len(r["learning_checkpoints"])==2 and len(r["databases"])==2
+            live=current.replace("-v4/", "-v5/")
+            dual[live]=json.dumps({**json.loads(dual[current]), "model":AUTO_VERSION, "policy":POLICY}).encode()
+            with zipfile.ZipFile(bundle(dual)) as z:
+                assert len(trial(z)["learning_checkpoints"])==3
+            dual[live]=dual[current]
+            with zipfile.ZipFile(bundle(dual)) as z:
+                try:
+                    trial(z)
+                except ValueError as exc:
+                    assert "learning policy" in str(exc)
+                else:
+                    raise AssertionError("Previous model accepted as live")
+            del dual[live]
             dual[current]=files[memory]
             with zipfile.ZipFile(bundle(dual)) as z:
                 try:

@@ -39,6 +39,7 @@ import com.enaclee.enaverse.core.*;
 import com.enaclee.enaverse.ui.MarketChart;
 import com.enaclee.enaverse.ui.Workspace;
 import com.enaclee.enaverse.ui.MarketPresentation;
+import com.enaclee.enaverse.ui.AutoScalpDisplay;
 import com.enaclee.enaverse.ui.MarketCards;
 import com.enaclee.enaverse.ui.VenueCard;
 import com.enaclee.enaverse.data.AppHealth;
@@ -1486,8 +1487,9 @@ public final class MainActivity extends Activity {
                 break;
             case SCALP:
                 body="Поток сделок и стакан · 60 секунд\n"
-                    +"Проверяем только готовые оценки. Для сравнения берём вариант без изменения цены. "
+                    +"В ошибку на карточке входят только готовые оценки. Для сравнения берём вариант без изменения цены. "
                     +"Чем меньше средняя ошибка, тем лучше. 1 б.п. = 0,01 %.\n\n"
+                    +AutoScalpDisplay.learningDetail(view,at,elapsed)+"\n\n"
                     +MarketPresentation.autoScalp(view,at);
                 details.setNeutralButton("Ошибки и пропуски",(d,i)->showModelReview())
                     .setNegativeButton("Все рынки",(d,i)->showAllLearning());

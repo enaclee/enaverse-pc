@@ -13,8 +13,8 @@ import statistics
 import zipfile
 
 LIMIT = 512 * 1024 * 1024
-AUTO_VERSION = "autoscalp-minute-memory-v4"
-POLICY = "matched-live-v5"
+AUTO_VERSION = "autoscalp-minute-memory-v5"
+POLICY = "matched-live-v6"
 LABEL_POLICY = "first-eligible-quote-v1"
 TRACKS = {"NONOVERLAP_TRAIN", "ROLLING_DISPLAY"}
 INPUT_GAPS = {"INSTRUMENT_UNCONFIRMED","INGRESS_GAP","UNCERTAIN_TRADES","NO_FRESH_QUOTE",
